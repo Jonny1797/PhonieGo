@@ -1,7 +1,7 @@
 # PhonieGo: idea
 
 Status: starting point for the design, 2026-12-26. Nothing is built yet.
-**Decided** means the owner said so. **Proposed** still needs a yes.
+Everything under [Behaviour](#behaviour) and [Scope](#scope) is decided by the owner. Terms are defined in the [glossary](../GLOSSARY.md).
 
 ## What and why
 
@@ -26,40 +26,90 @@ It replaces a box running [RPi-Jukebox-RFID](https://github.com/MiczFlor/RPi-Juk
 | Raspberry Pi 3A+ | 512 MB RAM. Runs from a power bank, so the battery level can't be read. |
 | [Loud Raspberry Pi HAT](https://lectronz.com/products/loud-raspberry-hat) | MAX98357A, I2S, passive speakers only. No hardware volume control documented, so volume is done in software. |
 | MFRC-522 reader | SPI, 13.56 MHz. Can detect that a card stays on the reader. |
-| Push buttons | GPIO. There are two boxes and their wiring may differ, so the mapping must be configurable. |
+| Push buttons | GPIO. There are two independent boxes. The number of buttons and their pins can differ, so both are configurable. |
 
 HAT pins per the product page: GPIO 18, 19, 21 for I2S and GPIO 5 for amplifier enable, with `dtoverlay=max98357a,sdmode-pin=5`. The vendor's GitHub page names other enable pins (4 and 8). GPIO 8 is also the default SPI chip select, so check the working box's `config.txt` before relying on either.
 
 ## Behaviour
 
-### Decided
+Children use the cards and buttons, adults use the web UI.
 
-- **Cards:** placing a card plays, removing it pauses, placing the same card again resumes.
-- **Shuffle is a per-card setting.** Bedtime songs can be random while audiobooks stay in order. A shuffled card also resumes the paused song.
-- **Resume** for audiobooks.
-- **Getting music onto the box:** web upload and WebDAV sync.
-- **Power:** a normal shutdown, then power off.
-- **Access:** home network only, with an optional PIN for the web UI.
-- **No migration** of existing cards or settings.
+### Cards
 
-### Proposed
+- An assignment is optional music (a folder, an album or a song) with play options (shuffle, resume or from the beginning, volume), plus optional commands. It is a form, not a free list of steps: the box runs commands first, then sets the options, then plays. A shutdown card can't also have music.
+- Albums come from song metadata and are separate from folders.
+- One card mode is active per box, changeable in the web UI:
+  - **Hold mode** (default): placing a card plays, removing it pauses, placing the same card again resumes.
+  - **Tap mode**: placing a card plays, removing it does nothing. Placing the same card again toggles between pause and resume.
+- A card's volume applies when switching to that card or after a restart, not when resuming the card that was just paused. Without a volume option, a card leaves the volume alone.
+- A card on the reader at power-on plays right after the startup sound. Command cards are ignored then, so a shutdown card can't keep turning the box off.
+- Unknown and broken cards play a short error sound, and current playback continues. The web UI offers to register an unknown card and marks broken ones in the card list.
 
-- Resume survives power-off. The position is stored per card or folder.
-- Resume works the same whether a card plays a folder, an album or a single song. In Phoniebox only one of several play actions resumes, and the web UI doesn't use it.
-- A maximum volume and a fixed startup volume.
-- Automatic shutdown when idle, with a configurable time.
-- Cards can also trigger commands, such as shutdown or a sleep timer.
-- Read-only system partition plus a small writable data partition. One earlier boot needed a filesystem repair, so power does get cut sometimes.
+### Resume
+
+- The resume position belongs to the card and is kept as long as the card is registered, also when other cards are played. Two cards for the same music have separate positions.
+- For a shuffled card, the song order is stored too.
+- It survives power-off. It is saved periodically, so a power cut loses at most about 30 seconds.
+- Resuming is the default. A card can be set to always start from the beginning.
+- Reassigning a card or changing its shuffle setting resets the position.
+- When the music has finished, playback stops. Placing the card again starts from the beginning, in a new order if shuffled.
+- When a folder changes, the card continues with the same song at the same position. New songs are included, at a random later spot if shuffled. If the paused song was deleted, the card starts from the beginning.
+
+### Buttons
+
+- There are no default buttons. The number of buttons, their pins and their commands are all settings. A box without buttons works too.
+- A single button or a button combination can have one command for a short press and another for a long press, with a configurable duration. Example: holding two buttons shuts the box down.
+- When a combination is pressed, the commands of its individual buttons don't run. A button that is part of a combination therefore acts on release.
+- Commands: play/pause, next, previous, volume up, volume down, shutdown. The sleep timer comes later. Cards can use the same commands.
+- "Previous" restarts the song if it is more than 3 seconds in.
+- Volume buttons repeat while held if they have no long-press command.
+- Pins used by the HAT or the card reader are refused with a clear error.
+- The first version is configured in the settings file, later also in the web UI.
+
+### Playback and volume
+
+- Formats: MP3, M4A/AAC, FLAC, Ogg Vorbis and Opus. The web UI rejects others at upload with a clear message.
+- The latest action wins between cards and the web UI. The web UI can play anything without a card. In hold mode, removing a card pauses only if that card started the current playback. Playback started in the web UI has no resume position.
+- A maximum volume applies everywhere: buttons, cards and web UI. The startup volume is fixed. Both are settings.
+
+### Power
+
+- A normal shutdown, then power off, from the web UI, a button or a card.
+- The box shuts down when idle, by default after 30 minutes. The time can be changed or turned off.
+
+### Web UI
+
+- Phone-first, with large cover art, big touch targets, and light and dark modes. A prototype settles the details.
+- German and English, following the browser's language. Texts are kept in translation files from the start.
+- Four screens, plus a small player bar that is always visible:
+  1. **Player**: cover, progress, controls, volume, song list
+  2. **Music**: browse folders and albums, search, play, upload, delete
+  3. **Cards**: list, register, edit, remove
+  4. **Settings**: card mode, volume limits, idle time, PIN, language, shutdown
+- A folder or album can be assigned to a card directly from the Music screen.
+- Home network only. With the optional PIN set, playback and volume stay open, while card assignment, upload, deletion, settings and shutdown need it.
+
+### WebDAV sync
+
+- One-way from server to box, into its own folder that the web UI treats as read-only. Uploads are kept separately. The server is assumed to be Nextcloud.
+- The folder mirrors the server, including deletions. Nothing is deleted if the server is unreachable or suddenly appears empty, and a song that is playing is deleted only afterwards.
+- It runs a few minutes after startup, then every few hours, and on demand with a "Sync now" button. A running sync delays the idle shutdown by at most an hour.
 - Upload and sync run in the background and never delay startup or interrupt playback.
-- The box can be shut down from the web UI, a button or a card.
+
+### System
+
+- Read-only system partition plus a small writable data partition, introduced after the boot test. One earlier boot needed a filesystem repair, so power does get cut sometimes. PhonieGo only ever writes to the data partition.
+- Updates are one command over SSH: it makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. The previous PhonieGo version is kept for going back.
+- Wi-Fi is set up on the SD card.
+- No migration of existing cards or settings.
 
 ## Scope
 
-**First version:** local music, card reader, buttons, volume limit, resume, per-card shuffle, idle shutdown, and a web UI for playback, card assignment and upload.
+**First version:** local music, card reader with both card modes, buttons and combinations, volume limit, resume, per-card play options, idle shutdown, and the web UI.
 
-**Next:** WebDAV sync, sleep timer.
+**Next:** WebDAV sync, sleep timer, defining buttons in the web UI.
 
-**Nice to have:** web radio and podcasts.
+**Nice to have:** web radio and podcasts, updates from the web UI, a fallback hotspot for Wi-Fi setup.
 
 **Not planned:** Bluetooth, Samba, Spotify, kiosk display, multiple readers, battery level.
 
@@ -74,10 +124,10 @@ Web UI ─────┘        │
                      └─> data partition: music, cards, settings, resume positions
 ```
 
-Proposed details:
+Details:
 
-- The web UI is prebuilt and embedded in the Go program: no Node or nginx on the box. Live updates via WebSocket or SSE.
-- The kernel handles the buttons (`gpio-keys` overlay). The program reads them as input events.
+- Proposed: the web UI is prebuilt and embedded in the Go program: no Node or nginx on the box. Live updates via WebSocket or SSE.
+- The program reads the button pins directly. The kernel's `gpio-keys` overlay would put the pins in the boot configuration, so every change would need a writable boot partition and a restart, which gets in the way of defining buttons in the web UI. Button definitions live with the other settings on the data partition.
 - The program doesn't depend on the operating system's setup, so it can move to another image later.
 
 ## Boot time
@@ -105,15 +155,3 @@ Before building features, check the biggest risk with a throwaway version on one
 3. Measure the time to the startup sound and to the first card being read.
 
 If this lands far above 10 s, revisit ADR 0001 before going further.
-
-## Open questions
-
-1. Which audio formats are needed (MP3, FLAC, M4A/AAC, Ogg, Opus)? This decides what goes into MPD.
-2. What happens when a card's playlist has finished and the card is placed again? Proposed: start from the beginning.
-3. What happens to a paused card's position when a different card is placed? Proposed: keep it for every card, so each one resumes.
-4. Should music cards resume after power-off too, or only audiobooks?
-5. WebDAV: which server, and is the sync one-way from server to box? What happens to music deleted on the server?
-6. What does the PIN protect: everything, or only settings, upload and shutdown?
-7. How does the box get onto a new Wi-Fi network: fallback hotspot, or set up on the SD card?
-8. How are updates installed with a read-only system?
-9. Web UI: which screens, which language(s), and what should it look like?

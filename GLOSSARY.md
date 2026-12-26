@@ -1,0 +1,61 @@
+# PhonieGo
+
+A music box for home use: placing a card on it plays music, and a few buttons and a web UI do the rest.
+
+## Language
+
+**Box**:
+One physical, independent player with its own music, cards and settings.
+_Avoid_: Phoniebox (the project PhonieGo replaces), device, jukebox
+
+**Card**:
+An NFC tag that can be placed on the reader of a box.
+_Avoid_: Tag (means song metadata), chip, figure
+
+**Registered card**:
+A card that the box knows and that has an assignment.
+_Avoid_: Saved card, configured card
+
+**Assignment**:
+What a registered card does when it is placed: optional music with its play options, plus optional commands.
+_Avoid_: Mapping, link
+
+**Play options**:
+The part of an assignment that says how its music plays: shuffled or in order, resuming or from the beginning, and at which volume.
+_Avoid_: Actions, card settings
+
+**Command**:
+Something the box can be told to do other than play particular music, such as shutting down or starting a sleep timer.
+_Avoid_: Action, function
+
+**Broken card**:
+A registered card whose assigned music no longer exists on the box.
+_Avoid_: Invalid card, unknown card (a card that isn't registered)
+
+**Resume position**:
+The place where a registered card's playback continues, including the song order if shuffled. It belongs to the card, not to the music, and exists as long as the card is registered.
+_Avoid_: Bookmark, progress
+
+**Hold mode**:
+The card mode of a box in which music plays only while its card stays on the reader.
+_Avoid_: Place mode
+
+**Tap mode**:
+The card mode of a box in which removing a card has no effect, and placing the same card again toggles between pause and resume.
+_Avoid_: Swipe mode
+
+**Button combination**:
+Two or more buttons pressed together, treated as a button of its own.
+_Avoid_: Chord, shortcut
+
+**Album**:
+Songs that belong together according to their metadata, regardless of which folders they are in.
+_Avoid_: Using "album" for a folder
+
+**Folder**:
+A directory of songs on the box, regardless of their metadata.
+_Avoid_: Album, playlist
+
+**Idle**:
+The state of a box on which nothing is playing, even if a card is on the reader.
+_Avoid_: Inactive, standby
