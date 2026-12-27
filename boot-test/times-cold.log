@@ -1,0 +1,80 @@
+# boot 14b80f9f-c32a-400d-8ac1-b612f26d55ae
+4.923	go-start	
+5.117	mpd-ready	
+5.128	soundcard-ready	
+5.153	play-sent	
+5.197	reader-ready	version 0x92
+5.199	card-read	47 10 23 49
+5.201	sound-running	
+# boot d2936be5-26e7-40da-af0d-c07e70a7d410
+4.915	go-start	
+5.130	mpd-ready	
+5.152	soundcard-ready	
+5.179	play-sent	
+5.225	sound-running	
+5.238	reader-ready	version 0x92
+5.307	card-read	47 10 23 49
+# boot c830b72d-d743-49b3-8e61-111e6ca37288
+4.740	go-start	
+5.116	mpd-ready	
+5.116	soundcard-ready	
+5.132	reader-ready	version 0x92
+5.134	card-read	47 10 23 49
+5.138	play-sent	
+5.187	sound-running	
+# boot 4c332e64-bcec-4d46-9011-45602c2229b8
+4.829	go-start	
+5.132	mpd-ready	
+5.143	soundcard-ready	
+5.169	play-sent	
+5.218	reader-ready	version 0x92
+5.218	sound-running	
+5.220	card-read	47 10 23 49
+# boot 06914a24-d8ae-4e01-ba55-0028d5f18c90
+4.777	go-start	
+5.141	mpd-ready	
+5.141	soundcard-ready	
+5.169	play-sent	
+5.198	reader-ready	version 0x92
+5.200	card-read	47 10 23 49
+5.210	sound-running	
+# boot ad121368-7cd7-4c81-be3e-f6dca7686920
+4.839	go-start	
+5.186	reader-ready	version 0x92
+5.188	card-read	47 10 23 49
+5.193	mpd-ready	
+5.193	soundcard-ready	
+5.216	play-sent	
+5.258	sound-running	
+# boot cbc96ada-6448-495c-bb49-a5ebd1e18d1d
+4.745	go-start	
+5.133	mpd-ready	
+5.134	soundcard-ready	
+5.157	play-sent	
+5.175	reader-ready	version 0x92
+5.177	card-read	47 10 23 49
+5.199	sound-running	
+# boot fb40ecd9-188a-4add-b7c9-5961bb754d9d
+4.822	go-start	
+5.147	mpd-ready	
+5.147	soundcard-ready	
+5.165	play-sent	
+5.190	reader-ready	version 0x92
+5.192	card-read	47 10 23 49
+5.213	sound-running	
+# boot c1c6a532-b493-4ed9-80a7-65dba1fe95dd
+4.829	go-start	
+5.156	mpd-ready	
+5.157	soundcard-ready	
+5.180	play-sent	
+5.206	reader-ready	version 0x92
+5.208	card-read	47 10 23 49
+5.224	sound-running	
+# boot ea9e5c6b-ca3e-49c4-a6b2-d5aba894e20a
+4.797	go-start	
+5.168	mpd-ready	
+5.168	soundcard-ready	
+5.197	play-sent	
+5.218	reader-ready	version 0x92
+5.220	card-read	47 10 23 49
+5.244	sound-running	

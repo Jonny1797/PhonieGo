@@ -1,0 +1,344 @@
+# boot eb0bbeb4-570c-4c07-83cf-039e2fa488f6
+8.541	go-start	
+8.614	reader-ready	version 0x92
+8.830	mpd-ready	
+11.387	soundcard-ready	
+11.433	play-sent	
+11.487	sound-running	
+68.555	card-error	no card
+# boot b61c0b73-b69c-4ac5-b7e6-ae42e7cfca02
+8.669	go-start	
+8.729	reader-ready	version 0x92
+8.732	card-read	47 10 23 49
+8.874	mpd-ready	
+11.053	soundcard-ready	
+11.108	play-sent	
+11.163	sound-running	
+# boot b61c0b73-b69c-4ac5-b7e6-ae42e7cfca02
+11.673	go-start	
+11.685	mpd-ready	
+11.686	soundcard-ready	
+11.741	reader-ready	version 0x92
+11.748	card-read	47 10 23 49
+12.068	play-sent	
+12.086	sound-running	
+# boot 25646268-914f-4400-bce5-8cb10aebc7a4
+8.499	go-start	
+8.564	reader-ready	version 0x92
+8.566	card-read	47 10 23 49
+8.833	mpd-ready	
+11.081	soundcard-ready	
+11.173	play-sent	
+11.226	sound-running	
+# boot 25646268-914f-4400-bce5-8cb10aebc7a4
+11.666	go-start	
+11.670	mpd-ready	
+11.671	soundcard-ready	
+11.719	reader-ready	version 0x92
+11.725	card-read	47 10 23 49
+12.136	play-sent	
+12.153	sound-running	
+# boot 1f919e65-940a-4b65-96c9-2a835670481b
+6.409	go-start	
+6.464	reader-ready	version 0x92
+6.466	card-read	47 10 23 49
+6.720	mpd-ready	
+8.383	soundcard-ready	
+8.468	play-sent	
+8.544	sound-running	
+# boot 1f919e65-940a-4b65-96c9-2a835670481b
+8.834	go-start	
+8.839	mpd-ready	
+8.839	soundcard-ready	
+8.887	reader-ready	version 0x92
+8.889	card-read	47 10 23 49
+9.467	play-sent	
+9.486	sound-running	
+# boot 2435074b-88f0-47a7-ac56-15d84cc81cb5
+6.443	go-start	
+6.507	reader-ready	version 0x92
+6.509	card-read	47 10 23 49
+6.737	mpd-ready	
+8.553	soundcard-ready	
+8.589	play-sent	
+8.651	sound-running	
+# boot 2435074b-88f0-47a7-ac56-15d84cc81cb5
+9.073	go-start	
+9.087	mpd-ready	
+9.088	soundcard-ready	
+9.128	reader-ready	version 0x92
+9.145	card-read	47 10 23 49
+9.571	play-sent	
+9.595	sound-running	
+# boot 08b941a5-07b3-4a1c-b519-56d56639b4b7
+6.361	go-start	
+6.421	reader-ready	version 0x92
+6.423	card-read	47 10 23 49
+6.708	mpd-ready	
+6.713	soundcard-ready	
+6.740	play-sent	
+6.785	sound-running	
+# boot 08b941a5-07b3-4a1c-b519-56d56639b4b7
+7.502	go-start	
+7.508	mpd-ready	
+7.509	soundcard-ready	
+7.557	reader-ready	version 0x92
+7.559	card-read	47 10 23 49
+7.703	play-sent	
+7.724	sound-running	
+# boot 08b941a5-07b3-4a1c-b519-56d56639b4b7
+8.941	go-start	
+8.959	mpd-ready	
+8.959	soundcard-ready	
+8.993	reader-ready	version 0x92
+8.998	card-read	47 10 23 49
+9.007	play-sent	
+9.032	sound-running	
+# boot 08b941a5-07b3-4a1c-b519-56d56639b4b7
+9.335	go-start	
+9.348	mpd-ready	
+9.349	soundcard-ready	
+9.393	reader-ready	version 0x92
+9.398	card-read	47 10 23 49
+9.941	play-sent	
+9.957	sound-running	
+# boot 6bc8a4e4-86bc-40ef-9924-c7c91c3c3f6e
+6.341	go-start	
+6.410	reader-ready	version 0x92
+6.412	card-read	47 10 23 49
+6.710	mpd-ready	
+6.711	soundcard-ready	
+6.737	play-sent	
+6.787	sound-running	
+# boot 6bc8a4e4-86bc-40ef-9924-c7c91c3c3f6e
+7.432	go-start	
+7.434	mpd-ready	
+7.434	soundcard-ready	
+7.483	reader-ready	version 0x92
+7.491	card-read	47 10 23 49
+7.700	play-sent	
+7.714	sound-running	
+# boot 6bc8a4e4-86bc-40ef-9924-c7c91c3c3f6e
+8.652	go-start	
+8.653	mpd-ready	
+8.654	soundcard-ready	
+8.687	play-sent	
+8.703	reader-ready	version 0x92
+8.706	card-read	47 10 23 49
+8.710	sound-running	
+# boot 6bc8a4e4-86bc-40ef-9924-c7c91c3c3f6e
+9.027	go-start	
+9.032	mpd-ready	
+9.032	soundcard-ready	
+9.082	reader-ready	version 0x92
+9.084	card-read	47 10 23 49
+9.619	play-sent	
+9.640	sound-running	
+# boot 2049917c-6b84-4bac-ad11-b5c1e6545c47
+7.376	go-start	
+7.440	reader-ready	version 0x92
+7.443	card-read	47 10 23 49
+7.766	mpd-ready	
+7.766	soundcard-ready	
+7.789	play-sent	
+7.829	sound-running	
+# boot 2049917c-6b84-4bac-ad11-b5c1e6545c47
+8.491	go-start	
+8.493	mpd-ready	
+8.493	soundcard-ready	
+8.542	reader-ready	version 0x92
+8.546	card-read	47 10 23 49
+8.749	play-sent	
+8.772	sound-running	
+# boot 6bf7ea38-cd54-4727-9519-4fc5c70f41d0
+7.228	go-start	
+7.314	reader-ready	version 0x92
+7.316	card-read	47 10 23 49
+7.712	mpd-ready	
+7.713	soundcard-ready	
+7.748	play-sent	
+7.800	sound-running	
+# boot 6bf7ea38-cd54-4727-9519-4fc5c70f41d0
+8.471	go-start	
+8.474	mpd-ready	
+8.474	soundcard-ready	
+8.522	reader-ready	version 0x92
+8.525	card-read	47 10 23 49
+8.716	play-sent	
+8.730	sound-running	
+# boot f98a0be1-d1d9-4ca0-8990-eed30d3ee1f0
+7.287	go-start	
+7.345	reader-ready	version 0x92
+7.347	card-read	47 10 23 49
+7.585	mpd-ready	
+7.586	soundcard-ready	
+7.613	play-sent	
+7.656	sound-running	
+# boot f98a0be1-d1d9-4ca0-8990-eed30d3ee1f0
+8.245	go-start	
+8.248	mpd-ready	
+8.249	soundcard-ready	
+8.297	reader-ready	version 0x92
+8.299	card-read	47 10 23 49
+8.574	play-sent	
+8.587	sound-running	
+# boot 37e62c26-a01b-4cf2-aec1-a7f3e645b4af
+7.297	go-start	
+7.355	reader-ready	version 0x92
+7.357	card-read	47 10 23 49
+7.618	mpd-ready	
+7.618	soundcard-ready	
+7.635	play-sent	
+7.683	sound-running	
+# boot 37e62c26-a01b-4cf2-aec1-a7f3e645b4af
+9.507	go-start	
+9.509	mpd-ready	
+9.510	soundcard-ready	
+9.521	play-sent	
+9.534	sound-running	
+9.559	reader-ready	version 0x92
+9.561	card-read	47 10 23 49
+# boot 4e446910-ec49-4280-a6f8-869bafa75558
+7.267	go-start	
+7.322	reader-ready	version 0x92
+7.325	card-read	47 10 23 49
+7.575	mpd-ready	
+7.575	soundcard-ready	
+7.599	play-sent	
+7.646	sound-running	
+# boot 4e446910-ec49-4280-a6f8-869bafa75558
+8.521	go-start	
+8.525	mpd-ready	
+8.526	soundcard-ready	
+8.560	play-sent	
+8.573	reader-ready	version 0x92
+8.575	card-read	47 10 23 49
+8.587	sound-running	
+# boot 1c2fa131-baae-47e6-9e97-782876ac0d0b
+7.299	go-start	
+7.363	reader-ready	version 0x92
+7.365	card-read	47 10 23 49
+7.605	mpd-ready	
+7.607	soundcard-ready	
+7.637	play-sent	
+7.685	sound-running	
+# boot 1c2fa131-baae-47e6-9e97-782876ac0d0b
+8.591	go-start	
+8.593	mpd-ready	
+8.594	soundcard-ready	
+8.615	play-sent	
+8.633	sound-running	
+8.644	reader-ready	version 0x92
+8.646	card-read	47 10 23 49
+# boot 27402023-807a-4d18-945d-c464e55652d8
+6.158	go-start	
+6.216	reader-ready	version 0x92
+6.218	card-read	47 10 23 49
+6.413	mpd-ready	
+6.413	soundcard-ready	
+6.441	play-sent	
+6.491	sound-running	
+# boot 27402023-807a-4d18-945d-c464e55652d8
+7.124	go-start	
+7.125	mpd-ready	
+7.125	soundcard-ready	
+7.175	reader-ready	version 0x92
+7.177	card-read	47 10 23 49
+7.407	play-sent	
+7.434	sound-running	
+# boot d1886041-ed19-4962-966a-a536b1c0f668
+6.257	go-start	
+6.320	reader-ready	version 0x92
+6.322	card-read	47 10 23 49
+6.420	mpd-ready	
+6.420	soundcard-ready	
+6.440	play-sent	
+6.484	sound-running	
+# boot d1886041-ed19-4962-966a-a536b1c0f668
+7.170	go-start	
+7.173	mpd-ready	
+7.173	soundcard-ready	
+7.222	reader-ready	version 0x92
+7.226	card-read	47 10 23 49
+7.400	play-sent	
+7.414	sound-running	
+# boot 6b424cdc-1cda-4118-9d62-4142b8d99112
+4.792	go-start	
+5.151	mpd-ready	
+5.162	soundcard-ready	
+5.183	play-sent	
+5.227	sound-running	
+5.233	reader-ready	version 0x92
+5.235	card-read	47 10 23 49
+# boot 6b424cdc-1cda-4118-9d62-4142b8d99112
+7.244	go-start	
+7.246	mpd-ready	
+7.246	soundcard-ready	
+7.260	play-sent	
+7.273	sound-running	
+7.299	reader-ready	version 0x92
+7.301	card-read	47 10 23 49
+# boot a28a5283-bbbb-416b-8579-56ec83367c95
+4.913	go-start	
+5.127	mpd-ready	
+5.149	soundcard-ready	
+5.175	play-sent	
+5.220	reader-ready	version 0x92
+5.222	card-read	47 10 23 49
+5.224	sound-running	
+# boot a28a5283-bbbb-416b-8579-56ec83367c95
+7.303	go-start	
+7.304	mpd-ready	
+7.305	soundcard-ready	
+7.317	play-sent	
+7.329	sound-running	
+7.358	reader-ready	version 0x92
+7.360	card-read	47 10 23 49
+# boot 34d566f8-e392-4675-a488-4141dd81296c
+4.824	go-start	
+5.069	mpd-ready	
+5.101	soundcard-ready	
+5.126	play-sent	
+5.172	reader-ready	version 0x92
+5.174	card-read	47 10 23 49
+5.175	sound-running	
+# boot 01cd2197-3810-43f6-a3c6-8491d82e4621
+4.851	go-start	
+5.006	mpd-ready	
+5.083	soundcard-ready	
+5.111	play-sent	
+5.158	sound-running	
+5.181	reader-ready	version 0x92
+5.183	card-read	47 10 23 49
+# boot 2ee655bf-a3bd-42b5-a03b-c9861383f9d2
+4.844	go-start	
+5.030	mpd-ready	
+5.073	soundcard-ready	
+5.104	play-sent	
+5.145	sound-running	
+5.166	reader-ready	version 0x92
+5.168	card-read	47 10 23 49
+# boot 9f17c714-5450-4df5-be87-f6e5e3c23e08
+4.828	go-start	
+5.185	mpd-ready	
+5.185	soundcard-ready	
+5.208	play-sent	
+5.223	reader-ready	version 0x92
+5.226	card-read	47 10 23 49
+5.244	sound-running	
+# boot 7d055735-1de9-4573-9ef2-472fd28d9c18
+4.753	go-start	
+5.134	mpd-ready	
+5.134	soundcard-ready	
+5.158	play-sent	
+5.201	sound-running	
+5.201	reader-ready	version 0x92
+5.203	card-read	47 10 23 49
+# boot ecdd52d7-8f8a-4339-907d-a11f4ab56ff0
+4.836	go-start	
+5.110	mpd-ready	
+5.121	soundcard-ready	
+5.145	play-sent	
+5.193	sound-running	
+5.204	reader-ready	version 0x92
+5.205	card-read	47 10 23 49
