@@ -1,6 +1,6 @@
 # PhonieGo: idea
 
-Status: design decided, 2026-12-27. Only the throwaway [boot test](boot-test.md) is built.
+Status: design decided, 2026-12-27. Only the throwaway [boot test](boot-test.md) and [web UI prototype](https://github.com/Jonny1797/PhonieGo/tree/prototype/web-ui/prototype/web-ui) are built.
 Everything under [Behaviour](#behaviour), [Scope](#scope) and [Technical direction](#technical-direction) is decided by the owner. Terms are defined in the [glossary](../GLOSSARY.md).
 
 ## What and why
@@ -37,6 +37,7 @@ Children use the cards and buttons, adults use the web UI.
 ### Cards
 
 - An assignment is optional music (a folder, an album or a song) with play options (shuffle, resume or from the beginning, volume), plus optional commands. It is a form, not a free list of steps: the box runs commands first, then sets the options, then plays. A shutdown card can't also have music.
+- A card has a name, which can be changed. If left empty, the card is named after its music.
 - Albums come from song metadata and are separate from folders.
 - A folder includes its subfolders. Unshuffled, folders play in file name order ("2" before "10") and albums by disc and track number.
 - A card remembers its folder or song by path, and its album by name and album artist. Moving or renaming the music breaks the card until it is reassigned.
@@ -49,6 +50,7 @@ Children use the cards and buttons, adults use the web UI.
 - A card on the reader at power-on plays right after the startup sound. Command cards are ignored then, so a shutdown card can't keep turning the box off.
 - Unknown and broken cards play a short error sound, and current playback continues. The web UI offers to register an unknown card and marks broken ones in the card list.
 - A card can be registered in two ways: place an unknown card and accept the web UI's offer, or choose "Assign to card" on some music and then place a card. In the second case the card doesn't play, a card already on the reader counts, and waiting ends after 60 seconds or on cancel. If the card is already registered, the web UI shows its assignment and asks before replacing it.
+- While the web UI waits for the card, the name and play options can already be set. The 60 seconds keep running meanwhile. After a timeout the entries stay, and waiting can be started again. Changes made after the card was recognised apply immediately.
 
 ### Resume
 
@@ -76,6 +78,7 @@ Children use the cards and buttons, adults use the web UI.
 
 - Formats: MP3, M4A/AAC, FLAC, Ogg Vorbis and Opus. The web UI rejects others at upload with a clear message.
 - The latest action wins between cards and the web UI. The web UI can play anything without a card. In hold mode, removing a card pauses only if that card started the current playback. Playback started in the web UI has no resume position.
+- Tapping a song in the web UI plays its folder or album from that song on.
 - A maximum volume applies everywhere: buttons, cards and web UI. The box always starts at the startup volume, not at the last one used. Both are settings.
 - One built-in startup sound plays at the startup volume. It can be turned off.
 
@@ -86,9 +89,9 @@ Children use the cards and buttons, adults use the web UI.
 
 ### Web UI
 
-- Phone-first, with large cover art, big touch targets, and light and dark modes. A prototype settles the details.
+- Phone-first, with large cover art, big touch targets, and light and dark modes. The look is settled, see [UI prototype](#ui-prototype).
 - German and English, following the browser's language. Texts are kept in translation files from the start.
-- Four screens, plus a small player bar that is always visible:
+- Four screens, plus a small player bar that is always visible, except where the full player controls are:
   1. **Player**: cover, progress, controls, volume, song list
   2. **Music**: browse folders and albums, search, play, upload, delete
   3. **Cards**: list, register, edit, remove
@@ -168,6 +171,16 @@ Lessons to carry over:
 - Don't wait for the network. The box sometimes got no IP address for 45 s or more.
 - The system `network-online.target` alone took about 7 s to reach. Nothing the player needs may depend on it.
 
-## Next step: UI prototype
+## UI prototype
 
-The boot test is done, see its [results](boot-test.md). Before the spec, a throwaway prototype settles the look of the web UI: the Player, the Music screen and the "Assign to card" flow at phone size, in a few clearly different designs. Cards and Settings follow the chosen style.
+The [prototype](https://github.com/Jonny1797/PhonieGo/tree/prototype/web-ui/prototype/web-ui) on the branch `prototype/web-ui` compared several designs at phone size. The owner chose **variant D** on 2026-12-27; the other variants are only kept for comparison.
+
+- Navigation: text tabs at the top. The player bar floats at the bottom.
+- Player: full-width cover, and the screen takes its colour from the cover. The controls are below it, the song list opens in a sheet.
+- Music: folders and albums as a grid of covers, two across, filling the width. Search results can show a folder and an album with the same name; both stay.
+- "Assign to card": one page that shows the card with its name and play options while the box waits for it.
+- Cards and Settings follow this style. They are not designed yet.
+
+## Next step
+
+The spec, based on this document and the prototype.
