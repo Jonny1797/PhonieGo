@@ -37,7 +37,7 @@ The place where a registered card's playback continues, including the song order
 _Avoid_: Bookmark, progress
 
 **Hold mode**:
-The card mode of a box in which music plays only while its card stays on the reader.
+The card mode of a box in which removing a card pauses the music it started, and placing it again resumes. Playback can still be continued without the card, by a button or in the web UI.
 _Avoid_: Place mode
 
 **Tap mode**:
@@ -49,7 +49,7 @@ Two or more buttons pressed together, treated as a button of its own.
 _Avoid_: Chord, shortcut
 
 **Album**:
-Songs that belong together according to their metadata, regardless of which folders they are in.
+Songs with the same album name and album artist in their metadata, regardless of which folders they are in. Without an album artist, the album name alone decides.
 _Avoid_: Using "album" for a folder
 
 **Folder**:
@@ -57,5 +57,5 @@ A directory of songs on the box, regardless of their metadata.
 _Avoid_: Album, playlist
 
 **Idle**:
-The state of a box on which nothing is playing, even if a card is on the reader.
+The state of a box on which nothing is playing, nobody is using a card, button or the web UI, and no upload is running. A card lying on the reader or an open web UI page doesn't count as use.
 _Avoid_: Inactive, standby

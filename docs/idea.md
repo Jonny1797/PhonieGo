@@ -1,7 +1,7 @@
 # PhonieGo: idea
 
-Status: starting point for the design, 2026-12-26. Nothing is built yet.
-Everything under [Behaviour](#behaviour) and [Scope](#scope) is decided by the owner. Terms are defined in the [glossary](../GLOSSARY.md).
+Status: design decided, 2026-12-27. Only the throwaway [boot test](boot-test.md) is built.
+Everything under [Behaviour](#behaviour), [Scope](#scope) and [Technical direction](#technical-direction) is decided by the owner. Terms are defined in the [glossary](../GLOSSARY.md).
 
 ## What and why
 
@@ -15,7 +15,7 @@ It replaces a box running [RPi-Jukebox-RFID](https://github.com/MiczFlor/RPi-Juk
 
 ## Goals
 
-1. **Fast boot.** The less the better. Target: startup sound 8-10 s after kernel start (an estimate, see [Boot time](#boot-time)).
+1. **Fast boot.** The less the better. Target: startup sound within 7 s of kernel start. The [boot test](boot-test.md) reached 5.2 s without the real program.
 2. **A web UI that is good to use**, especially on a phone. This is where most of the UI effort goes.
 3. **Reliable basics.** Cards and buttons work without Wi-Fi, and shutdown is quick and clean.
 
@@ -28,7 +28,7 @@ It replaces a box running [RPi-Jukebox-RFID](https://github.com/MiczFlor/RPi-Juk
 | MFRC-522 reader | SPI, 13.56 MHz. Can detect that a card stays on the reader. |
 | Push buttons | GPIO. There are two independent boxes. The number of buttons and their pins can differ, so both are configurable. |
 
-HAT pins: GPIO 18, 19, 21 for I2S, plus one pin for amplifier enable. Sources disagree on that pin: the product page says GPIO 5, the vendor's GitHub page 4 and 8. The box measured in the [boot test](boot-test.md) uses **GPIO 8**, which is also the default SPI chip select, so its reader is moved to GPIO 7: `dtoverlay=max98357a,sdmode-pin=8` and `dtoverlay=spi0-1cs,cs0_pin=7`. The reader's reset is on GPIO 25. The other box has not been checked.
+HAT pins: GPIO 18, 19, 21 for I2S, plus one pin for amplifier enable. Sources disagree on that pin: the product page says GPIO 5, the vendor's GitHub page 4 and 8. The box measured in the [boot test](boot-test.md) uses **GPIO 8**, which is also the default SPI chip select, so its reader is moved to GPIO 7: `dtoverlay=max98357a,sdmode-pin=8` and `dtoverlay=spi0-1cs,cs0_pin=7`. The reader's reset is on GPIO 25. The other box has not been checked, so the pins are options of the install script, with these as the default.
 
 ## Behaviour
 
@@ -38,22 +38,28 @@ Children use the cards and buttons, adults use the web UI.
 
 - An assignment is optional music (a folder, an album or a song) with play options (shuffle, resume or from the beginning, volume), plus optional commands. It is a form, not a free list of steps: the box runs commands first, then sets the options, then plays. A shutdown card can't also have music.
 - Albums come from song metadata and are separate from folders.
+- A folder includes its subfolders. Unshuffled, folders play in file name order ("2" before "10") and albums by disc and track number.
+- A card remembers its folder or song by path, and its album by name and album artist. Moving or renaming the music breaks the card until it is reassigned.
 - One card mode is active per box, changeable in the web UI:
-  - **Hold mode** (default): placing a card plays, removing it pauses, placing the same card again resumes.
+  - **Hold mode** (default): placing a card plays, removing it pauses, placing the same card again resumes. The card must be gone for about a second, so that a brief misread doesn't pause. Play on a button or in the web UI continues without the card.
   - **Tap mode**: placing a card plays, removing it does nothing. Placing the same card again toggles between pause and resume.
+  - Changing the mode doesn't interrupt what is playing.
 - A card's volume applies when switching to that card or after a restart, not when resuming the card that was just paused. Without a volume option, a card leaves the volume alone.
+- A card volume above the maximum is lowered to the maximum.
 - A card on the reader at power-on plays right after the startup sound. Command cards are ignored then, so a shutdown card can't keep turning the box off.
 - Unknown and broken cards play a short error sound, and current playback continues. The web UI offers to register an unknown card and marks broken ones in the card list.
+- A card can be registered in two ways: place an unknown card and accept the web UI's offer, or choose "Assign to card" on some music and then place a card. In the second case the card doesn't play, a card already on the reader counts, and waiting ends after 60 seconds or on cancel. If the card is already registered, the web UI shows its assignment and asks before replacing it.
 
 ### Resume
 
 - The resume position belongs to the card and is kept as long as the card is registered, also when other cards are played. Two cards for the same music have separate positions.
 - For a shuffled card, the song order is stored too.
 - It survives power-off. It is saved periodically, so a power cut loses at most about 30 seconds.
-- Resuming is the default. A card can be set to always start from the beginning.
+- Resuming is the default. A card can be set to always start from the beginning. In both card modes, placing such a card again still continues if nothing else was played and the box wasn't restarted in between.
 - Reassigning a card or changing its shuffle setting resets the position.
-- When the music has finished, playback stops. Placing the card again starts from the beginning, in a new order if shuffled.
+- When the music has finished, playback stops. Placing the card again or pressing play starts from the beginning, in a new order if shuffled.
 - When a folder changes, the card continues with the same song at the same position. New songs are included, at a random later spot if shuffled. If the paused song was deleted, the card starts from the beginning.
+- Pressing play after power-on without a card on the reader continues the last used card's music as that card would. If no card was used yet, nothing happens.
 
 ### Buttons
 
@@ -61,7 +67,7 @@ Children use the cards and buttons, adults use the web UI.
 - A single button or a button combination can have one command for a short press and another for a long press, with a configurable duration. Example: holding two buttons shuts the box down.
 - When a combination is pressed, the commands of its individual buttons don't run. A button that is part of a combination therefore acts on release.
 - Commands: play/pause, next, previous, volume up, volume down, shutdown. The sleep timer comes later. Cards can use the same commands.
-- "Previous" restarts the song if it is more than 3 seconds in.
+- "Previous" restarts the song if it is more than 3 seconds in or the first one. "Next" on the last song does nothing.
 - Volume buttons repeat while held if they have no long-press command.
 - Pins used by the HAT or the card reader are refused with a clear error.
 - The first version is configured in the settings file, later also in the web UI.
@@ -70,12 +76,13 @@ Children use the cards and buttons, adults use the web UI.
 
 - Formats: MP3, M4A/AAC, FLAC, Ogg Vorbis and Opus. The web UI rejects others at upload with a clear message.
 - The latest action wins between cards and the web UI. The web UI can play anything without a card. In hold mode, removing a card pauses only if that card started the current playback. Playback started in the web UI has no resume position.
-- A maximum volume applies everywhere: buttons, cards and web UI. The startup volume is fixed. Both are settings.
+- A maximum volume applies everywhere: buttons, cards and web UI. The box always starts at the startup volume, not at the last one used. Both are settings.
+- One built-in startup sound plays at the startup volume. It can be turned off.
 
 ### Power
 
-- A normal shutdown, then power off, from the web UI, a button or a card.
-- The box shuts down when idle, by default after 30 minutes. The time can be changed or turned off.
+- A normal shutdown, then power off, from the web UI, a button or a card. A short sound confirms it, also when the box shuts down because it is idle.
+- The box shuts down when idle, by default after 30 minutes. The time can be changed or turned off. Every card, button or web UI action restarts it, and a running upload prevents the shutdown. An open web UI page alone doesn't count.
 
 ### Web UI
 
@@ -88,6 +95,12 @@ Children use the cards and buttons, adults use the web UI.
   4. **Settings**: card mode, volume limits, idle time, Wi-Fi, PIN, language, shutdown
 - A folder or album can be assigned to a card directly from the Music screen.
 - Home network only. With the optional PIN set, playback and volume stay open, while card assignment, upload, deletion, settings and shutdown need it.
+- After entering the PIN, a browser stays unlocked until it is locked again or the PIN changes. Repeated wrong attempts are slowed down. A forgotten PIN is removed in the settings file over SSH.
+- Each box has its own address, such as `http://phoniego.local`, over plain HTTP. The name is set during installation.
+- Upload takes several files, or a whole folder where the browser supports it, into a new or existing folder. No ZIP files. It is refused when the data partition is nearly full, so that cards and resume positions can always be saved.
+- The library rescans after an upload or deletion. A "Rescan" button covers music copied over SSH.
+- Deleting music that a card uses shows a warning naming the card.
+- Cover art comes from the song file, or from an image such as `cover.jpg` in its folder.
 
 ### WebDAV sync
 
@@ -98,18 +111,21 @@ Children use the cards and buttons, adults use the web UI.
 
 ### System
 
-- Read-only system partition plus a small writable data partition, introduced after the boot test. One earlier boot needed a filesystem repair, so power does get cut sometimes. PhonieGo only ever writes to the data partition.
-- Updates are one command over SSH: it makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. The previous PhonieGo version is kept for going back.
-- Wi-Fi can be set up in the web UI. A box without a working Wi-Fi connection opens its own hotspot, so that the web UI can be reached.
+- Read-only system partition (8 GB), and a writable data partition on the rest of the SD card, see [ADR 0002](adr/0002-read-only-system-with-separate-data-partition.md). PhonieGo only ever writes to the data partition.
+- Installation: flash Raspberry Pi OS Lite with Wi-Fi and SSH set in Raspberry Pi Imager, delete the word `resize` from `cmdline.txt`, boot, and run one install script. The script is not interactive, so that it can also build an SD card image later.
+- Updates are one command over SSH, `phoniego update`: it downloads and checks the latest GitHub release, makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. If the new version doesn't start properly, it goes back to the previous one. Going back by hand is a separate command. OS updates can't be undone.
+- If the settings file is invalid after a hand edit, the box starts with the last working settings and shows the error in the web UI. The edited file is kept.
+- Logs are kept in memory only. The web UI can download the current log.
+- Wi-Fi can be set up in the web UI. A box without a working Wi-Fi connection opens its own hotspot, so that the web UI can be reached. Until this exists, Wi-Fi is changed over SSH.
 - No migration of existing cards or settings.
 
 ## Scope
 
-**First version:** local music, card reader with both card modes, buttons and combinations, volume limit, resume, per-card play options, idle shutdown, and the web UI.
+**First version:** local music, card reader with both card modes, buttons and combinations, volume limit, resume, per-card play options, idle shutdown, the web UI with PIN and in German and English, the install script, the update command, and the read-only system. The switch to read-only comes late, because it slows down development on the box.
 
 **Next:** Wi-Fi setup in the web UI with a fallback hotspot, WebDAV sync, sleep timer, defining buttons in the web UI.
 
-**Nice to have:** web radio and podcasts, updates from the web UI.
+**Nice to have:** web radio and podcasts, updates from the web UI, our own ready-to-flash SD card image.
 
 **Not planned:** Bluetooth, Samba, Spotify, kiosk display, multiple readers, battery level.
 
@@ -126,7 +142,13 @@ Web UI ─────┘        │
 
 Details:
 
-- Proposed: the web UI is prebuilt and embedded in the Go program: no Node or nginx on the box. Live updates via WebSocket or SSE.
+- The web UI uses Svelte, TypeScript and Vite. It is prebuilt and embedded in the Go program: no Node or nginx on the box.
+- The box pushes its state to the web UI via SSE. The web UI sends actions as normal HTTP requests.
+- Settings, cards and resume positions are separate JSON files, replaced atomically on save. Hand edits take effect after a restart.
+- MPD's database is the only index of folders, songs and metadata.
+- PhonieGo also runs on a laptop with a real MPD and a simulated reader and buttons, which automated tests and a small developer page control. Only the reader, pins, sound, boot and shutdown need a real box.
+- GitHub Actions builds PhonieGo and MPD and publishes them as a GitHub release. A separate development command copies a local build to a box.
+- PhonieGo uses the MIT license. Releases contain MPD (GPL), so its exact source and our build scripts are published alongside.
 - The program reads the button pins directly. The kernel's `gpio-keys` overlay would put the pins in the boot configuration, so every change would need a writable boot partition and a restart, which gets in the way of defining buttons in the web UI. Button definitions live with the other settings on the data partition.
 - The program doesn't depend on the operating system's setup, so it can move to another image later.
 
@@ -146,12 +168,6 @@ Lessons to carry over:
 - Don't wait for the network. The box sometimes got no IP address for 45 s or more.
 - The system `network-online.target` alone took about 7 s to reach. Nothing the player needs may depend on it.
 
-## First step: boot test
+## Next step: UI prototype
 
-Before building features, check the biggest risk with a throwaway version on one box:
-
-1. Build a slim MPD with only the needed formats and measure its start.
-2. Start it and a minimal Go program as early as possible, without PulseAudio or a user session.
-3. Measure the time to the startup sound and to the first card being read.
-
-If this lands far above 10 s, revisit ADR 0001 before going further.
+The boot test is done, see its [results](boot-test.md). Before the spec, a throwaway prototype settles the look of the web UI: the Player, the Music screen and the "Assign to card" flow at phone size, in a few clearly different designs. Cards and Settings follow the chosen style.
