@@ -21,7 +21,7 @@ func TestStartupSoundPlaysAtStartupVolume(t *testing.T) {
 	ev := start(t, data, music).events()
 
 	s := waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
-	if s.Playback != "play" || s.Volume != 20 || s.Song == nil || !strings.HasSuffix(s.Song.File, "startup.wav") {
+	if s.Playback != "play" || s.Volume != 20 || s.Song == nil || !strings.HasSuffix(s.Song.File, "startup.flac") {
 		t.Fatalf("unexpected state %+v (song %+v)", s, s.Song)
 	}
 	waitFor(t, ev, "the end of the startup", func(s state) bool { return !s.Starting })

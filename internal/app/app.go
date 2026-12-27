@@ -21,10 +21,12 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/web"
 )
 
-//go:embed startup.wav
+// The sounds are FLAC, because the slim MPD on the box has no WAV decoder.
+
+//go:embed startup.flac
 var startupSound []byte
 
-//go:embed shutdown.wav
+//go:embed shutdown.flac
 var shutdownSound []byte
 
 // Options configure a run.
@@ -66,11 +68,11 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if cfgErr != "" {
 		log.Printf("settings: %s", cfgErr)
 	}
-	soundPath := filepath.Join(o.DataDir, "startup.wav")
+	soundPath := filepath.Join(o.DataDir, "startup.flac")
 	if err := store.WriteFileAtomic(soundPath, startupSound); err != nil {
 		return err
 	}
-	shutdownPath := filepath.Join(o.DataDir, "shutdown.wav")
+	shutdownPath := filepath.Join(o.DataDir, "shutdown.flac")
 	if err := store.WriteFileAtomic(shutdownPath, shutdownSound); err != nil {
 		return err
 	}

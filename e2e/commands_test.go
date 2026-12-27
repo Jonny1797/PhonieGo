@@ -82,7 +82,7 @@ func TestShutdownSavesPlaysSoundThenPowersOff(t *testing.T) {
 
 	var sawSound bool
 	waitFor(t, ev, "the power-off request", func(s state) bool {
-		if s.ShuttingDown && s.Song != nil && strings.HasSuffix(s.Song.File, "shutdown.wav") {
+		if s.ShuttingDown && s.Song != nil && strings.HasSuffix(s.Song.File, "shutdown.flac") {
 			sawSound = true
 			if s.PowerOff {
 				t.Fatalf("power off requested while the sound plays: %+v", s)
