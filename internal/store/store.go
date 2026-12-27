@@ -54,13 +54,18 @@ func Load(path string) (Cards, error) {
 	return f.Cards, nil
 }
 
-// Save writes the cards to a temporary file, flushes it to disk and renames
-// it over the old file, so a crash leaves either the old or the new file.
+// Save writes the cards atomically, see WriteFileAtomic.
 func Save(path string, cards Cards) error {
 	b, err := json.MarshalIndent(file{Version: formatVersion, Cards: cards}, "", "  ")
 	if err != nil {
 		return err
 	}
+	return WriteFileAtomic(path, b)
+}
+
+// WriteFileAtomic writes to a temporary file, flushes it to disk and renames
+// it over the old file, so a crash leaves either the old or the new file.
+func WriteFileAtomic(path string, b []byte) error {
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {

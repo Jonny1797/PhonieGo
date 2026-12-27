@@ -8,9 +8,11 @@ import (
 	"log"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
+	"github.com/Jonny1797/PhonieGo/internal/settings"
 	"github.com/Jonny1797/PhonieGo/internal/store"
 )
 
@@ -27,7 +29,15 @@ type State struct {
 	CardOnReader string `json:"card_on_reader"`
 	Volume       int    `json:"volume"`
 	Song         *Song  `json:"song"`
+	// Starting is true while the startup sound plays; a card on the reader
+	// waits for its end.
+	Starting bool `json:"starting"`
+	// SettingsError says why the settings file wasn't used, if so.
+	SettingsError string `json:"settings_error,omitempty"`
 }
+
+// startupTimeout ends the startup if the sound doesn't finish.
+const startupTimeout = 10 * time.Second
 
 // Config wires the box to the outside.
 type Config struct {
@@ -38,6 +48,11 @@ type Config struct {
 	Buttons   hw.Buttons
 	Clock     hw.Clock
 	Power     hw.Power
+
+	Settings      settings.Settings
+	SettingsError string
+	// StartupSound is the absolute path of the startup sound file.
+	StartupSound string
 }
 
 // Box is the state owner.
@@ -70,6 +85,7 @@ func New(cfg Config) (*Box, error) {
 	b := &Box{cfg: cfg, cards: cards, events: make(chan func(), 64), done: make(chan struct{}),
 		subs: map[chan []byte]struct{}{}}
 	b.state.Playback = "stop"
+	b.state.SettingsError = cfg.SettingsError
 	b.refresh()
 	return b, nil
 }
@@ -87,14 +103,18 @@ func (b *Box) Do(fn func()) {
 // Run handles events until Close.
 func (b *Box) Run() {
 	go b.watchMPD()
+	b.start()
+	b.refresh()
 	for {
 		select {
 		case fn := <-b.events:
 			fn()
+			b.finishStartup()
 			b.playWaiting()
 			b.refresh()
 		case ev := <-b.cfg.Reader.Events():
 			b.onCard(ev)
+			b.finishStartup()
 			b.playWaiting()
 			b.refresh()
 		case <-b.done:
@@ -105,6 +125,49 @@ func (b *Box) Run() {
 
 // Close stops Run.
 func (b *Box) Close() { close(b.done) }
+
+// start sets the startup volume and plays the startup sound. It doesn't wait
+// for the sound to end: finishStartup notices that.
+func (b *Box) start() {
+	c := b.cfg.MPD
+	if _, err := c.Do("setvol", strconv.Itoa(b.cfg.Settings.StartupVolume)); err != nil {
+		log.Printf("startup volume: %v", err)
+	}
+	if !b.cfg.Settings.StartupSound || b.cfg.StartupSound == "" {
+		return
+	}
+	for _, cmd := range [][]string{{"clear"}, {"add", "file://" + b.cfg.StartupSound}, {"play"}} {
+		if _, err := c.Do(cmd[0], cmd[1:]...); err != nil {
+			log.Printf("startup sound: %v", err)
+			return
+		}
+	}
+	b.state.Starting = true
+	time.AfterFunc(startupTimeout, func() {
+		select {
+		case b.events <- func() { b.state.Starting = false }:
+		case <-b.done:
+		}
+	})
+}
+
+// finishStartup ends the startup once the startup sound has stopped playing.
+func (b *Box) finishStartup() {
+	if !b.state.Starting {
+		return
+	}
+	st, err := b.cfg.MPD.Map("status")
+	if err != nil || st["state"] == "stop" {
+		b.state.Starting = false
+	}
+}
+
+// SetVolume sets MPD's volume, limited to the maximum volume. Call from Do.
+func (b *Box) SetVolume(v int) error {
+	v = max(0, min(v, b.cfg.Settings.MaxVolume))
+	_, err := b.cfg.MPD.Do("setvol", strconv.Itoa(v))
+	return err
+}
 
 func (b *Box) watchMPD() {
 	for {
@@ -142,7 +205,7 @@ func (b *Box) onCard(ev hw.CardEvent) {
 // playWaiting plays the waiting card's music unless a library scan is still
 // running. MPD reports the end of a scan as an event, which calls it again.
 func (b *Box) playWaiting() {
-	if b.waiting == nil {
+	if b.waiting == nil || b.state.Starting {
 		return
 	}
 	st, err := b.cfg.MPD.Map("status")

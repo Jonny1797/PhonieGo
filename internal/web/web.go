@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
@@ -37,6 +38,17 @@ func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler 
 			case <-r.Context().Done():
 				return
 			}
+		}
+	})
+	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.FormValue("value"))
+		if err != nil {
+			http.Error(w, "value must be a number", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetVolume(v) })
+		if err != nil {
+			http.Error(w, err.Error(), 500)
 		}
 	})
 	if reader != nil {

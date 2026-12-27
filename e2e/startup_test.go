@@ -1,0 +1,140 @@
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeSettings(t *testing.T, data, json string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(data, "settings.json"), []byte(json), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStartupSoundPlaysAtStartupVolume(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":20,"max_volume":50,"startup_sound":true}`)
+	ev := start(t, data, music).events()
+
+	s := waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
+	if s.Playback != "play" || s.Volume != 20 || s.Song == nil || !strings.HasSuffix(s.Song.File, "startup.wav") {
+		t.Fatalf("unexpected state %+v (song %+v)", s, s.Song)
+	}
+	waitFor(t, ev, "the end of the startup", func(s state) bool { return !s.Starting })
+}
+
+func TestStartupSoundCanBeTurnedOff(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":20,"max_volume":50,"startup_sound":false}`)
+	ev := start(t, data, music).events()
+	s := waitFor(t, ev, "startup volume", func(s state) bool { return s.Volume == 20 })
+	if s.Starting || s.Playback != "stop" {
+		t.Fatalf("nothing should play: %+v", s)
+	}
+}
+
+func TestBoxStartsAtStartupVolumeNotTheLastOne(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":20,"max_volume":50,"startup_sound":false}`)
+	b := start(t, data, music)
+	b.post("/api/volume", "value", "45")
+	waitFor(t, b.events(), "volume 45", func(s state) bool { return s.Volume == 45 })
+	b.stop()
+
+	b = start(t, data, music)
+	s := next(t, b.events())
+	if s.Volume != 20 {
+		t.Fatalf("want startup volume 20, got %+v", s)
+	}
+}
+
+func TestNoVolumeRequestGetsAboveMaximum(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":20,"max_volume":50,"startup_sound":false}`)
+	b := start(t, data, music)
+	ev := b.events()
+	b.post("/api/volume", "value", "100")
+	waitFor(t, ev, "volume at the maximum", func(s state) bool { return s.Volume == 50 })
+	b.post("/api/volume", "value", "51")
+	b.post("/api/volume", "value", "30")
+	s := waitFor(t, ev, "volume 30", func(s state) bool { return s.Volume == 30 })
+	if s.Volume > 50 {
+		t.Fatalf("volume above the maximum: %+v", s)
+	}
+}
+
+func TestStartupVolumeAboveMaximumIsInvalid(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":60,"max_volume":50,"startup_sound":false}`)
+	s := next(t, start(t, data, music).events())
+	if s.SettingsError == "" {
+		t.Fatalf("settings error expected: %+v", s)
+	}
+}
+
+func TestCardOnReaderAtPowerOnPlaysAfterStartupSound(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, storyCard)
+	os.Remove(filepath.Join(data, "settings.json")) // defaults: sound on
+	b := start(t, data, music)
+	ev := b.events()
+	b.post("/dev/place", "id", "04A1") // the card lies on the reader while the sound plays
+
+	var sawSound bool
+	s := waitFor(t, ev, "the story", func(s state) bool {
+		if s.Starting {
+			sawSound = true
+			if s.Card != "" {
+				t.Fatalf("the card must wait for the startup sound: %+v", s)
+			}
+		}
+		return s.Card == "04A1" && s.Playback == "play"
+	})
+	if !sawSound || s.Starting || s.Song == nil || s.Song.File != "Story/01.flac" {
+		t.Fatalf("sawSound=%v state %+v", sawSound, s)
+	}
+}
+
+func TestInvalidSettingsUseLastWorkingCopy(t *testing.T) {
+	data, music := setup(t)
+	good := `{"version":1,"startup_volume":20,"max_volume":50,"startup_sound":false}`
+	writeSettings(t, data, good)
+	b := start(t, data, music)
+	if s := next(t, b.events()); s.SettingsError != "" {
+		t.Fatalf("unexpected error %q", s.SettingsError)
+	}
+	b.stop()
+
+	bad := `{"version":1,"startup_volume":25, oops`
+	writeSettings(t, data, bad)
+	b = start(t, data, music)
+	s := waitFor(t, b.events(), "startup volume", func(s state) bool { return s.Volume == 20 })
+	if s.SettingsError == "" {
+		t.Fatalf("the error should be in the state: %+v", s)
+	}
+	if got, _ := os.ReadFile(filepath.Join(data, "settings.json")); string(got) != bad {
+		t.Fatalf("the edited file must be kept, got %q", got)
+	}
+}
+
+func TestInvalidSettingsWithoutLastWorkingCopyUseDefaults(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `not json`)
+	s := waitFor(t, start(t, data, music).events(), "default volume", func(s state) bool { return s.Volume == 30 })
+	if s.SettingsError == "" {
+		t.Fatalf("the error should be in the state: %+v", s)
+	}
+}
+
+func TestWithoutSettingsFileDefaultsApply(t *testing.T) {
+	data, music := setup(t)
+	os.Remove(filepath.Join(data, "settings.json"))
+	ev := start(t, data, music).events()
+	s := waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
+	if s.Volume != 30 || s.SettingsError != "" {
+		t.Fatalf("unexpected state %+v", s)
+	}
+}

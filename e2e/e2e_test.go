@@ -37,7 +37,11 @@ type state struct {
 	Playback     string `json:"playback"`
 	Card         string `json:"card"`
 	CardOnReader string `json:"card_on_reader"`
-	Song         *struct {
+	Volume       int    `json:"volume"`
+	Starting     bool   `json:"starting"`
+
+	SettingsError string `json:"settings_error"`
+	Song          *struct {
 		File string `json:"file"`
 	} `json:"song"`
 }
@@ -155,6 +159,8 @@ func setup(t *testing.T) (data, music string) {
 	data, music = t.TempDir(), t.TempDir()
 	makeMusic(t, music, "Story/01.flac")
 	makeMusic(t, music, "Other/01.flac")
+	// Most tests don't want the startup sound in the way.
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}`)
 	return
 }
 

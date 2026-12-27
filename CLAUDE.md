@@ -16,4 +16,4 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 - Run on a laptop (needs `mpd`; uses a simulated reader and a silent MPD): `go run ./cmd/phoniego -data ./data -music ./music`, then open the printed address plus `/dev` to place and lift simulated cards.
 - Tests: `go test ./...`. Whole-program tests are in `e2e/` and need `mpd` and `ffmpeg` installed. Pure `go test` unit tests aren't used by default.
-- Layout: `internal/hw` (reader, buttons, clock, power interfaces and simulations), `internal/box` (state owner, one event goroutine), `internal/store` (cards file), `internal/mpd` (client), `internal/web` (SSE + dev page), `internal/app` (starts MPD and wires everything).
+- Layout: `internal/hw` (reader, buttons, clock, power interfaces and simulations), `internal/box` (state owner, one event goroutine), `internal/store` (cards file, atomic file writes), `internal/settings` (settings file: `settings.json` in the data folder, last working copy in `settings.last-working.json`), `internal/mpd` (client), `internal/web` (SSE + dev page), `internal/app` (starts MPD and wires everything).

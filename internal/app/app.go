@@ -3,7 +3,9 @@ package app
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -14,8 +16,13 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
+	"github.com/Jonny1797/PhonieGo/internal/settings"
+	"github.com/Jonny1797/PhonieGo/internal/store"
 	"github.com/Jonny1797/PhonieGo/internal/web"
 )
+
+//go:embed startup.wav
+var startupSound []byte
 
 // Options configure a run.
 type Options struct {
@@ -52,11 +59,21 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return fmt.Errorf("scan music folder: %w", err)
 	}
 
+	cfg, cfgErr := settings.Load(filepath.Join(o.DataDir, "settings.json"), filepath.Join(o.DataDir, "settings.last-working.json"))
+	if cfgErr != "" {
+		log.Printf("settings: %s", cfgErr)
+	}
+	soundPath := filepath.Join(o.DataDir, "startup.wav")
+	if err := store.WriteFileAtomic(soundPath, startupSound); err != nil {
+		return err
+	}
+
 	reader := hw.NewSimReader()
 	clock := hw.NewSimClock(time.Now())
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
-		MPD:       cmdConn, MPDEvents: evConn,
+		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath,
+		MPD: cmdConn, MPDEvents: evConn,
 		Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
 	})
 	if err != nil {
