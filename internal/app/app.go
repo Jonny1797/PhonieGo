@@ -108,10 +108,10 @@ func startMPD(ctx context.Context, o Options, socket string) (*exec.Cmd, error) 
 		return nil, err
 	}
 	os.Remove(socket)
-	// MPD listens on a unix socket only: no TCP port is configured.
+	// MPD listens on a unix socket only: no TCP port is configured. It gets no
+	// state_file: after a power cut it would resume the old music by itself.
 	conf := fmt.Sprintf(`music_directory %s
 db_file %s
-state_file %s
 pid_file %s
 bind_to_address %s
 audio_output {
@@ -119,7 +119,7 @@ audio_output {
 	name "silent"
 	mixer_type "software"
 }
-`, mpd.Quote(o.MusicDir), mpd.Quote(filepath.Join(dbDir, "database")), mpd.Quote(filepath.Join(dbDir, "state")),
+`, mpd.Quote(o.MusicDir), mpd.Quote(filepath.Join(dbDir, "database")),
 		mpd.Quote(filepath.Join(dbDir, "pid")), mpd.Quote(socket))
 	confPath := filepath.Join(dbDir, "mpd.conf")
 	if err := os.WriteFile(confPath, []byte(conf), 0o644); err != nil {

@@ -237,6 +237,26 @@ func TestRegisteredCardSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestOldMusicDoesNotStartByItselfAfterAPowerCut(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	b.post("/dev/register", "id", "S", "folder", "Story")
+	b.post("/dev/place", "id", "S") // plays once the library scan is saved
+	waitFor(t, b.events(), "playing", func(s state) bool { return s.Playback == "play" })
+	b.stop()
+	// What MPD saves every 2 minutes while music plays, and restores at its start.
+	saved := "sw_volume: 30\nstate: play\ncurrent: 0\ntime: 5.000000\nplaylist_begin\n0:Story/01.flac\nplaylist_end\n"
+	if err := os.WriteFile(filepath.Join(data, "mpd", "state"), []byte(saved), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	b = start(t, data, music)
+	next(t, b.events())
+	if st := mpdStatus(t, data); st["state"] != "stop" || st["playlistlength"] != "0" {
+		t.Fatalf("old music plays without a card: %v", st)
+	}
+}
+
 func TestStaleTemporaryFileIsIgnored(t *testing.T) {
 	data, music := setup(t)
 	writeCards(t, data, storyCard)
