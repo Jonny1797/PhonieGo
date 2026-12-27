@@ -101,7 +101,8 @@ audio_output {
 	if err := os.WriteFile(confPath, []byte(conf), 0o644); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(o.MPDBin, "--no-daemon", confPath)
+	// The slim MPD has no syslog, so without --stderr it refuses to start.
+	cmd := exec.Command(o.MPDBin, "--no-daemon", "--stderr", confPath)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start mpd: %w", err)
