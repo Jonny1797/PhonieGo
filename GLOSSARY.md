@@ -49,7 +49,7 @@ Two or more buttons pressed together, treated as a button of its own.
 _Avoid_: Chord, shortcut
 
 **Album**:
-Songs with the same album name and album artist in their metadata, regardless of which folders they are in. Without an album artist, the album name alone decides.
+Songs with the same album name and album artist in their metadata, regardless of which folders they are in. Songs without an album artist form their own album per album name, separate from albums of the same name that have one.
 _Avoid_: Using "album" for a folder
 
 **Folder**:

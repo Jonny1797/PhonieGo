@@ -117,6 +117,16 @@ func TestAlbumWithoutAlbumArtistMatchesByName(t *testing.T) {
 	checkQueue(t, b, "b.flac", "a.flac")
 }
 
+func TestAlbumWithoutAlbumArtistLeavesOutTaggedAlbums(t *testing.T) {
+	data, music := t.TempDir(), t.TempDir()
+	makeTagged(t, music, "a.flac", "album=Hits", "album_artist=Band", "track=1")
+	makeTagged(t, music, "b.flac", "album=Hits", "album_artist=Other", "track=1")
+	makeTagged(t, music, "c.flac", "album=Hits", "artist=Ann", "track=1")
+	b := start(t, data, music)
+	playCard(t, b, "A", "type", "album", "album", "Hits")
+	checkQueue(t, b, "c.flac")
+}
+
 func TestSongCardPlaysThatSong(t *testing.T) {
 	data, music := t.TempDir(), t.TempDir()
 	makeTagged(t, music, "Dir/one.flac")

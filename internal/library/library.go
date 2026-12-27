@@ -103,10 +103,11 @@ func (l *Library) all(path string) ([]Song, []string, error) {
 
 // Folders lists every folder, in natural order.
 func (l *Library) Folders() ([]Folder, error) {
-	_, dirs, err := l.all("")
+	ps, err := l.mpd.Do("listall")
 	if err != nil {
 		return nil, err
 	}
+	_, dirs := parse(ps)
 	sort.SliceStable(dirs, func(i, j int) bool { return naturalPathLess(dirs[i], dirs[j]) })
 	out := []Folder{}
 	for _, d := range dirs {
@@ -146,15 +147,18 @@ func (l *Library) Song(path string) (*Song, error) {
 }
 
 // AlbumSongs lists an album by disc and track number. An empty albumArtist
-// matches every album artist.
+// matches only songs without an album artist, as in Albums.
 func (l *Library) AlbumSongs(album, albumArtist string) ([]Song, error) {
-	songs, _, err := l.all("")
+	// The album artist is compared here, not by MPD, which falls back to the
+	// artist when a song has no album artist.
+	ps, err := l.mpd.Do("find", "album", album)
 	if err != nil {
 		return nil, err
 	}
+	songs, _ := parse(ps)
 	var out []Song
 	for _, s := range songs {
-		if s.Album == album && album != "" && (albumArtist == "" || s.AlbumArtist == albumArtist) {
+		if s.Album == album && album != "" && s.AlbumArtist == albumArtist {
 			out = append(out, s)
 		}
 	}
