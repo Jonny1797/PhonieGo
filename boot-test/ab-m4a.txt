@@ -1,0 +1,8 @@
+nom4a 1: go-start=4.824 mpd-ready=5.069 soundcard-ready=5.101 play-sent=5.126 reader-ready=5.172 card-read=5.174 sound-running=5.175 
+nom4a 2: go-start=4.851 mpd-ready=5.006 soundcard-ready=5.083 play-sent=5.111 sound-running=5.158 reader-ready=5.181 card-read=5.183 
+nom4a 3: go-start=4.844 mpd-ready=5.030 soundcard-ready=5.073 play-sent=5.104 sound-running=5.145 reader-ready=5.166 card-read=5.168 
+m4a 1: go-start=4.828 mpd-ready=5.185 soundcard-ready=5.185 play-sent=5.208 reader-ready=5.223 card-read=5.226 sound-running=5.244 
+m4a 2: go-start=4.753 mpd-ready=5.134 soundcard-ready=5.134 play-sent=5.158 sound-running=5.201 reader-ready=5.201 card-read=5.203 
+m4a 3: go-start=4.836 mpd-ready=5.110 soundcard-ready=5.121 play-sent=5.145 sound-running=5.193 reader-ready=5.204 card-read=5.205 
+
+[exited with code 0]

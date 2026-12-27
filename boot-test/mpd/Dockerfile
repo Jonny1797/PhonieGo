@@ -1,7 +1,7 @@
 # Throwaway: toolchain, sources and mini FFmpeg for the arm64 Trixie build. Use build.sh.
 FROM debian:trixie AS base
 RUN dpkg --add-architecture arm64 && apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl xz-utils make file crossbuild-essential-arm64 pkgconf meson ninja-build ffmpeg qemu-user \
+    ca-certificates curl xz-utils make file crossbuild-essential-arm64 pkgconf meson ninja-build \
     libfmt-dev:arm64 libasound2-dev:arm64 libmad0-dev:arm64 libid3tag0-dev:arm64 \
     libflac-dev:arm64 libvorbis-dev:arm64 libogg-dev:arm64 libopus-dev:arm64
 # FFmpeg's configure and MPD's code generator need compilers for the build machine too

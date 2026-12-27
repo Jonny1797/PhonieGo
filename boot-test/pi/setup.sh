@@ -11,7 +11,7 @@ apt-get install -y --no-install-recommends libfmt10 libasound2t64 libmad0 libid3
     libflac14 libvorbis0a libvorbisfile3 libogg0 libopus0
 install -d /opt/boot-test
 install -m755 "mpd-$variant" /opt/boot-test/mpd
-install -m755 boottest /opt/boot-test/
+install -m755 boottest cold.sh /opt/boot-test/
 install -m644 mpd.conf startup.mp3 /opt/boot-test/
 install -m644 boot-test-*.service /etc/systemd/system/
 cfg=/boot/firmware/config.txt
@@ -20,6 +20,6 @@ if ! grep -q '# boot-test' $cfg; then
     printf '\n[all]\n# boot-test\ndtparam=spi=on\ndtoverlay=max98357a,sdmode-pin=%s\ndtoverlay=spi0-1cs,cs0_pin=%s\ngpio=%s=op,dh\n' "$amp" "$cs" "$rst" >> $cfg
 fi
 systemctl daemon-reload
-systemctl enable boot-test-mpd boot-test-player
+systemctl enable boot-test-mpd boot-test-player boot-test-cold
 if ldd /opt/boot-test/mpd | grep 'not found'; then exit 1; fi
 echo "Done. Reboot to measure; times land in /opt/boot-test/times.log"

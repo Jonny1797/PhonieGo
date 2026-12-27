@@ -5,6 +5,8 @@ Conflicts=shutdown.target
 Before=shutdown.target
 
 [Service]
+# Without this, systemd starts it again when it exits before boot has finished.
+RemainAfterExit=yes
 ExecStart=/opt/boot-test/boottest -log /opt/boot-test/times.log
 
 [Install]

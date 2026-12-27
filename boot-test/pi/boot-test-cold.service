@@ -1,0 +1,10 @@
+[Unit]
+Description=Boot test: power off after a measured cold boot, while runs are left
+After=boot-test-player.service multi-user.target
+ConditionPathExists=/opt/boot-test/cold-left
+
+[Service]
+ExecStart=/opt/boot-test/cold.sh
+
+[Install]
+WantedBy=multi-user.target
