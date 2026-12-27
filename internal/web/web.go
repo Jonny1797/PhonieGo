@@ -51,9 +51,14 @@ func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler 
 			reader.Lift(r.FormValue("id"))
 		})
 		mux.HandleFunc("POST /dev/register", func(w http.ResponseWriter, r *http.Request) {
+			id, folder := r.FormValue("id"), r.FormValue("folder")
+			if id == "" || folder == "" {
+				http.Error(w, "id and folder are required", http.StatusBadRequest)
+				return
+			}
 			var err error
 			b.Do(func() {
-				err = b.Register(r.FormValue("id"), store.Card{Music: &store.Music{Type: "folder", Path: r.FormValue("folder")}})
+				err = b.Register(id, store.Card{Music: &store.Music{Type: "folder", Path: folder}})
 			})
 			if err != nil {
 				http.Error(w, err.Error(), 500)
