@@ -46,10 +46,8 @@ func TestBoxStartsAtStartupVolumeNotTheLastOne(t *testing.T) {
 	b.stop()
 
 	b = start(t, data, music)
-	s := next(t, b.events())
-	if s.Volume != 20 {
-		t.Fatalf("want startup volume 20, got %+v", s)
-	}
+	// The first state may still show MPD's volume from before the box set it.
+	waitFor(t, b.events(), "startup volume 20", func(s state) bool { return s.Volume == 20 })
 }
 
 func TestNoVolumeRequestGetsAboveMaximum(t *testing.T) {
