@@ -268,6 +268,9 @@ func (b *Box) runCommands(id string, cmds []string) {
 // RunCommand runs one of store.Commands. Call from Do.
 func (b *Box) RunCommand(name string) error {
 	switch name {
+	case "shutdown":
+		// Before asking MPD anything: the box must switch off without it, too.
+		return b.shutdown()
 	case "play_pause", "next", "previous":
 		// The startup sound isn't music: pausing it would keep a card on
 		// the reader waiting.
@@ -314,8 +317,6 @@ func (b *Box) RunCommand(name string) error {
 		} else {
 			err = b.SetVolume(v + volumeStep)
 		}
-	case "shutdown":
-		return b.shutdown()
 	default:
 		return fmt.Errorf("unknown command %q", name)
 	}

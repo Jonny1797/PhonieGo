@@ -46,3 +46,16 @@ func TestWebServerAnswersWithoutReaderAndSoundCard(t *testing.T) {
 		t.Fatalf("the developer page must not exist on a real box: %s", resp.Status)
 	}
 }
+
+// MPD drops connections that are quiet for a minute unless told otherwise.
+func TestCardPlaysAfterAQuietMinute(t *testing.T) {
+	t.Parallel()
+	data, music := setup(t)
+	writeCards(t, data, storyCard)
+	b := start(t, data, music)
+	ev := b.events()
+	next(t, ev)
+	time.Sleep(65 * time.Second)
+	b.post("/dev/place", "id", "04A1")
+	waitFor(t, ev, "playing Story", func(s state) bool { return s.Playback == "play" })
+}

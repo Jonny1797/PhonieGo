@@ -154,7 +154,10 @@ func startMPD(ctx context.Context, o Options, socket string) (*exec.Cmd, error) 
 	}
 	// MPD listens on a unix socket only: no TCP port is configured. It gets no
 	// state_file: after a power cut it would resume the old music by itself.
-	conf := fmt.Sprintf(`music_directory %s
+	// The timeout (20 days, in seconds) keeps MPD from dropping our connection
+	// after its usual minute without a command.
+	conf := fmt.Sprintf(`connection_timeout "1728000"
+music_directory %s
 db_file %s
 pid_file %s
 bind_to_address %s

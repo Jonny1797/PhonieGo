@@ -41,7 +41,13 @@ func main() {
 	defer stop()
 	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
 		SPI: *spi, SoundCard: *soundCard, PowerOff: *powerOff},
-		func(addr string) { fmt.Printf("listening on http://%s (developer page: /dev)\n", addr) })
+		func(addr string) {
+			note := ""
+			if *spi == "" {
+				note = " (developer page: /dev)"
+			}
+			fmt.Printf("listening on http://%s%s\n", addr, note)
+		})
 	if err != nil {
 		log.Fatal(err)
 	}
