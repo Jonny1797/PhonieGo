@@ -61,6 +61,10 @@ parse_options() {
         die "the amplifier, chip select and reset need three different pins"
 }
 
+# is_blank tells whether a partition holds nothing. The exit code of blkid
+# doesn't tell: it also succeeds for a blank partition.
+is_blank() { [ -z "$(blkid -p -s TYPE -s PTTYPE -o value "$1")" ]; }
+
 # Everything here only looks. Nothing is changed before all checks have passed.
 check_system() {
     [ "$(id -u)" = 0 ] || die "run this as root, with sudo"
@@ -92,7 +96,7 @@ on the card before its first boot. See $repo/blob/main/docs/install.md"
         local found
         found=$(blkid -p -s LABEL -o value "$data_part" || true)
         [ "$found" = $label ] ||
-            { [ "$(cat "/sys/class/block/${data_part#/dev/}/start")" = "$data_start" ] && ! blkid -p "$data_part" >/dev/null; } ||
+            { [ "$(cat "/sys/class/block/${data_part#/dev/}/start")" = "$data_start" ] && is_blank "$data_part"; } ||
             die "$data_part exists but isn't a PhonieGo data partition"
     elif [ $((disk_sectors - data_start)) -lt $min_data_sectors ]; then
         die "the SD card is too small: it needs 8 GiB for the system and at least 1 GiB for the data"
@@ -139,7 +143,7 @@ make_partitions() {
     partx --update "$disk"
     udevadm settle
     resize2fs "$root_part"
-    blkid -p "$data_part" >/dev/null || mkfs.ext4 -q -F -m 0 -L $label "$data_part"
+    ! is_blank "$data_part" || mkfs.ext4 -q -F -m 0 -L $label "$data_part"
     udevadm settle
 
     # nofail: with a broken data partition the box can still be reached over SSH.
