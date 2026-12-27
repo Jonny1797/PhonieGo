@@ -28,7 +28,7 @@ It replaces a box running [RPi-Jukebox-RFID](https://github.com/MiczFlor/RPi-Juk
 | MFRC-522 reader | SPI, 13.56 MHz. Can detect that a card stays on the reader. |
 | Push buttons | GPIO. There are two independent boxes. The number of buttons and their pins can differ, so both are configurable. |
 
-HAT pins per the product page: GPIO 18, 19, 21 for I2S and GPIO 5 for amplifier enable, with `dtoverlay=max98357a,sdmode-pin=5`. The vendor's GitHub page names other enable pins (4 and 8). GPIO 8 is also the default SPI chip select, so check the working box's `config.txt` before relying on either.
+HAT pins: GPIO 18, 19, 21 for I2S, plus one pin for amplifier enable. Sources disagree on that pin: the product page says GPIO 5, the vendor's GitHub page 4 and 8. The box measured in the [boot test](boot-test.md) uses **GPIO 8**, which is also the default SPI chip select, so its reader is moved to GPIO 7: `dtoverlay=max98357a,sdmode-pin=8` and `dtoverlay=spi0-1cs,cs0_pin=7`. The reader's reset is on GPIO 25. The other box has not been checked.
 
 ## Behaviour
 
@@ -85,7 +85,7 @@ Children use the cards and buttons, adults use the web UI.
   1. **Player**: cover, progress, controls, volume, song list
   2. **Music**: browse folders and albums, search, play, upload, delete
   3. **Cards**: list, register, edit, remove
-  4. **Settings**: card mode, volume limits, idle time, PIN, language, shutdown
+  4. **Settings**: card mode, volume limits, idle time, Wi-Fi, PIN, language, shutdown
 - A folder or album can be assigned to a card directly from the Music screen.
 - Home network only. With the optional PIN set, playback and volume stay open, while card assignment, upload, deletion, settings and shutdown need it.
 
@@ -100,16 +100,16 @@ Children use the cards and buttons, adults use the web UI.
 
 - Read-only system partition plus a small writable data partition, introduced after the boot test. One earlier boot needed a filesystem repair, so power does get cut sometimes. PhonieGo only ever writes to the data partition.
 - Updates are one command over SSH: it makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. The previous PhonieGo version is kept for going back.
-- Wi-Fi is set up on the SD card.
+- Wi-Fi can be set up in the web UI. A box without a working Wi-Fi connection opens its own hotspot, so that the web UI can be reached.
 - No migration of existing cards or settings.
 
 ## Scope
 
 **First version:** local music, card reader with both card modes, buttons and combinations, volume limit, resume, per-card play options, idle shutdown, and the web UI.
 
-**Next:** WebDAV sync, sleep timer, defining buttons in the web UI.
+**Next:** Wi-Fi setup in the web UI with a fallback hotspot, WebDAV sync, sleep timer, defining buttons in the web UI.
 
-**Nice to have:** web radio and podcasts, updates from the web UI, a fallback hotspot for Wi-Fi setup.
+**Nice to have:** web radio and podcasts, updates from the web UI.
 
 **Not planned:** Bluetooth, Samba, Spotify, kiosk display, multiple readers, battery level.
 
