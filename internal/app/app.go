@@ -55,10 +55,11 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 
 	reader := hw.NewSimReader()
 	clock := hw.NewSimClock(time.Now())
+	lib := library.New(cmdConn)
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
 		MPD:       cmdConn, MPDEvents: evConn,
-		Library: library.New(cmdConn), Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
+		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
 	})
 	if err != nil {
 		return err
@@ -70,7 +71,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, library.New(cmdConn), reader, clock)}
+	srv := &http.Server{Handler: web.Handler(b, lib, reader, clock)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {
