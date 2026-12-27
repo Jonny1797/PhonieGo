@@ -133,10 +133,10 @@ func TestNextAndPrevious(t *testing.T) {
 	waitFor(t, ev, "first song again", func(s state) bool { return s.Song != nil && s.Song.File == "Story/01.flac" })
 
 	// On the first song, even within 3 seconds: restart it.
-	mpdStatus(t, data, "seekcur 10")
+	mpdStatus(t, data, "seekcur 2")
 	command(b, "previous")
 	st := mpdStatus(t, data)
-	if e, _ := strconv.ParseFloat(st["elapsed"], 64); e > 3 || st["song"] != "0" {
+	if e, _ := strconv.ParseFloat(st["elapsed"], 64); e > 1.5 || st["song"] != "0" {
 		t.Fatalf("want the first song restarted, got %v", st)
 	}
 
