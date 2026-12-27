@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // mpdStatus asks the box's MPD directly: an independent view of what plays.
@@ -71,7 +72,13 @@ func TestShutdownSavesPlaysSoundThenPowersOff(t *testing.T) {
 	next(t, ev)
 	// The cards file is lost behind the box's back: a shutdown has to write it again.
 	os.Remove(filepath.Join(data, "cards.json"))
+	// The command returns once power-off was requested.
+	t0 := time.Now()
 	command(b, "shutdown")
+	// The shutdown sound lasts 0.8 s: power-off has to wait for its end.
+	if d := time.Since(t0); d < 500*time.Millisecond {
+		t.Fatalf("power off requested %v after the shutdown started", d)
+	}
 
 	var sawSound bool
 	waitFor(t, ev, "the power-off request", func(s state) bool {
