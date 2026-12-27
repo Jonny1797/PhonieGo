@@ -3,7 +3,7 @@
 name: release
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*"]
   pull_request:
     paths: ["mpd-build/**", ".github/workflows/release.yml"]
 permissions:
@@ -25,6 +25,7 @@ jobs:
       # The key is the content of mpd-build/, so an unchanged MPD is found in an earlier release.
       - name: Reuse MPD from an earlier release
         id: reuse
+        shell: bash # with pipefail, so a failed lookup stops the job
         run: |
           key=$(git rev-parse HEAD:mpd-build | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
