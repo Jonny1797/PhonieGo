@@ -1,0 +1,76 @@
+# A version tag (v1.2.3) publishes a release; a tag with a suffix (v1.2.3-rc.1) publishes a pre-release.
+# Pull requests that touch the MPD build only build and prove it.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["mpd-build/**", ".github/workflows/release.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  mpd:
+    runs-on: ubuntu-24.04-arm
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The key is the content of mpd-build/, so an unchanged MPD is found in an earlier release.
+      - name: Reuse MPD from an earlier release
+        id: reuse
+        run: |
+          key=$(git rev-parse HEAD:mpd-build | cut -c1-12)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq \
+            ".[] | select(.draft | not) | select(any(.assets[]; .name | endswith(\"-${key}_linux_arm64.tar.xz\"))) | .tag_name" | sed -n 1p)
+          if [ -n "$tag" ]; then
+            echo "Reusing MPD from $tag"
+            gh release download "$tag" --dir dist --pattern "mpd-*-${key}_*" --pattern SHA256SUMS
+            (cd dist && sha256sum -c --ignore-missing SHA256SUMS && rm SHA256SUMS)
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build MPD
+        if: steps.reuse.outputs.found != 'true'
+        run: mpd-build/build.sh "${{ steps.reuse.outputs.key }}" dist
+      - name: Prove that MPD decodes every format
+        run: mpd-build/prove.sh dist/mpd-*_linux_arm64.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpd
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: [test, mpd]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpd
+          path: dist
+      - name: Build PhonieGo
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" \
+            -o "dist/phoniego-${GITHUB_REF_NAME}_linux_arm64" ./cmd/phoniego
+      - name: Publish
+        run: |
+          (cd dist && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS .)
+          flags=()
+          case $GITHUB_REF_NAME in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${flags[@]}" dist/*
