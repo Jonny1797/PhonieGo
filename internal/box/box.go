@@ -64,6 +64,10 @@ type Config struct {
 	Clock     hw.Clock
 	Power     hw.Power
 
+	// WaitForSound returns when the sound card can play. The box handles no
+	// events before that, but its state can already be read.
+	WaitForSound func()
+
 	Settings      settings.Settings
 	SettingsError string
 	// StartupSound is the absolute path of the startup sound file.
@@ -122,6 +126,7 @@ func (b *Box) Do(fn func()) {
 
 // Run handles events until Close.
 func (b *Box) Run() {
+	b.cfg.WaitForSound()
 	b.powerOnUntil = b.cfg.Clock.Now().Add(powerOnWindow)
 	go b.watchMPD()
 	b.start()

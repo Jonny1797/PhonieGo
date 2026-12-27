@@ -59,10 +59,11 @@ type box struct {
 }
 
 // start runs the program and waits until its web server is up.
-func start(t *testing.T, data, music string) *box {
+func start(t *testing.T, data, music string, flags ...string) *box {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, binary, "-data", data, "-music", music, "-listen", "127.0.0.1:0")
+	args := append([]string{"-data", data, "-music", music, "-listen", "127.0.0.1:0"}, flags...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {

@@ -1,0 +1,85 @@
+# Installing a box
+
+You need a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT, an MFRC-522 card reader and an SD card with at least 16 GB. The box must reach the internet during the installation.
+
+## 1. Flash the SD card
+
+1. In Raspberry Pi Imager, choose **Raspberry Pi OS Lite (64-bit)**, version Trixie.
+2. In the settings, set a user name, the Wi-Fi and SSH. The host name doesn't matter, the install script sets it.
+3. Write the card and **don't put it into the box yet**.
+
+## 2. Delete `resize`
+
+1. Put the card into the computer again and open its `bootfs` partition.
+2. In `cmdline.txt`, delete the word `resize`. Keep everything else on one line.
+3. Eject the card, put it into the box and switch it on.
+
+Without this step, the system takes the whole card on its first boot, and there is no room for the data partition. A partition in use can't shrink, so the only way back is to flash the card again ([ADR 0002](adr/0002-read-only-system-with-separate-data-partition.md)). The install script notices this and stops before it changes anything.
+
+## 3. Run the install script
+
+The first boot takes a few minutes. Then log in with the host name from step 1 and run:
+
+```sh
+curl -fsSL https://github.com/Jonny1797/PhonieGo/releases/latest/download/install.sh | sudo bash -s -- --name phoniego
+sudo reboot
+```
+
+`latest` leaves out pre-releases. To install one, use its tag in both places:
+
+```sh
+curl -fsSL https://github.com/Jonny1797/PhonieGo/releases/download/v1.2.3-rc.1/install.sh | sudo bash -s -- --version v1.2.3-rc.1
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--name` | `phoniego` | Box name. Give each box its own. |
+| `--amp-pin` | `8` | GPIO that enables the amplifier |
+| `--reader-cs-pin` | `7` | GPIO of the reader's chip select (SDA on many readers) |
+| `--reader-reset-pin` | `25` | GPIO of the reader's reset |
+| `--version` | latest release | Release to install |
+| `--files` | | Folder with the files of a release, to use instead of downloading them |
+
+The default pins are those of the box measured in the [boot test](boot-test.md). Check the pins of any other box first.
+
+After the restart, the box plays its startup sound and can be reached at `http://<box name>.local`.
+
+## 4. Add music
+
+Until the web UI can upload music, copy it over SSH and restart PhonieGo, which then finds it:
+
+```sh
+scp -r "My Album" <user>@<box name>.local:/data/music/
+ssh -t <user>@<box name>.local sudo systemctl restart phoniego
+```
+
+## Running the script again
+
+This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards.
+
+## What is where
+
+| Path | Content |
+|---|---|
+| `/opt/phoniego` | PhonieGo and MPD |
+| `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
+| `/etc/systemd/system/phoniego.service` | starts PhonieGo, which starts MPD |
+| `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
+
+The script also turns off cloud-init, which would otherwise set the name from Raspberry Pi Imager again. Changes to the Imager's files on the SD card therefore have no effect after the installation.
+
+## If something doesn't work
+
+- **Log:** `journalctl -u phoniego -b`
+- **No sound:** `cat /proc/asound/cards` must list `MAX98357A`. If not, check `--amp-pin`.
+- **Cards aren't read:** the log says `the reader does not answer` if the wiring or pins are wrong. It says `no such file or directory` if SPI is off.
+
+## Trying a local build
+
+On an installed box, from a clone of this repository with Go installed:
+
+```sh
+install/deploy.sh <user>@<box name>.local
+```
+
+It builds PhonieGo, copies it to the box, restarts it there and says whether it runs. It doesn't replace MPD.
