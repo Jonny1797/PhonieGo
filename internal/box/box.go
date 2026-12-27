@@ -319,6 +319,9 @@ func atoi(s string) (int, bool) {
 
 // shutdown saves all data, plays the shutdown sound and requests power-off.
 func (b *Box) shutdown() error {
+	// A card that still waits must not start its music after the shutdown.
+	b.waiting = nil
+	b.endStartup()
 	if err := store.Save(b.cfg.CardsFile, b.cards); err != nil {
 		log.Printf("shutdown: saving cards: %v", err)
 	}

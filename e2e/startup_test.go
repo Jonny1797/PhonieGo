@@ -131,6 +131,21 @@ func TestPlayAfterStartupDoesNotRepeatTheStartupSound(t *testing.T) {
 	}
 }
 
+func TestWaitingCardDoesNotPlayAfterShutdown(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, storyCard)
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":50,"startup_sound":true}`)
+	b := start(t, data, music)
+	ev := b.events()
+	waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
+	b.post("/dev/place", "id", "04A1")
+	command(b, "shutdown")
+	waitFor(t, ev, "the power-off request", func(s state) bool { return s.PowerOff })
+	if st := mpdStatus(t, data); st["state"] != "stop" {
+		t.Fatalf("music plays after the shutdown: %v", st)
+	}
+}
+
 func TestInvalidSettingsUseLastWorkingCopy(t *testing.T) {
 	data, music := setup(t)
 	good := `{"version":1,"startup_volume":20,"max_volume":50,"startup_sound":false}`
