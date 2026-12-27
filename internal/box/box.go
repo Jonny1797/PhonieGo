@@ -166,7 +166,7 @@ func (b *Box) start() {
 	b.state.Starting = true
 	time.AfterFunc(startupTimeout, func() {
 		select {
-		case b.events <- func() { b.state.Starting = false }:
+		case b.events <- b.endStartup:
 		case <-b.done:
 		}
 	})
@@ -179,7 +179,20 @@ func (b *Box) finishStartup() {
 	}
 	st, err := b.cfg.MPD.Map("status")
 	if err != nil || st["state"] == "stop" {
-		b.state.Starting = false
+		b.endStartup()
+	}
+}
+
+// endStartup ends the startup and removes the startup sound from MPD's queue,
+// so that a play command can't repeat it. It does nothing if the startup is
+// already over: the queue may hold music by then.
+func (b *Box) endStartup() {
+	if !b.state.Starting {
+		return
+	}
+	b.state.Starting = false
+	if _, err := b.cfg.MPD.Do("clear"); err != nil {
+		log.Printf("removing the startup sound: %v", err)
 	}
 }
 

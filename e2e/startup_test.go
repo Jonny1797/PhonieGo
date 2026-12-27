@@ -118,6 +118,19 @@ func TestPauseDuringStartupSoundDoesNotDelayTheCard(t *testing.T) {
 	}
 }
 
+func TestPlayAfterStartupDoesNotRepeatTheStartupSound(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":50,"startup_sound":true}`)
+	b := start(t, data, music)
+	ev := b.events()
+	waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
+	waitFor(t, ev, "the end of the startup", func(s state) bool { return !s.Starting })
+	command(b, "play_pause")
+	if st := mpdStatus(t, data); st["state"] != "stop" || st["playlistlength"] != "0" {
+		t.Fatalf("nothing should be left to play, got %v", st)
+	}
+}
+
 func TestInvalidSettingsUseLastWorkingCopy(t *testing.T) {
 	data, music := setup(t)
 	good := `{"version":1,"startup_volume":20,"max_volume":50,"startup_sound":false}`
