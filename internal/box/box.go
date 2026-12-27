@@ -224,6 +224,11 @@ func (b *Box) onCard(ev hw.CardEvent) {
 		return
 	}
 	b.state.CardOnReader = ev.ID
+	if b.state.PowerOff {
+		// Placed during the shutdown, which blocks the event loop.
+		log.Printf("card %q: ignored, the box is powering off", ev.ID)
+		return
+	}
 	card, ok := b.cards[ev.ID]
 	if !ok {
 		log.Printf("unknown card %q", ev.ID)

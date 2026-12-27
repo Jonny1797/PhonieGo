@@ -98,6 +98,23 @@ func TestShutdownSavesPlaysSoundThenPowersOff(t *testing.T) {
 	}
 }
 
+func TestCardPlacedDuringShutdownDoesNotPlay(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, storyCard)
+	b := start(t, data, music)
+	ev := b.events()
+	// The command returns once power-off was requested, so it runs beside the test.
+	done := make(chan struct{})
+	go func() { defer close(done); command(b, "shutdown") }()
+	waitFor(t, ev, "the shutdown sound", func(s state) bool { return s.ShuttingDown })
+	b.post("/dev/place", "id", "04A1")
+	waitFor(t, ev, "the card after power-off", func(s state) bool { return s.PowerOff && s.CardOnReader == "04A1" })
+	<-done
+	if st := mpdStatus(t, data); st["state"] != "stop" {
+		t.Fatalf("music plays after the shutdown: %v", st)
+	}
+}
+
 func TestCommandsOnCards(t *testing.T) {
 	data, music := setup(t)
 	makeMusic(t, music, "Story/02.flac")

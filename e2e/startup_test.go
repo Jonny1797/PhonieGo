@@ -139,6 +139,10 @@ func TestWaitingCardDoesNotPlayAfterShutdown(t *testing.T) {
 	ev := b.events()
 	waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
 	b.post("/dev/place", "id", "04A1")
+	s := waitFor(t, ev, "the card on the reader", func(s state) bool { return s.CardOnReader == "04A1" })
+	if !s.Starting {
+		t.Fatalf("the card should wait for the startup sound: %+v", s)
+	}
 	command(b, "shutdown")
 	waitFor(t, ev, "the power-off request", func(s state) bool { return s.PowerOff })
 	if st := mpdStatus(t, data); st["state"] != "stop" {
