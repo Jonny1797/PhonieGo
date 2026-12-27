@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/hw"
+	"github.com/Jonny1797/PhonieGo/internal/library"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
 	"github.com/Jonny1797/PhonieGo/internal/settings"
 	"github.com/Jonny1797/PhonieGo/internal/store"
@@ -28,6 +29,7 @@ type State struct {
 	Playback     string `json:"playback"` // play, pause or stop
 	Card         string `json:"card"`     // card that started the current music
 	CardOnReader string `json:"card_on_reader"`
+	BrokenCard   string `json:"broken_card"` // card whose music no longer exists
 	Volume       int    `json:"volume"`
 	Song         *Song  `json:"song"`
 	// Starting is true while the startup sound plays; a card on the reader
@@ -61,6 +63,7 @@ type Config struct {
 	MPDEvents *mpd.Client // dedicated to idle
 	Reader    hw.Reader
 	Buttons   hw.Buttons
+	Library   *library.Library
 	Clock     hw.Clock
 	Power     hw.Power
 
@@ -92,7 +95,7 @@ type Box struct {
 // waitingCard is a placed card whose music starts when the library scan ends.
 type waitingCard struct {
 	id       string
-	path     string
+	music    store.Music
 	commands []string
 }
 
@@ -249,7 +252,7 @@ func (b *Box) onCard(ev hw.CardEvent) {
 		b.runCommands(ev.ID, card.Commands)
 		return
 	}
-	b.waiting = &waitingCard{id: ev.ID, path: card.Music.Path, commands: card.Commands}
+	b.waiting = &waitingCard{id: ev.ID, music: *card.Music, commands: card.Commands}
 }
 
 func (b *Box) runCommands(id string, cmds []string) {
@@ -377,25 +380,53 @@ func (b *Box) playWaiting() {
 	w := b.waiting
 	b.waiting = nil
 	if err == nil {
-		b.runCommands(w.id, w.commands)
-	}
-	if err == nil {
-		err = b.playFolder(w.path)
+		var songs []library.Song
+		songs, err = b.songsOf(w.music)
+		if err == nil && len(songs) == 0 {
+			log.Printf("card %q: its music no longer exists", w.id)
+			b.state.BrokenCard = w.id
+			return
+		}
+		// Commands run only now: a broken card leaves the current music alone.
+		if err == nil {
+			b.runCommands(w.id, w.commands)
+			err = b.play(songs)
+		}
 	}
 	if err != nil {
 		log.Printf("card %q: %v", w.id, err)
 		return
 	}
 	b.state.Card = w.id
+	b.state.BrokenCard = ""
 }
 
-func (b *Box) playFolder(path string) error {
+// songsOf returns the songs a card's music stands for, in playing order.
+func (b *Box) songsOf(m store.Music) ([]library.Song, error) {
+	lib := b.cfg.Library
+	switch m.Type {
+	case "album":
+		return lib.AlbumSongs(m.Album, m.AlbumArtist)
+	case "song":
+		s, err := lib.Song(m.Path)
+		if s == nil {
+			return nil, err
+		}
+		return []library.Song{*s}, nil
+	default:
+		return lib.FolderSongs(m.Path)
+	}
+}
+
+func (b *Box) play(songs []library.Song) error {
 	c := b.cfg.MPD
 	if _, err := c.Do("clear"); err != nil {
 		return err
 	}
-	if _, err := c.Do("add", path); err != nil {
-		return err
+	for _, s := range songs {
+		if _, err := c.Do("add", s.File); err != nil {
+			return err
+		}
 	}
 	_, err := c.Do("play")
 	return err
