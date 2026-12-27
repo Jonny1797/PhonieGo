@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PhonieGo developer page</title>
+<h1>Simulated reader</h1>
+<p><input id="id" placeholder="card ID" value="card1">
+<button onclick="send('place')">Place</button>
+<button onclick="send('lift')">Lift</button></p>
+<p><input id="folder" placeholder="folder"> <button onclick="reg()">Register card with folder</button></p>
+<pre id="state">connecting…</pre>
+<script>
+const id = () => document.getElementById('id').value;
+const post = (u, p) => fetch(u, {method: 'POST', body: new URLSearchParams(p)});
+const send = a => post('/dev/' + a, {id: id()});
+const reg = () => post('/dev/register', {id: id(), folder: document.getElementById('folder').value});
+new EventSource('/api/events').addEventListener('state', e =>
+  document.getElementById('state').textContent = JSON.stringify(JSON.parse(e.data), null, 2));
+</script>

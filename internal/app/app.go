@@ -1,0 +1,120 @@
+// Package app starts MPD and wires the program together.
+package app
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/Jonny1797/PhonieGo/internal/box"
+	"github.com/Jonny1797/PhonieGo/internal/hw"
+	"github.com/Jonny1797/PhonieGo/internal/mpd"
+	"github.com/Jonny1797/PhonieGo/internal/web"
+)
+
+// Options configure a run.
+type Options struct {
+	DataDir  string
+	MusicDir string
+	Listen   string
+	MPDBin   string
+	Silent   bool // MPD without sound output
+}
+
+// Run starts MPD and the web server and blocks until ctx ends.
+// ready is called with the address the web server listens on.
+func Run(ctx context.Context, o Options, ready func(addr string)) error {
+	if err := os.MkdirAll(o.DataDir, 0o755); err != nil {
+		return err
+	}
+	socket := filepath.Join(o.DataDir, "mpd.sock")
+	mpdCmd, err := startMPD(ctx, o, socket)
+	if err != nil {
+		return err
+	}
+	defer func() { mpdCmd.Process.Kill(); mpdCmd.Wait() }()
+
+	cmdConn, err := dialRetry(socket)
+	if err != nil {
+		return err
+	}
+	defer cmdConn.Close()
+	evConn, err := dialRetry(socket)
+	if err != nil {
+		return err
+	}
+	defer evConn.Close()
+	cmdConn.Do("update")
+
+	reader := hw.NewSimReader()
+	clock := hw.NewSimClock(time.Now())
+	b, err := box.New(box.Config{
+		CardsFile: filepath.Join(o.DataDir, "cards.json"),
+		MPD:       cmdConn, MPDEvents: evConn,
+		Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
+	})
+	if err != nil {
+		return err
+	}
+	go b.Run()
+	defer b.Close()
+
+	ln, err := net.Listen("tcp", o.Listen)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: web.Handler(b, reader, clock)}
+	go func() { <-ctx.Done(); srv.Close() }()
+	ready(ln.Addr().String())
+	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+func startMPD(ctx context.Context, o Options, socket string) (*exec.Cmd, error) {
+	dbDir := filepath.Join(o.DataDir, "mpd")
+	if err := os.MkdirAll(dbDir, 0o755); err != nil {
+		return nil, err
+	}
+	os.Remove(socket)
+	// MPD listens on a unix socket only: no TCP port is configured.
+	conf := fmt.Sprintf(`music_directory "%s"
+db_file "%s/database"
+state_file "%s/state"
+pid_file "%s/pid"
+bind_to_address "%s"
+audio_output {
+	type "null"
+	name "silent"
+	mixer_type "software"
+}
+`, o.MusicDir, dbDir, dbDir, dbDir, socket)
+	confPath := filepath.Join(dbDir, "mpd.conf")
+	if err := os.WriteFile(confPath, []byte(conf), 0o644); err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(o.MPDBin, "--no-daemon", confPath)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start mpd: %w", err)
+	}
+	return cmd, nil
+}
+
+func dialRetry(socket string) (*mpd.Client, error) {
+	var err error
+	for i := 0; i < 100; i++ {
+		var c *mpd.Client
+		if c, err = mpd.Dial(socket); err == nil {
+			return c, nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("mpd not reachable: %w", err)
+}
