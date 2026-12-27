@@ -244,6 +244,14 @@ func (b *Box) runCommands(id string, cmds []string) {
 
 // RunCommand runs one of store.Commands. Call from Do.
 func (b *Box) RunCommand(name string) error {
+	switch name {
+	case "play_pause", "next", "previous":
+		// The startup sound isn't music: pausing it would keep a card on
+		// the reader waiting.
+		if b.state.Starting {
+			return nil
+		}
+	}
 	c := b.cfg.MPD
 	st, err := c.Map("status")
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeSettings(t *testing.T, data, json string) {
@@ -95,6 +96,25 @@ func TestCardOnReaderAtPowerOnPlaysAfterStartupSound(t *testing.T) {
 	})
 	if !sawSound || s.Starting || s.Song == nil || s.Song.File != "Story/01.flac" {
 		t.Fatalf("sawSound=%v state %+v", sawSound, s)
+	}
+}
+
+func TestPauseDuringStartupSoundDoesNotDelayTheCard(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, storyCard)
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":50,"startup_sound":true}`)
+	b := start(t, data, music)
+	ev := b.events()
+	waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
+	t0 := time.Now()
+	b.post("/dev/place", "id", "04A1")
+	command(b, "play_pause")
+	waitFor(t, ev, "the story", func(s state) bool {
+		return s.Playback == "play" && s.Song != nil && s.Song.File == "Story/01.flac"
+	})
+	// The startup sound lasts about a second; the startup's timeout is 10 s.
+	if d := time.Since(t0); d > 5*time.Second {
+		t.Fatalf("the story started %v after the card was placed", d)
 	}
 }
 
