@@ -175,7 +175,7 @@ func TestCommandsRunBeforeTheMusicStarts(t *testing.T) {
 	b := start(t, data, music)
 	ev := b.events()
 	b.post("/dev/register", "id", "S", "folder", "Story")
-	b.post("/dev/register", "id", "PO", "commands", "play_pause", "folder", "Other")
+	b.post("/dev/register", "id", "PO", "commands", "volume_up,play_pause", "folder", "Other")
 	b.post("/dev/place", "id", "S")
 	waitFor(t, ev, "Story", func(s state) bool { return s.Playback == "play" })
 	b.post("/dev/place", "id", "PO")
@@ -183,6 +183,10 @@ func TestCommandsRunBeforeTheMusicStarts(t *testing.T) {
 	s := waitFor(t, ev, "Other", func(s state) bool { return s.Song != nil && s.Song.File == "Other/01.flac" })
 	if s.Playback != "play" {
 		t.Fatalf("want Other playing, got %+v", s)
+	}
+	// The commands ran as well: the volume went up from the startup volume.
+	if st := mpdStatus(t, data); st["volume"] != "35" {
+		t.Fatalf("want volume 35 from the card's command, got %v", st)
 	}
 }
 
