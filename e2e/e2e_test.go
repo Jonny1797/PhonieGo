@@ -6,7 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"net"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -117,6 +117,12 @@ func (b *box) events() <-chan state {
 	return ch
 }
 
+// next returns the next pushed state.
+func next(t *testing.T, ch <-chan state) state {
+	t.Helper()
+	return waitFor(t, ch, "a state", func(state) bool { return true })
+}
+
 func waitFor(t *testing.T, ch <-chan state, what string, pred func(state) bool) state {
 	t.Helper()
 	timeout := time.After(10 * time.Second)
@@ -166,7 +172,7 @@ func TestPlacingRegisteredCardPlaysItsFolder(t *testing.T) {
 	b := start(t, data, music)
 	ev := b.events()
 
-	first := <-ev
+	first := next(t, ev)
 	if first.Playback != "stop" {
 		t.Fatalf("full state on connecting: want stop, got %+v", first)
 	}
@@ -188,7 +194,7 @@ func TestSecondClientGetsFullStateFirst(t *testing.T) {
 	waitFor(t, b.events(), "playing", func(s state) bool { return s.Playback == "play" })
 
 	late := b.events()
-	s := <-late
+	s := next(t, late)
 	if s.Playback != "play" || s.Card != "04A1" {
 		t.Fatalf("late client's first message should be the full state, got %+v", s)
 	}
@@ -223,7 +229,7 @@ func TestRegisteredCardSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestInterruptedSaveLeavesCardsFileIntact(t *testing.T) {
+func TestStaleTemporaryFileIsIgnored(t *testing.T) {
 	data, music := setup(t)
 	writeCards(t, data, storyCard)
 	// A crash during a save leaves a half-written temporary file next to the real one.
@@ -235,36 +241,190 @@ func TestInterruptedSaveLeavesCardsFileIntact(t *testing.T) {
 	b.post("/dev/place", "id", "04A1")
 	waitFor(t, ev, "playing", func(s state) bool { return s.Playback == "play" })
 
-	// A later save replaces the file completely and leaves no temporary file.
 	b.post("/dev/register", "id", "0B2", "folder", "Other")
-	raw, err := os.ReadFile(filepath.Join(data, "cards.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var f struct {
-		Version int
-		Cards   map[string]any
-	}
-	if err := json.Unmarshal(raw, &f); err != nil || f.Version != 1 || len(f.Cards) != 2 {
-		t.Fatalf("cards file not a complete document: %v %s", err, raw)
+	if n, err := countCards(data); err != nil || n != 2 {
+		t.Fatalf("want 2 cards, got %d: %v", n, err)
 	}
 	if _, err := os.Stat(filepath.Join(data, "cards.json.tmp")); err == nil {
 		t.Fatal("temporary file left behind")
 	}
 }
 
-func TestMPDOnlyReachableThroughLocalSocket(t *testing.T) {
-	if c, err := net.DialTimeout("tcp", "127.0.0.1:6600", time.Second); err == nil {
-		c.Close()
-		t.Skip("something else already listens on MPD's default port")
+// A crash leaves the cards file as it is at that moment, so the file has to be
+// complete at every moment while the program saves.
+func TestCardsFileIsCompleteAtEveryMomentOfASave(t *testing.T) {
+	data, music := t.TempDir(), t.TempDir()
+	// Many cards make each save long enough to be caught in the middle.
+	const initial, saves = 5000, 30
+	var cards []string
+	for i := range initial {
+		cards = append(cards, fmt.Sprintf(`"C%d":{"music":{"type":"folder","path":"Story"}}`, i))
 	}
+	writeCards(t, data, `{"version":1,"cards":{`+strings.Join(cards, ",")+`}}`)
+	// A second name for the old file shows whether a save writes into it.
+	old := t.TempDir()
+	if err := os.Link(filepath.Join(data, "cards.json"), filepath.Join(old, "cards.json")); err != nil {
+		t.Fatal(err)
+	}
+	b := start(t, data, music)
+
+	stop, result := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			if n, err := countCards(data); err != nil || n < initial {
+				result <- fmt.Errorf("incomplete cards file with %d cards: %v", n, err)
+				return
+			}
+			select {
+			case <-stop:
+				result <- nil
+				return
+			default:
+			}
+		}
+	}()
+	for i := range saves {
+		b.post("/dev/register", "id", fmt.Sprintf("NEW%d", i), "folder", "Other")
+	}
+	close(stop)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if n, err := countCards(old); err != nil || n != initial {
+		t.Fatalf("a save wrote into the old file: want %d cards, got %d: %v", initial, n, err)
+	}
+	if n, err := countCards(data); err != nil || n != initial+saves {
+		t.Fatalf("want %d cards, got %d: %v", initial+saves, n, err)
+	}
+}
+
+// countCards reads the cards file like a program starting right now would.
+func countCards(data string) (int, error) {
+	raw, err := os.ReadFile(filepath.Join(data, "cards.json"))
+	if err != nil {
+		return 0, err
+	}
+	var f struct {
+		Version int
+		Cards   map[string]any
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return 0, err
+	}
+	if f.Version != 1 {
+		return 0, fmt.Errorf("version %d", f.Version)
+	}
+	return len(f.Cards), nil
+}
+
+func TestBoxReactsWhileLibraryScanRuns(t *testing.T) {
 	data, music := setup(t)
-	start(t, data, music)
+	// Enough files to keep MPD's first scan busy for a while.
+	for i := range 5000 {
+		if err := os.Link(filepath.Join(music, "Other/01.flac"), filepath.Join(music, "Other", fmt.Sprintf("x%d.flac", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeCards(t, data, storyCard)
+	b := start(t, data, music)
+	ev := b.events()
+	b.post("/dev/place", "id", "04A1")
+	b.post("/dev/place", "id", "FFFF")
+	s := waitFor(t, ev, "second card on reader", func(s state) bool { return s.CardOnReader == "FFFF" })
+	if s.Playback != "stop" {
+		t.Fatalf("box reacted only after the scan: %+v", s)
+	}
+	s = waitFor(t, ev, "playing after the scan", func(s state) bool { return s.Playback == "play" })
+	if s.Card != "04A1" || s.Song == nil || s.Song.File != "Story/01.flac" {
+		t.Fatalf("unexpected state %+v", s)
+	}
+}
+
+func TestPathsWithQuotes(t *testing.T) {
+	root := t.TempDir()
+	data, music := filepath.Join(root, `d"a\b`), filepath.Join(root, `m"u\s`)
+	makeMusic(t, music, "Story/01.flac")
+	if err := os.Mkdir(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeCards(t, data, storyCard)
+	b := start(t, data, music)
+	ev := b.events()
+	b.post("/dev/place", "id", "04A1")
+	waitFor(t, ev, "playing", func(s state) bool { return s.Playback == "play" })
+}
+
+func TestRegisterNeedsCardAndFolder(t *testing.T) {
+	data, music := t.TempDir(), t.TempDir()
+	b := start(t, data, music)
+	for _, v := range []url.Values{{"folder": {"Story"}}, {"id": {"04A1"}}} {
+		resp, err := http.PostForm(b.base+"/dev/register", v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("register with %v: want 400, got %s", v, resp.Status)
+		}
+	}
+}
+
+// Linux only: looks up MPD's open sockets in /proc.
+func TestMPDOnlyReachableThroughLocalSocket(t *testing.T) {
+	data, music := t.TempDir(), t.TempDir()
+	b := start(t, data, music)
 	if fi, err := os.Stat(filepath.Join(data, "mpd.sock")); err != nil || fi.Mode()&os.ModeSocket == 0 {
 		t.Fatalf("MPD socket missing: %v", err)
 	}
-	if c, err := net.DialTimeout("tcp", "127.0.0.1:6600", time.Second); err == nil {
-		c.Close()
-		t.Fatal("MPD answers on TCP port 6600")
+	proc := fmt.Sprintf("/proc/%d", b.cmd.Process.Pid)
+	if len(listeningTCP(t, proc)) == 0 {
+		t.Fatal("the check doesn't even find the web server's port")
 	}
+	lists, _ := filepath.Glob(proc + "/task/*/children")
+	var children []string
+	for _, l := range lists {
+		raw, err := os.ReadFile(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		children = append(children, strings.Fields(string(raw))...)
+	}
+	if len(children) != 1 {
+		t.Fatalf("want MPD as the only child process, got %v", children)
+	}
+	if l := listeningTCP(t, "/proc/"+children[0]); len(l) > 0 {
+		t.Fatalf("MPD listens on TCP: %v", l)
+	}
+}
+
+// listeningTCP returns the local addresses (in hex) a process listens on.
+func listeningTCP(t *testing.T, proc string) []string {
+	t.Helper()
+	fds, err := os.ReadDir(proc + "/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := map[string]bool{}
+	for _, fd := range fds {
+		if l, err := os.Readlink(proc + "/fd/" + fd.Name()); err == nil {
+			open[l] = true
+		}
+	}
+	var found []string
+	for _, table := range []string{"/net/tcp", "/net/tcp6"} {
+		raw, err := os.ReadFile(proc + table)
+		if os.IsNotExist(err) {
+			continue // no IPv6
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			f := strings.Fields(line)
+			if len(f) > 9 && f[3] == "0A" && open["socket:["+f[9]+"]"] { // 0A: listening
+				found = append(found, f[1])
+			}
+		}
+	}
+	return found
 }
