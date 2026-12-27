@@ -1,0 +1,21 @@
+{
+  "tracker": "github",
+  "remote": "origin",
+  "base": "main",
+  "owner": "Jonny1797",
+  "repo": "PhonieGo",
+  "cpus": 1,
+  "setup": "if [ -f go.mod ]; then go mod download; fi",
+  "checks": [
+    "test -z \"$(gofmt -l .)\"   # formatting",
+    "go vet ./...",
+    "go test ./..."
+  ],
+  "checkPattern": "go (test|vet)",
+  "rules": ["CLAUDE.md"],
+  "testName": "Test[A-Za-z0-9_]+",
+  "testDeclaration": "func ",
+  "testFiles": ["*_test.go"],
+  "codePaths": [".", ":!*_test.go", ":!docs"],
+  "testHint": "Put Go tests in `_test.go` files. Prefer whole-program tests with a real MPD, as the parent spec's testing decisions say."
+}
