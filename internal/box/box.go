@@ -5,6 +5,7 @@ package box
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log"
 	"strconv"
 	"sync"
@@ -32,12 +33,26 @@ type State struct {
 	// Starting is true while the startup sound plays; a card on the reader
 	// waits for its end.
 	Starting bool `json:"starting"`
+	// ShuttingDown is true from a shutdown command until power-off is requested.
+	ShuttingDown bool `json:"shutting_down"`
+	// PowerOff is true once the box asked the system to power off.
+	PowerOff bool `json:"power_off"`
 	// SettingsError says why the settings file wasn't used, if so.
 	SettingsError string `json:"settings_error,omitempty"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
 const startupTimeout = 10 * time.Second
+
+// powerOnWindow is how long after the start a card counts as lying on the
+// reader since power-on.
+const powerOnWindow = 5 * time.Second
+
+// shutdownSoundTimeout ends the wait for the shutdown sound.
+const shutdownSoundTimeout = 10 * time.Second
+
+// volumeStep is what the volume commands change.
+const volumeStep = 5
 
 // Config wires the box to the outside.
 type Config struct {
@@ -53,6 +68,8 @@ type Config struct {
 	SettingsError string
 	// StartupSound is the absolute path of the startup sound file.
 	StartupSound string
+	// ShutdownSound is the absolute path of the shutdown sound file.
+	ShutdownSound string
 }
 
 // Box is the state owner.
@@ -61,6 +78,8 @@ type Box struct {
 	cards   store.Cards
 	state   State
 	waiting *waitingCard // nil if no card waits for the library scan
+	// powerOnUntil ends the time in which placed cards count as present at power-on.
+	powerOnUntil time.Time
 
 	events chan func()
 	done   chan struct{}
@@ -72,8 +91,9 @@ type Box struct {
 
 // waitingCard is a placed card whose music starts when the library scan ends.
 type waitingCard struct {
-	id   string
-	path string
+	id       string
+	path     string
+	commands []string
 }
 
 // New creates a box. Call Run to start handling events.
@@ -102,6 +122,7 @@ func (b *Box) Do(fn func()) {
 
 // Run handles events until Close.
 func (b *Box) Run() {
+	b.powerOnUntil = b.cfg.Clock.Now().Add(powerOnWindow)
 	go b.watchMPD()
 	b.start()
 	b.refresh()
@@ -195,11 +216,122 @@ func (b *Box) onCard(ev hw.CardEvent) {
 		log.Printf("unknown card %q", ev.ID)
 		return
 	}
-	if card.Music == nil {
-		log.Printf("card %q has no music", ev.ID)
+	if err := card.Validate(); err != nil {
+		log.Printf("card %q: %v", ev.ID, err)
 		return
 	}
-	b.waiting = &waitingCard{id: ev.ID, path: card.Music.Path}
+	atPowerOn := b.state.Starting || b.cfg.Clock.Now().Before(b.powerOnUntil)
+	if card.Music == nil {
+		// A command card that lies on the reader at power-on is ignored, so
+		// a shutdown card can't keep switching the box off.
+		if atPowerOn || len(card.Commands) == 0 {
+			log.Printf("card %q: nothing to do now", ev.ID)
+			return
+		}
+		b.runCommands(ev.ID, card.Commands)
+		return
+	}
+	b.waiting = &waitingCard{id: ev.ID, path: card.Music.Path, commands: card.Commands}
+}
+
+func (b *Box) runCommands(id string, cmds []string) {
+	for _, c := range cmds {
+		if err := b.RunCommand(c); err != nil {
+			log.Printf("card %q: command %s: %v", id, c, err)
+		}
+	}
+}
+
+// RunCommand runs one of store.Commands. Call from Do.
+func (b *Box) RunCommand(name string) error {
+	c := b.cfg.MPD
+	st, err := c.Map("status")
+	if err != nil {
+		return err
+	}
+	switch name {
+	case "play_pause":
+		switch st["state"] {
+		case "play":
+			_, err = c.Do("pause", "1")
+		case "pause":
+			_, err = c.Do("pause", "0")
+		default:
+			_, err = c.Do("play")
+		}
+	case "next":
+		pos, ok := atoi(st["song"])
+		n, _ := atoi(st["playlistlength"])
+		if ok && pos+1 < n {
+			_, err = c.Do("next")
+		}
+	case "previous":
+		pos, ok := atoi(st["song"])
+		if !ok {
+			return nil
+		}
+		elapsed, _ := strconv.ParseFloat(st["elapsed"], 64)
+		if pos == 0 || elapsed > 3 {
+			_, err = c.Do("seekcur", "0")
+		} else {
+			_, err = c.Do("previous")
+		}
+	case "volume_up", "volume_down":
+		v, _ := atoi(st["volume"])
+		if name == "volume_down" {
+			err = b.SetVolume(v - volumeStep)
+		} else {
+			err = b.SetVolume(v + volumeStep)
+		}
+	case "shutdown":
+		return b.shutdown()
+	default:
+		return fmt.Errorf("unknown command %q", name)
+	}
+	return err
+}
+
+func atoi(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil
+}
+
+// shutdown saves all data, plays the shutdown sound and requests power-off.
+func (b *Box) shutdown() error {
+	if err := store.Save(b.cfg.CardsFile, b.cards); err != nil {
+		log.Printf("shutdown: saving cards: %v", err)
+	}
+	b.state.ShuttingDown = true
+	c := b.cfg.MPD
+	if b.cfg.ShutdownSound != "" {
+		ok := true
+		for _, cmd := range [][]string{{"clear"}, {"add", "file://" + b.cfg.ShutdownSound}, {"play"}} {
+			if _, err := c.Do(cmd[0], cmd[1:]...); err != nil {
+				log.Printf("shutdown sound: %v", err)
+				ok = false
+				break
+			}
+		}
+		if ok {
+			b.refresh()
+			deadline := time.Now().Add(shutdownSoundTimeout)
+			for time.Now().Before(deadline) {
+				if st, err := c.Map("status"); err != nil || st["state"] == "stop" {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+	}
+	// MPD writes its state file when it ends; this makes it save the
+	// current state now.
+	c.Do("stop")
+	err := b.cfg.Power.Shutdown()
+	if err == nil {
+		b.state.PowerOff = true
+	}
+	b.state.ShuttingDown = false
+	return err
 }
 
 // playWaiting plays the waiting card's music unless a library scan is still
@@ -214,6 +346,9 @@ func (b *Box) playWaiting() {
 	}
 	w := b.waiting
 	b.waiting = nil
+	if err == nil {
+		b.runCommands(w.id, w.commands)
+	}
 	if err == nil {
 		err = b.playFolder(w.path)
 	}

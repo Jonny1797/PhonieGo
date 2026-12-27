@@ -39,6 +39,8 @@ type state struct {
 	CardOnReader string `json:"card_on_reader"`
 	Volume       int    `json:"volume"`
 	Starting     bool   `json:"starting"`
+	ShuttingDown bool   `json:"shutting_down"`
+	PowerOff     bool   `json:"power_off"`
 
 	SettingsError string `json:"settings_error"`
 	Song          *struct {

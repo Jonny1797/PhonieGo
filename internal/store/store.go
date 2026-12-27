@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 const formatVersion = 1
@@ -21,6 +22,24 @@ type Music struct {
 type Card struct {
 	Name  string `json:"name,omitempty"`
 	Music *Music `json:"music,omitempty"`
+	// Commands run when the card is placed, before the music starts.
+	Commands []string `json:"commands,omitempty"`
+}
+
+// Commands a card can run.
+var Commands = []string{"play_pause", "next", "previous", "volume_up", "volume_down", "shutdown"}
+
+// Validate says why an assignment is refused, if it is.
+func (c Card) Validate() error {
+	for _, cmd := range c.Commands {
+		if !slices.Contains(Commands, cmd) {
+			return fmt.Errorf("unknown command %q", cmd)
+		}
+		if cmd == "shutdown" && c.Music != nil {
+			return errors.New("a card can't combine shutdown with music")
+		}
+	}
+	return nil
 }
 
 // Cards maps card IDs to cards.

@@ -5,7 +5,9 @@ import (
 	_ "embed"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
@@ -51,6 +53,18 @@ func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler 
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	mux.HandleFunc("POST /api/command", func(w http.ResponseWriter, r *http.Request) {
+		name := r.FormValue("name")
+		if !slices.Contains(store.Commands, name) {
+			http.Error(w, "unknown command", http.StatusBadRequest)
+			return
+		}
+		var err error
+		b.Do(func() { err = b.RunCommand(name) })
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
 	if reader != nil {
 		mux.HandleFunc("GET /dev", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -64,14 +78,24 @@ func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler 
 		})
 		mux.HandleFunc("POST /dev/register", func(w http.ResponseWriter, r *http.Request) {
 			id, folder := r.FormValue("id"), r.FormValue("folder")
-			if id == "" || folder == "" {
-				http.Error(w, "id and folder are required", http.StatusBadRequest)
+			var cmds []string
+			if c := r.FormValue("commands"); c != "" {
+				cmds = strings.Split(c, ",")
+			}
+			if id == "" || (folder == "" && len(cmds) == 0) {
+				http.Error(w, "id and a folder or commands are required", http.StatusBadRequest)
+				return
+			}
+			card := store.Card{Commands: cmds}
+			if folder != "" {
+				card.Music = &store.Music{Type: "folder", Path: folder}
+			}
+			if err := card.Validate(); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 			var err error
-			b.Do(func() {
-				err = b.Register(id, store.Card{Music: &store.Music{Type: "folder", Path: folder}})
-			})
+			b.Do(func() { err = b.Register(id, card) })
 			if err != nil {
 				http.Error(w, err.Error(), 500)
 			}

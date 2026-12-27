@@ -24,6 +24,9 @@ import (
 //go:embed startup.wav
 var startupSound []byte
 
+//go:embed shutdown.wav
+var shutdownSound []byte
+
 // Options configure a run.
 type Options struct {
 	DataDir  string
@@ -67,12 +70,16 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err := store.WriteFileAtomic(soundPath, startupSound); err != nil {
 		return err
 	}
+	shutdownPath := filepath.Join(o.DataDir, "shutdown.wav")
+	if err := store.WriteFileAtomic(shutdownPath, shutdownSound); err != nil {
+		return err
+	}
 
 	reader := hw.NewSimReader()
 	clock := hw.NewSimClock(time.Now())
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
-		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath,
+		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
 	})
