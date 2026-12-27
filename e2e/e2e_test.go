@@ -41,7 +41,13 @@ type state struct {
 	Playback     string `json:"playback"`
 	Card         string `json:"card"`
 	CardOnReader string `json:"card_on_reader"`
-	Song         *struct {
+	Volume       int    `json:"volume"`
+	Starting     bool   `json:"starting"`
+	ShuttingDown bool   `json:"shutting_down"`
+	PowerOff     bool   `json:"power_off"`
+
+	SettingsError string `json:"settings_error"`
+	Song          *struct {
 		File string `json:"file"`
 	} `json:"song"`
 }
@@ -159,6 +165,8 @@ func setup(t *testing.T) (data, music string) {
 	data, music = t.TempDir(), t.TempDir()
 	makeMusic(t, music, "Story/01.flac")
 	makeMusic(t, music, "Other/01.flac")
+	// Most tests don't want the startup sound in the way.
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}`)
 	return
 }
 
@@ -230,6 +238,26 @@ func TestRegisteredCardSurvivesRestart(t *testing.T) {
 	s := waitFor(t, ev, "playing Other", func(s state) bool { return s.Playback == "play" })
 	if s.Song.File != "Other/01.flac" {
 		t.Fatalf("unexpected %+v", s)
+	}
+}
+
+func TestOldMusicDoesNotStartByItselfAfterAPowerCut(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	b.post("/dev/register", "id", "S", "folder", "Story")
+	b.post("/dev/place", "id", "S") // plays once the library scan is saved
+	waitFor(t, b.events(), "playing", func(s state) bool { return s.Playback == "play" })
+	b.stop()
+	// What MPD saves every 2 minutes while music plays, and restores at its start.
+	saved := "sw_volume: 30\nstate: play\ncurrent: 0\ntime: 5.000000\nplaylist_begin\n0:Story/01.flac\nplaylist_end\n"
+	if err := os.WriteFile(filepath.Join(data, "mpd", "state"), []byte(saved), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	b = start(t, data, music)
+	next(t, b.events())
+	if st := mpdStatus(t, data); st["state"] != "stop" || st["playlistlength"] != "0" {
+		t.Fatalf("old music plays without a card: %v", st)
 	}
 }
 

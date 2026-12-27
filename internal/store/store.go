@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 const formatVersion = 1
@@ -21,6 +22,24 @@ type Music struct {
 type Card struct {
 	Name  string `json:"name,omitempty"`
 	Music *Music `json:"music,omitempty"`
+	// Commands run when the card is placed, before the music starts.
+	Commands []string `json:"commands,omitempty"`
+}
+
+// Commands a card can run.
+var Commands = []string{"play_pause", "next", "previous", "volume_up", "volume_down", "shutdown"}
+
+// Validate says why an assignment is refused, if it is.
+func (c Card) Validate() error {
+	for _, cmd := range c.Commands {
+		if !slices.Contains(Commands, cmd) {
+			return fmt.Errorf("unknown command %q", cmd)
+		}
+		if cmd == "shutdown" && c.Music != nil {
+			return errors.New("a card can't combine shutdown with music")
+		}
+	}
+	return nil
 }
 
 // Cards maps card IDs to cards.
@@ -54,13 +73,18 @@ func Load(path string) (Cards, error) {
 	return f.Cards, nil
 }
 
-// Save writes the cards to a temporary file, flushes it to disk and renames
-// it over the old file, so a crash leaves either the old or the new file.
+// Save writes the cards atomically, see WriteFileAtomic.
 func Save(path string, cards Cards) error {
 	b, err := json.MarshalIndent(file{Version: formatVersion, Cards: cards}, "", "  ")
 	if err != nil {
 		return err
 	}
+	return WriteFileAtomic(path, b)
+}
+
+// WriteFileAtomic writes to a temporary file, flushes it to disk and renames
+// it over the old file, so a crash leaves either the old or the new file.
+func WriteFileAtomic(path string, b []byte) error {
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
