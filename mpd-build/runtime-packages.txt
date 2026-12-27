@@ -1,0 +1,9 @@
+libasound2t64
+libflac14
+libfmt10
+libid3tag0
+libmad0
+libogg0
+libopus0
+libstdc++6
+libvorbis0a

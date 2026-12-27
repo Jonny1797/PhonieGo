@@ -156,6 +156,20 @@ func TestCardWithMissingMusicIsBroken(t *testing.T) {
 	waitFor(t, ev, "report cleared", func(s state) bool { return s.BrokenCard == "" && s.Card == "OK" })
 }
 
+func TestBrokenCardDoesNotRunItsCommands(t *testing.T) {
+	data, music := t.TempDir(), t.TempDir()
+	makeTagged(t, music, "Here/1.flac")
+	b := start(t, data, music)
+	playCard(t, b, "OK", "folder", "Here")
+	ev := b.events()
+	b.post("/dev/register", "id", "GONE", "folder", "Gone", "commands", "play_pause")
+	b.post("/dev/place", "id", "GONE")
+	s := waitFor(t, ev, "broken card", func(s state) bool { return s.BrokenCard == "GONE" })
+	if s.Playback != "play" || s.Card != "OK" {
+		t.Fatalf("the music that played should go on: %+v", s)
+	}
+}
+
 func TestEveryFormatPlays(t *testing.T) {
 	data, music := t.TempDir(), t.TempDir()
 	exts := []string{"mp3", "m4a", "flac", "ogg", "opus"}

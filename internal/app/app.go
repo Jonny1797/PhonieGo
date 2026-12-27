@@ -3,7 +3,9 @@ package app
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -15,8 +17,18 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/library"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
+	"github.com/Jonny1797/PhonieGo/internal/settings"
+	"github.com/Jonny1797/PhonieGo/internal/store"
 	"github.com/Jonny1797/PhonieGo/internal/web"
 )
+
+// The sounds are FLAC, because the slim MPD on the box has no WAV decoder.
+
+//go:embed startup.flac
+var startupSound []byte
+
+//go:embed shutdown.flac
+var shutdownSound []byte
 
 // Options configure a run.
 type Options struct {
@@ -53,12 +65,26 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return fmt.Errorf("scan music folder: %w", err)
 	}
 
+	cfg, cfgErr := settings.Load(filepath.Join(o.DataDir, "settings.json"), filepath.Join(o.DataDir, "settings.last-working.json"))
+	if cfgErr != "" {
+		log.Printf("settings: %s", cfgErr)
+	}
+	soundPath := filepath.Join(o.DataDir, "startup.flac")
+	if err := store.WriteFileAtomic(soundPath, startupSound); err != nil {
+		return err
+	}
+	shutdownPath := filepath.Join(o.DataDir, "shutdown.flac")
+	if err := store.WriteFileAtomic(shutdownPath, shutdownSound); err != nil {
+		return err
+	}
+
 	reader := hw.NewSimReader()
 	clock := hw.NewSimClock(time.Now())
 	lib := library.New(cmdConn)
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
-		MPD:       cmdConn, MPDEvents: evConn,
+		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath,
+		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
 	})
 	if err != nil {
@@ -86,10 +112,10 @@ func startMPD(ctx context.Context, o Options, socket string) (*exec.Cmd, error) 
 		return nil, err
 	}
 	os.Remove(socket)
-	// MPD listens on a unix socket only: no TCP port is configured.
+	// MPD listens on a unix socket only: no TCP port is configured. It gets no
+	// state_file: after a power cut it would resume the old music by itself.
 	conf := fmt.Sprintf(`music_directory %s
 db_file %s
-state_file %s
 pid_file %s
 bind_to_address %s
 audio_output {
@@ -97,13 +123,14 @@ audio_output {
 	name "silent"
 	mixer_type "software"
 }
-`, mpd.Quote(o.MusicDir), mpd.Quote(filepath.Join(dbDir, "database")), mpd.Quote(filepath.Join(dbDir, "state")),
+`, mpd.Quote(o.MusicDir), mpd.Quote(filepath.Join(dbDir, "database")),
 		mpd.Quote(filepath.Join(dbDir, "pid")), mpd.Quote(socket))
 	confPath := filepath.Join(dbDir, "mpd.conf")
 	if err := os.WriteFile(confPath, []byte(conf), 0o644); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(o.MPDBin, "--no-daemon", confPath)
+	// The slim MPD has no syslog, so without --stderr it refuses to start.
+	cmd := exec.Command(o.MPDBin, "--no-daemon", "--stderr", confPath)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start mpd: %w", err)

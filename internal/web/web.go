@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
@@ -66,6 +69,29 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 		}
 		writeJSON(w, v, err)
 	})
+	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.FormValue("value"))
+		if err != nil {
+			http.Error(w, "value must be a number", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetVolume(v) })
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/command", func(w http.ResponseWriter, r *http.Request) {
+		name := r.FormValue("name")
+		if !slices.Contains(store.Commands, name) {
+			http.Error(w, "unknown command", http.StatusBadRequest)
+			return
+		}
+		var err error
+		b.Do(func() { err = b.RunCommand(name) })
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
 	if reader != nil {
 		mux.HandleFunc("GET /dev", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -84,32 +110,42 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 		})
 		mux.HandleFunc("POST /dev/register", func(w http.ResponseWriter, r *http.Request) {
 			id, typ := r.FormValue("id"), r.FormValue("type")
-			if typ == "" {
-				typ = "folder"
-			}
-			music := store.Music{Type: typ}
-			switch typ {
-			case "folder", "song":
-				music.Path = r.FormValue(typ)
-			case "album":
-				music.Album, music.AlbumArtist = r.FormValue("album"), r.FormValue("album_artist")
-			default:
-				http.Error(w, "unknown type", http.StatusBadRequest)
-				return
-			}
-			// Each type names its music in the field of the same name.
-			if r.FormValue(typ) == "" {
-				http.Error(w, typ+" is required", http.StatusBadRequest)
-				return
-			}
 			if id == "" {
 				http.Error(w, "id is required", http.StatusBadRequest)
 				return
 			}
+			var card store.Card
+			if c := r.FormValue("commands"); c != "" {
+				card.Commands = strings.Split(c, ",")
+			}
+			if typ == "" && (r.FormValue("folder") != "" || len(card.Commands) == 0) {
+				typ = "folder"
+			}
+			// Without a type or folder, the card only has commands.
+			if typ != "" {
+				music := store.Music{Type: typ}
+				switch typ {
+				case "folder", "song":
+					music.Path = r.FormValue(typ)
+				case "album":
+					music.Album, music.AlbumArtist = r.FormValue("album"), r.FormValue("album_artist")
+				default:
+					http.Error(w, "unknown type", http.StatusBadRequest)
+					return
+				}
+				// Each type names its music in the field of the same name.
+				if r.FormValue(typ) == "" {
+					http.Error(w, typ+" is required", http.StatusBadRequest)
+					return
+				}
+				card.Music = &music
+			}
+			if err := card.Validate(); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			var err error
-			b.Do(func() {
-				err = b.Register(id, store.Card{Music: &music})
-			})
+			b.Do(func() { err = b.Register(id, card) })
 			if err != nil {
 				http.Error(w, err.Error(), 500)
 			}
