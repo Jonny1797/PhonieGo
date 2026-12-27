@@ -8,7 +8,6 @@ import (
 	"log"
 	"strconv"
 	"sync"
-	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
@@ -43,17 +42,23 @@ type Config struct {
 
 // Box is the state owner.
 type Box struct {
-	cfg   Config
-	cards store.Cards
-	state State
-	last  []byte
+	cfg     Config
+	cards   store.Cards
+	state   State
+	waiting *waitingCard // nil if no card waits for the library scan
 
 	events chan func()
 	done   chan struct{}
 
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
-	cur  []byte
+	cur  []byte // published state as JSON, only written by the event goroutine
+}
+
+// waitingCard is a placed card whose music starts when the library scan ends.
+type waitingCard struct {
+	id   string
+	path string
 }
 
 // New creates a box. Call Run to start handling events.
@@ -86,9 +91,11 @@ func (b *Box) Run() {
 		select {
 		case fn := <-b.events:
 			fn()
+			b.playWaiting()
 			b.refresh()
 		case ev := <-b.cfg.Reader.Events():
 			b.onCard(ev)
+			b.playWaiting()
 			b.refresh()
 		case <-b.done:
 			return
@@ -101,7 +108,7 @@ func (b *Box) Close() { close(b.done) }
 
 func (b *Box) watchMPD() {
 	for {
-		if _, err := b.cfg.MPDEvents.Do("idle", "player", "mixer", "playlist"); err != nil {
+		if _, err := b.cfg.MPDEvents.Do("idle", "player", "mixer", "playlist", "update"); err != nil {
 			return
 		}
 		select {
@@ -121,30 +128,41 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	}
 	b.state.CardOnReader = ev.ID
 	card, ok := b.cards[ev.ID]
-	if !ok || card.Music == nil {
+	if !ok {
 		log.Printf("unknown card %q", ev.ID)
 		return
 	}
-	if err := b.playFolder(card.Music.Path); err != nil {
-		log.Printf("card %q: %v", ev.ID, err)
+	if card.Music == nil {
+		log.Printf("card %q has no music", ev.ID)
 		return
 	}
-	b.state.Card = ev.ID
+	b.waiting = &waitingCard{id: ev.ID, path: card.Music.Path}
+}
+
+// playWaiting plays the waiting card's music unless a library scan is still
+// running. MPD reports the end of a scan as an event, which calls it again.
+func (b *Box) playWaiting() {
+	if b.waiting == nil {
+		return
+	}
+	st, err := b.cfg.MPD.Map("status")
+	if _, scanning := st["updating_db"]; err == nil && scanning {
+		return
+	}
+	w := b.waiting
+	b.waiting = nil
+	if err == nil {
+		err = b.playFolder(w.path)
+	}
+	if err != nil {
+		log.Printf("card %q: %v", w.id, err)
+		return
+	}
+	b.state.Card = w.id
 }
 
 func (b *Box) playFolder(path string) error {
 	c := b.cfg.MPD
-	// A library scan may still be running right after start.
-	for i := 0; i < 100; i++ {
-		st, err := c.Map("status")
-		if err != nil {
-			return err
-		}
-		if _, scanning := st["updating_db"]; !scanning {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
 	if _, err := c.Do("clear"); err != nil {
 		return err
 	}
@@ -192,10 +210,9 @@ func (b *Box) refresh() {
 		}
 	}
 	js, err := json.Marshal(b.state)
-	if err != nil || bytes.Equal(js, b.last) {
+	if err != nil || bytes.Equal(js, b.cur) {
 		return
 	}
-	b.last = js
 	b.mu.Lock()
 	b.cur = js
 	for ch := range b.subs {
