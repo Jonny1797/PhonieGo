@@ -1,0 +1,11 @@
+[Unit]
+Description=Boot test: Go player
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStart=/opt/boot-test/boottest -log /opt/boot-test/times.log
+
+[Install]
+WantedBy=sysinit.target

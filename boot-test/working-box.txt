@@ -1,0 +1,152 @@
+# config.txt
+# For more options and information see
+# http://rptl.io/configtxt
+# Some settings may impact device functionality. See link above for details
+
+# Uncomment some or all of these to enable the optional hardware interfaces
+#dtparam=i2c_arm=on
+#dtparam=i2s=on
+dtparam=spi=on
+
+# Enable audio (loads snd_bcm2835)
+dtparam=audio=on
+
+# Additional overlays and parameters are documented
+# /boot/firmware/overlays/README
+
+# Automatically load overlays for detected cameras
+camera_auto_detect=1
+
+# Automatically load overlays for detected DSI displays
+display_auto_detect=1
+
+# Automatically load initramfs files, if found
+auto_initramfs=1
+
+# Enable DRM VC4 V3D driver
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+
+# Don't have the firmware create an initial video= setting in cmdline.txt.
+# Use the kernel's default instead.
+disable_fw_kms_setup=1
+
+# Disable compensation for displays with overscan
+disable_overscan=1
+
+# Run as fast as firmware / board allows
+arm_boost=1
+
+[cm4]
+# Enable host mode on the 2711 built-in XHCI USB controller.
+# This line should be removed if the legacy DWC2 controller is required
+# (e.g. for USB device mode) or if USB support is not required.
+# otg_mode=1
+
+[cm5]
+dtoverlay=dwc2,dr_mode=host
+
+[all]
+dtoverlay=max98357a,sdmode-pin=8
+## free up pin 24 (GPIO 8) because Loud Raspi Hat physically uses pin 8 
+## but RFID reader can be configured
+dtoverlay=spi0-1cs,cs0_pin=7
+
+## Jukebox Boot Config
+disable_splash=1
+
+
+# cmdline.txt
+console=serial0,115200 console=tty1 root=PARTUUID=19a001b4-02 rootfstype=ext4 fsck.repair=yes rootwait cfg80211.ieee80211_regdom=DE consoleblank=1 logo.nologo quiet loglevel=0 plymouth.enable=0 vt.global_cursor_default=0 plymouth.ignore-serial-consoles splash fastboot noatime nodiratime noram ipv6.disable=1
+# systemd-analyze
+Startup finished in 3.449s (kernel) + 13.254s (userspace) = 16.704s 
+multi-user.target reached after 13.087s in userspace.
+6.021s NetworkManager-wait-online.service
+2.554s e2scrub_reap.service
+1.254s ModemManager.service
+1.155s user@1000.service
+1.071s dev-mmcblk0p2.device
+ 955ms NetworkManager.service
+ 913ms polkit.service
+ 892ms avahi-daemon.service
+ 832ms systemd-logind.service
+ 792ms dbus.service
+ 754ms smbd.service
+ 716ms nmbd.service
+ 704ms dphys-swapfile.service
+ 558ms ssh.service
+ 518ms logrotate.service
+ 471ms wpa_supplicant.service
+ 420ms sshswitch.service
+ 396ms systemd-timesyncd.service
+ 313ms samba-ad-dc.service
+ 310ms nginx.service
+ 287ms rpi-eeprom-update.service
+ 275ms systemd-udev-trigger.service
+ 255ms systemd-journald.service
+ 198ms systemd-rfkill.service
+ 196ms modprobe@drm.service
+ 193ms systemd-tmpfiles-setup.service
+ 193ms systemd-udevd.service
+ 192ms atd.service
+ 187ms dpkg-db-backup.service
+ 151ms systemd-sysctl.service
+ 151ms boot-firmware.mount
+ 144ms fake-hwclock.service
+ 121ms dev-mqueue.mount
+ 118ms sys-kernel-debug.mount
+ 115ms modprobe@fuse.service
+ 114ms sys-kernel-tracing.mount
+ 104ms kmod-static-nodes.service
+ 101ms modprobe@configfs.service
+  98ms modprobe@dm_mod.service
+  94ms systemd-binfmt.service
+  90ms modprobe@efi_pstore.service
+  89ms systemd-update-utmp.service
+  88ms systemd-remount-fs.service
+  81ms systemd-update-utmp-runlevel.service
+  81ms modprobe@loop.service
+  78ms rpc-statd-notify.service
+  77ms systemd-fsck-root.service
+  72ms user-runtime-dir@1000.service
+  68ms console-setup.service
+  59ms systemd-sysusers.service
+  52ms systemd-modules-load.service
+  52ms systemd-tmpfiles-setup-dev.service
+  40ms systemd-random-seed.service
+  39ms run-rpc_pipefs.mount
+  37ms proc-sys-fs-binfmt_misc.mount
+  34ms systemd-journal-flush.service
+  33ms systemd-fsck@dev-disk-by\x2dpartuuid-19a001b4\x2d01.service
+  31ms alsa-restore.service
+  30ms systemd-user-sessions.service
+  20ms sys-kernel-config.mount
+  19ms sys-fs-fuse-connections.mount
+
+# critical-chain
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+multi-user.target @13.087s
+└─smbd.service @12.331s +754ms
+  └─nmbd.service @11.545s +716ms
+    └─network-online.target @11.485s
+      └─NetworkManager-wait-online.service @5.461s +6.021s
+        └─NetworkManager.service @4.420s +955ms
+          └─dbus.service @3.547s +792ms
+            └─basic.target @3.465s
+              └─sockets.target @3.464s
+                └─dbus.socket @3.464s
+                  └─sysinit.target @3.455s
+                    └─systemd-timesyncd.service @3.057s +396ms
+                      └─systemd-tmpfiles-setup.service @2.821s +193ms
+                        └─local-fs.target @2.694s
+                          └─run-user-1000.mount @4.565s
+                            └─local-fs-pre.target @1.750s
+                              └─systemd-tmpfiles-setup-dev.service @1.697s +52ms
+                                └─systemd-sysusers.service @1.634s +59ms
+                                  └─systemd-remount-fs.service @1.468s +88ms
+                                    └─systemd-fsck-root.service @1.371s +77ms
+                                      └─systemd-journald.socket @1.310s
+                                        └─-.mount @1.214s
+                                          └─-.slice @1.214s

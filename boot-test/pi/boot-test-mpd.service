@@ -1,0 +1,12 @@
+[Unit]
+Description=Boot test: slim MPD
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+RuntimeDirectory=mpd
+ExecStart=/opt/boot-test/mpd --no-daemon --stderr /opt/boot-test/mpd.conf
+
+[Install]
+WantedBy=sysinit.target
