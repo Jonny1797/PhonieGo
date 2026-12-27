@@ -66,10 +66,6 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 		}
 		writeJSON(w, v, err)
 	})
-	mux.HandleFunc("GET /api/queue", func(w http.ResponseWriter, r *http.Request) {
-		v, err := lib.Queue()
-		writeJSON(w, v, err)
-	})
 	if reader != nil {
 		mux.HandleFunc("GET /dev", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -81,26 +77,29 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 		mux.HandleFunc("POST /dev/lift", func(w http.ResponseWriter, r *http.Request) {
 			reader.Lift(r.FormValue("id"))
 		})
+		// The tests check the playing order with this.
+		mux.HandleFunc("GET /dev/queue", func(w http.ResponseWriter, r *http.Request) {
+			v, err := lib.Queue()
+			writeJSON(w, v, err)
+		})
 		mux.HandleFunc("POST /dev/register", func(w http.ResponseWriter, r *http.Request) {
-			id, folder := r.FormValue("id"), r.FormValue("folder")
-			music := store.Music{Type: "folder", Path: folder}
-			if t := r.FormValue("type"); t != "" {
-				music.Type = t
+			id, typ := r.FormValue("id"), r.FormValue("type")
+			if typ == "" {
+				typ = "folder"
 			}
-			switch music.Type {
+			music := store.Music{Type: typ}
+			switch typ {
 			case "folder", "song":
-				if folder == "" {
-					http.Error(w, "folder is required", http.StatusBadRequest)
-					return
-				}
+				music.Path = r.FormValue(typ)
 			case "album":
-				music = store.Music{Type: "album", Album: r.FormValue("album"), AlbumArtist: r.FormValue("album_artist")}
-				if music.Album == "" {
-					http.Error(w, "album is required", http.StatusBadRequest)
-					return
-				}
+				music.Album, music.AlbumArtist = r.FormValue("album"), r.FormValue("album_artist")
 			default:
 				http.Error(w, "unknown type", http.StatusBadRequest)
+				return
+			}
+			// Each type names its music in the field of the same name.
+			if r.FormValue(typ) == "" {
+				http.Error(w, typ+" is required", http.StatusBadRequest)
 				return
 			}
 			if id == "" {

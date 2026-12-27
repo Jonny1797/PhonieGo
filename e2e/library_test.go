@@ -51,7 +51,7 @@ func (b *box) queue() []string {
 	var songs []struct {
 		File string `json:"file"`
 	}
-	b.getJSON("/api/queue", &songs)
+	b.getJSON("/dev/queue", &songs)
 	files := []string{}
 	for _, s := range songs {
 		files = append(files, s.File)
@@ -132,7 +132,7 @@ func TestSongCardPlaysThatSong(t *testing.T) {
 	makeTagged(t, music, "Dir/one.flac")
 	makeTagged(t, music, "Dir/two.flac")
 	b := start(t, data, music)
-	playCard(t, b, "A", "type", "song", "folder", "Dir/two.flac")
+	playCard(t, b, "A", "type", "song", "song", "Dir/two.flac")
 	checkQueue(t, b, "Dir/two.flac")
 }
 
@@ -171,7 +171,7 @@ func TestEveryFormatPlays(t *testing.T) {
 	checkQueue(t, b, want...)
 	for _, e := range exts {
 		id := "S" + e
-		playCard(t, b, id, "type", "song", "folder", "fmt/song."+e)
+		playCard(t, b, id, "type", "song", "song", "fmt/song."+e)
 		checkQueue(t, b, "fmt/song."+e)
 	}
 }
