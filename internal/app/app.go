@@ -23,7 +23,6 @@ type Options struct {
 	MusicDir string
 	Listen   string
 	MPDBin   string
-	Silent   bool // MPD without sound output
 }
 
 // Run starts MPD and the web server and blocks until ctx ends.
@@ -49,7 +48,9 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return err
 	}
 	defer evConn.Close()
-	cmdConn.Do("update")
+	if _, err := cmdConn.Do("update"); err != nil {
+		return fmt.Errorf("scan music folder: %w", err)
+	}
 
 	reader := hw.NewSimReader()
 	clock := hw.NewSimClock(time.Now())
@@ -84,17 +85,18 @@ func startMPD(ctx context.Context, o Options, socket string) (*exec.Cmd, error) 
 	}
 	os.Remove(socket)
 	// MPD listens on a unix socket only: no TCP port is configured.
-	conf := fmt.Sprintf(`music_directory "%s"
-db_file "%s/database"
-state_file "%s/state"
-pid_file "%s/pid"
-bind_to_address "%s"
+	conf := fmt.Sprintf(`music_directory %s
+db_file %s
+state_file %s
+pid_file %s
+bind_to_address %s
 audio_output {
 	type "null"
 	name "silent"
 	mixer_type "software"
 }
-`, o.MusicDir, dbDir, dbDir, dbDir, socket)
+`, mpd.Quote(o.MusicDir), mpd.Quote(filepath.Join(dbDir, "database")), mpd.Quote(filepath.Join(dbDir, "state")),
+		mpd.Quote(filepath.Join(dbDir, "pid")), mpd.Quote(socket))
 	confPath := filepath.Join(dbDir, "mpd.conf")
 	if err := os.WriteFile(confPath, []byte(conf), 0o644); err != nil {
 		return nil, err

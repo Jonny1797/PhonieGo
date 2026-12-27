@@ -37,7 +37,8 @@ func Dial(socket string) (*Client, error) {
 // Close closes the connection.
 func (c *Client) Close() error { return c.conn.Close() }
 
-func quote(s string) string {
+// Quote quotes a string for MPD's protocol and its config file.
+func Quote(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
 	return `"` + s + `"`
@@ -49,7 +50,7 @@ func (c *Client) Do(cmd string, args ...string) ([]Pair, error) {
 	defer c.mu.Unlock()
 	line := cmd
 	for _, a := range args {
-		line += " " + quote(a)
+		line += " " + Quote(a)
 	}
 	if _, err := fmt.Fprintf(c.conn, "%s\n", line); err != nil {
 		return nil, err
