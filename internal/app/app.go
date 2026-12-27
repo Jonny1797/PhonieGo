@@ -13,6 +13,7 @@ import (
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
+	"github.com/Jonny1797/PhonieGo/internal/library"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
 	"github.com/Jonny1797/PhonieGo/internal/web"
 )
@@ -57,7 +58,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
 		MPD:       cmdConn, MPDEvents: evConn,
-		Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
+		Library: library.New(cmdConn), Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
 	})
 	if err != nil {
 		return err
@@ -69,7 +70,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, reader, clock)}
+	srv := &http.Server{Handler: web.Handler(b, library.New(cmdConn), reader, clock)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

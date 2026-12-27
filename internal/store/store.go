@@ -13,8 +13,10 @@ const formatVersion = 1
 
 // Music is what a card plays.
 type Music struct {
-	Type string `json:"type"` // "folder"
-	Path string `json:"path"` // relative to the music folder
+	Type        string `json:"type"`                   // "folder", "album" or "song"
+	Path        string `json:"path,omitempty"`         // folder or song, relative to the music folder
+	Album       string `json:"album,omitempty"`        // album
+	AlbumArtist string `json:"album_artist,omitempty"` // album; empty means the name alone decides
 }
 
 // Card is one registered card.

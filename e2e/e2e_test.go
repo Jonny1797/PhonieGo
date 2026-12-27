@@ -37,6 +37,7 @@ type state struct {
 	Playback     string `json:"playback"`
 	Card         string `json:"card"`
 	CardOnReader string `json:"card_on_reader"`
+	BrokenCard   string `json:"broken_card"`
 	Song         *struct {
 		File string `json:"file"`
 	} `json:"song"`
