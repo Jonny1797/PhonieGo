@@ -156,7 +156,15 @@ install_packages() {
     # On the first boot, cloud-init may still be installing packages.
     ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null || true
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update
+    # Finishes an earlier run that was interrupted here.
+    dpkg --configure -a
+    # A fresh system may be updating its package lists by itself right now.
+    local try
+    for try in 1 2 3 4 5 6; do
+        ! apt-get update || break
+        [ "$try" -lt 6 ] || die "can't update the package lists"
+        sleep 10
+    done
     local packages
     mapfile -t packages <"$tmp/mpd/runtime-packages.txt"
     apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon

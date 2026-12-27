@@ -15,10 +15,10 @@ type SystemClock struct{}
 
 func (SystemClock) Now() time.Time { return time.Now() }
 
-// CommandPower switches the system off with a program such as poweroff.
-type CommandPower struct{ Program string }
+// ProgramPower switches the system off with a program such as poweroff.
+type ProgramPower struct{ Program string }
 
-func (p CommandPower) Shutdown() error {
+func (p ProgramPower) Shutdown() error {
 	if out, err := exec.Command(p.Program).CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: %w: %s", p.Program, err, strings.TrimSpace(string(out)))
 	}

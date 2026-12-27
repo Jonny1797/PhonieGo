@@ -13,6 +13,7 @@ scp "$tmp/phoniego" "$1:phoniego.new"
 ssh -t "$1" 'set -e
 sudo install -m 755 phoniego.new /opt/phoniego/phoniego.new
 rm phoniego.new
+sudo sync /opt/phoniego/phoniego.new
 sudo mv /opt/phoniego/phoniego.new /opt/phoniego/phoniego
 sudo systemctl restart phoniego
 sleep 3

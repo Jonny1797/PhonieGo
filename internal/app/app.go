@@ -90,20 +90,20 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	}
 
 	var (
-		reader   hw.Reader
-		clock    hw.Clock      = hw.SystemClock{}
-		power    hw.Power      = &hw.SimPower{}
-		simRead  *hw.SimReader // nil on a real box, like simClock
-		simClock *hw.SimClock
+		reader    hw.Reader
+		clock     hw.Clock      = hw.SystemClock{}
+		power     hw.Power      = &hw.SimPower{}
+		simReader *hw.SimReader // nil on a real box, like simClock
+		simClock  *hw.SimClock
 	)
 	if o.SPI != "" {
 		reader = hw.NewMFRC522(ctx, o.SPI)
 	} else {
-		simRead, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
-		reader, clock = simRead, simClock
+		simReader, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
+		reader, clock = simReader, simClock
 	}
 	if o.PowerOff != "" {
-		power = hw.CommandPower{Program: o.PowerOff}
+		power = hw.ProgramPower{Program: o.PowerOff}
 	}
 	waitForSound := func() {
 		if o.SoundCard == "" {
@@ -130,7 +130,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, simRead, simClock)}
+	srv := &http.Server{Handler: web.Handler(b, simReader, simClock)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

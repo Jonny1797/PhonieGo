@@ -2,6 +2,8 @@
 
 You need a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT, an MFRC-522 card reader and an SD card with at least 16 GB. The box must reach the internet during the installation.
 
+**Installing on a freshly flashed card erases the data of an earlier installation on it:** music, cards and settings. Copy `/data` to another computer first if you want to keep it.
+
 ## 1. Flash the SD card
 
 1. In Raspberry Pi Imager, choose **Raspberry Pi OS Lite (64-bit)**, version Trixie.
@@ -52,6 +54,25 @@ Until the web UI can upload music, copy it over SSH and restart PhonieGo, which 
 scp -r "My Album" <user>@<box name>.local:/data/music/
 ssh -t <user>@<box name>.local sudo systemctl restart phoniego
 ```
+
+## 5. Register a card
+
+Until the web UI can do this, cards are registered by hand:
+
+1. Place the card on the reader and find its ID with `journalctl -u phoniego -b | grep "unknown card"`.
+2. Add it to `/data/cards.json` with `sudo nano /data/cards.json`. `path` is a folder inside `/data/music`:
+
+   ```json
+   {
+     "version": 1,
+     "cards": {
+       "04A1B2C3D4E5F6": { "name": "My Album", "music": { "type": "folder", "path": "My Album" } },
+       "1A2B3C4D": { "name": "Good night", "commands": ["shutdown"] }
+     }
+   }
+   ```
+
+3. Run `sudo systemctl restart phoniego`.
 
 ## Running the script again
 
