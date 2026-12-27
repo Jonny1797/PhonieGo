@@ -172,6 +172,16 @@ func TestInvalidSettingsUseLastWorkingCopy(t *testing.T) {
 	}
 }
 
+func TestSettingsWithTextAfterTheEndAreInvalid(t *testing.T) {
+	data, music := setup(t)
+	// A "}" too early: the startup volume would be dropped without a word.
+	writeSettings(t, data, `{"version":1,"startup_sound":false}, "startup_volume":10}`)
+	s := next(t, start(t, data, music).events())
+	if s.SettingsError == "" {
+		t.Fatalf("the error should be in the state: %+v", s)
+	}
+}
+
 func TestInvalidSettingsWithoutLastWorkingCopyUseDefaults(t *testing.T) {
 	data, music := setup(t)
 	writeSettings(t, data, `not json`)

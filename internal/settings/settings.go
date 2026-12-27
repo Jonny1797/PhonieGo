@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/Jonny1797/PhonieGo/internal/store"
@@ -37,6 +38,9 @@ func parse(path string) (Settings, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&s); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return Settings{}, fmt.Errorf("%s: unexpected text after the settings", path)
 	}
 	switch {
 	case s.Version != formatVersion:
