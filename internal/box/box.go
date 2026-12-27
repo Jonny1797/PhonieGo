@@ -352,9 +352,10 @@ func (b *Box) shutdown() error {
 			}
 		}
 	}
-	// MPD writes its state file when it ends; this makes it save the
-	// current state now.
-	c.Do("stop")
+	// Leave nothing in the queue that a late play command could start.
+	if _, err := c.Do("clear"); err != nil {
+		log.Printf("shutdown: clearing the queue: %v", err)
+	}
 	err := b.cfg.Power.Shutdown()
 	if err == nil {
 		b.state.PowerOff = true

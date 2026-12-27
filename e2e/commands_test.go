@@ -115,6 +115,16 @@ func TestCardPlacedDuringShutdownDoesNotPlay(t *testing.T) {
 	}
 }
 
+func TestPlayAfterPowerOffDoesNotRepeatTheShutdownSound(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	command(b, "shutdown") // returns once power-off was requested
+	command(b, "play_pause")
+	if st := mpdStatus(t, data); st["state"] != "stop" || st["playlistlength"] != "0" {
+		t.Fatalf("nothing should be left to play, got %v", st)
+	}
+}
+
 func TestCommandsOnCards(t *testing.T) {
 	data, music := setup(t)
 	makeMusic(t, music, "Story/02.flac")
