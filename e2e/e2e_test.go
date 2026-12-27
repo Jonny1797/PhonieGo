@@ -19,7 +19,11 @@ import (
 
 var binary string
 
+// TestMain builds the program, or uses the one named by PHONIEGO_BIN.
 func TestMain(m *testing.M) {
+	if binary = os.Getenv("PHONIEGO_BIN"); binary != "" {
+		os.Exit(m.Run())
+	}
 	dir, err := os.MkdirTemp("", "phoniego-bin")
 	if err != nil {
 		panic(err)
