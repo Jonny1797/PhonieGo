@@ -264,3 +264,18 @@ func TestCommandCardsAreIgnoredAtPowerOn(t *testing.T) {
 		t.Fatalf("the shutdown card ran at power-on: %+v", s)
 	}
 }
+
+func TestCommandCardsAreIgnoredDuringTheStartupSound(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, `{"version":1,"cards":{"OFF":{"commands":["shutdown"]}}}`)
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":50,"startup_sound":true}`)
+	b := start(t, data, music)
+	ev := b.events()
+	waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
+	b.post("/dev/clock", "advance", "1h") // past the power-on window: only the sound counts
+	b.post("/dev/place", "id", "OFF")
+	s := waitFor(t, ev, "the card on the reader", func(s state) bool { return s.CardOnReader == "OFF" })
+	if !s.Starting || s.ShuttingDown || s.PowerOff {
+		t.Fatalf("the shutdown card ran during the startup sound: %+v", s)
+	}
+}
