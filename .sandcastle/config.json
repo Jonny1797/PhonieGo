@@ -16,6 +16,6 @@
   "testName": "Test[A-Za-z0-9_]+",
   "testDeclaration": "func ",
   "testFiles": ["*_test.go"],
-  "codePaths": [".", ":!*_test.go", ":!docs"],
+  "codePaths": [".", ":!*_test.go", ":!**/testdata/**", ":!go.mod", ":!go.sum", ":!docs"],
   "testHint": "Put Go tests in `_test.go` files. Prefer whole-program tests with a real MPD, as the parent spec's testing decisions say."
 }
