@@ -99,9 +99,18 @@ func TestHoldModeLiftingACardThatDidNotStartThePlaybackDoesNothing(t *testing.T)
 
 	// A isn't on the reader any more as far as the state shows, so a card
 	// placed after it tells that the box has handled the lift.
+	queued := mpdStatus(t, data)["playlistlength"]
 	b.post("/dev/lift", "id", "A")
 	b.post("/dev/place", "id", "FFFF")
 	waitFor(t, ev, "lift handled", func(s state) bool { return s.CardOnReader == "FFFF" })
+	// The unknown card's error sound must be over first: pausing the sound
+	// instead of the music would hide the mistake.
+	for i := 0; mpdStatus(t, data)["playlistlength"] != queued; i++ {
+		if i > 200 {
+			t.Fatal("the error sound doesn't end")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	advance(b, "3s")
 	stays(t, ev, "lifting A paused B's music", func(s state) bool { return s.Playback != "play" || s.Card != "B" })
 }
