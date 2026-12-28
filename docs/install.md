@@ -1,6 +1,14 @@
 # Installing a box
 
-You need a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT, an MFRC-522 card reader and an SD card with at least 16 GB. The box must reach the internet during the installation.
+## What you need
+
+- **A 64-bit Raspberry Pi.** PhonieGo and MPD are only built for 64-bit. The Zero 2 W is the recommended minimum. The first Pi, the first Zero and most Pi 2 boards don't work.
+- **A sound card with speakers:** the amplifier of the Loud Raspberry Pi HAT, another sound card, a USB sound card or a Pi's headphone jack.
+- **An MFRC-522 card reader** over SPI, the only one supported so far. A reader that keeps noticing the card is recommended, because [hold mode](../GLOSSARY.md) needs it.
+- **Buttons:** any number, or none.
+- **An SD card** with at least 16 GB. The box must reach the internet during the installation.
+
+**Tested** is only the box from the [boot test](boot-test.md): a Raspberry Pi 3A+ with the Loud HAT (MAX98357A) and an MFRC-522. Everything else is expected to work, but nobody has tried it.
 
 **Installing on a freshly flashed card erases the data of an earlier installation on it:** music, cards and settings. Copy `/data` to another computer first if you want to keep it.
 
@@ -39,10 +47,22 @@ curl -fsSL https://github.com/Jonny1797/PhonieGo/releases/download/v1.2.3-rc.1/i
 | `--amp-pin` | `8` | GPIO that enables the amplifier |
 | `--reader-cs-pin` | `7` | GPIO of the reader's chip select (SDA on many readers) |
 | `--reader-reset-pin` | `25` | GPIO of the reader's reset |
+| `--sound-card` | | ALSA ID of another sound card, see [Another sound card](#another-sound-card). Without it, the tested box's amplifier is set up. |
+| `--sound-overlay` | | Device tree overlay of that sound card, with its parameters. Needs `--sound-card`. |
 | `--version` | latest release | Release to install |
 | `--files` | | Folder with the files of a release, to use instead of downloading them |
+| `--dry-run` | | Check the options and show what would be configured, changing nothing |
 
-The default pins are those of the box measured in the [boot test](boot-test.md). Check the pins of any other box first.
+The default pins are those of the box measured in the [boot test](boot-test.md). Check the pins of any other box first. `--amp-pin` belongs to the tested box's amplifier and is refused together with `--sound-card`.
+
+### Another sound card
+
+- **A card that needs an overlay** (most I2S boards): give the overlay with its parameters and the card's ALSA ID, for example `--sound-overlay iqaudio-dacplus,unmute_amp --sound-card IQaudIODAC`. The script writes `dtoverlay=…` into `config.txt` and doesn't set up the MAX98357A.
+- **A card that already works** (USB sound card, the headphone jack): give only `--sound-card Headphones`. The script adds no sound overlay and leaves the sound setup of the system alone.
+
+Find the ALSA ID with `cat /proc/asound/cards`: it is the word in square brackets, such as `[Headphones]`. If the card needs an overlay, add it by hand to `/boot/firmware/config.txt` and reboot first, then read the list. The overlays and their parameters are described in `/boot/firmware/overlays/README`. Then run the script with the overlay and the ID.
+
+Only the pins of the tested box's HAT (GPIO 18 to 21 and the amplifier pin) are refused for the reader. For another sound card, check in its overlay which pins it takes. Running the script again with other sound options replaces the earlier setup. Use `--dry-run` to see the result first.
 
 ## PIN
 
@@ -143,7 +163,7 @@ The script also turns off cloud-init, which would otherwise set the name from Ra
 ## If something doesn't work
 
 - **Log:** `journalctl -u phoniego -b`
-- **No sound:** `cat /proc/asound/cards` must list `MAX98357A`. If not, check `--amp-pin`.
+- **No sound:** `cat /proc/asound/cards` must list the sound card you installed with: `MAX98357A` for the tested box, otherwise the ALSA ID you gave with `--sound-card`. If not, check the overlay (or `--amp-pin` for the tested box). A sound card that is listed under another ID needs the script run again with that ID.
 - **Cards aren't read:** the log says `the reader does not answer` if the wiring or pins are wrong. It says `no such file or directory` if SPI is off.
 
 ## Trying a local build

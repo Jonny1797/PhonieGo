@@ -1,0 +1,127 @@
+package e2e
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// dryRun runs install/install.sh --dry-run against a temporary boot folder
+// whose config.txt has the given content. It returns the output, and whether
+// the script succeeded.
+func dryRun(t *testing.T, config string, args ...string) (string, bool) {
+	t.Helper()
+	boot := t.TempDir()
+	if config != "" {
+		writeFile(t, filepath.Join(boot, "config.txt"), config, 0o644)
+	}
+	cmd := exec.Command("bash", append([]string{"../install/install.sh", "--dry-run"}, args...)...)
+	cmd.Env = append(os.Environ(), "PHONIEGO_BOOT="+boot)
+	out, err := cmd.CombinedOutput()
+	return string(out), err == nil
+}
+
+const piConfig = "dtparam=audio=on\n"
+
+func TestInstallWithoutSoundOptionsSetsUpTheTestedBox(t *testing.T) {
+	out, ok := dryRun(t, piConfig)
+	if !ok {
+		t.Fatal(out)
+	}
+	for _, want := range []string{
+		"dtparam=audio=on\n",
+		"# PhonieGo begin\n[all]\ndtparam=spi=on\ndtoverlay=max98357a,sdmode-pin=8\ndtoverlay=spi0-1cs,cs0_pin=7\ngpio=25=op,dh\n# PhonieGo end\n",
+		"sound card: MAX98357A\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestInstallWithAnotherOverlayUsesThatSoundCard(t *testing.T) {
+	out, ok := dryRun(t, piConfig, "--sound-overlay", "iqaudio-dacplus,unmute_amp", "--sound-card", "IQaudIODAC")
+	if !ok {
+		t.Fatal(out)
+	}
+	if !strings.Contains(out, "dtoverlay=iqaudio-dacplus,unmute_amp\n") || !strings.Contains(out, "sound card: IQaudIODAC\n") {
+		t.Errorf("wrong sound setup:\n%s", out)
+	}
+	if strings.Contains(out, "max98357a") {
+		t.Errorf("the amplifier of the tested box is still set up:\n%s", out)
+	}
+}
+
+func TestInstallWithOnlyAnALSAIDAddsNoSoundOverlay(t *testing.T) {
+	out, ok := dryRun(t, piConfig, "--sound-card", "Headphones")
+	if !ok {
+		t.Fatal(out)
+	}
+	if strings.Count(out, "dtoverlay=") != 1 || !strings.Contains(out, "dtoverlay=spi0-1cs,cs0_pin=7\n") {
+		t.Errorf("only the reader's overlay is expected:\n%s", out)
+	}
+	if !strings.Contains(out, "sound card: Headphones\n") {
+		t.Errorf("wrong sound card:\n%s", out)
+	}
+}
+
+func TestInstallRefusesSoundOptionsThatContradictEachOther(t *testing.T) {
+	for name, args := range map[string][]string{
+		"amplifier pin for another card": {"--sound-card", "Headphones", "--amp-pin", "8"},
+		"overlay without an ALSA ID":     {"--sound-overlay", "hifiberry-dac"},
+		"overlay with a line break":      {"--sound-card", "X", "--sound-overlay", "a\ndtoverlay=b"},
+		"ALSA ID with a space":           {"--sound-card", "My Card"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, ok := dryRun(t, piConfig, args...)
+			if ok {
+				t.Fatalf("expected a refusal:\n%s", out)
+			}
+			if strings.Contains(out, "# PhonieGo begin") {
+				t.Errorf("a config was already made:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInstallRefusesPinsOfTheHATOnlyIfItIsTheSoundCard(t *testing.T) {
+	out, ok := dryRun(t, piConfig, "--reader-reset-pin", "18")
+	if ok || !strings.Contains(out, "GPIO 18 is used by the sound of the HAT") {
+		t.Errorf("the HAT's pin should be refused (ok=%v):\n%s", ok, out)
+	}
+	out, ok = dryRun(t, piConfig, "--reader-reset-pin", "18", "--sound-card", "Headphones")
+	if !ok {
+		t.Errorf("GPIO 18 is free with another sound card:\n%s", out)
+	}
+	if !strings.Contains(out, "18=the reset of the card reader") || strings.Contains(out, "the sound of the HAT") {
+		t.Errorf("the used pins should be those of the reader only:\n%s", out)
+	}
+	// The pins of the card reader's SPI bus are used in every case.
+	out, ok = dryRun(t, piConfig, "--reader-reset-pin", "10", "--sound-card", "Headphones")
+	if ok {
+		t.Errorf("GPIO 10 belongs to the reader's bus:\n%s", out)
+	}
+	// With the tested box, the amplifier pin must differ from the reader's.
+	out, ok = dryRun(t, piConfig, "--amp-pin", "7")
+	if ok {
+		t.Errorf("amplifier and reader share a pin:\n%s", out)
+	}
+}
+
+func TestInstallAgainWithAnotherSoundCardReplacesTheOldSetup(t *testing.T) {
+	first, ok := dryRun(t, piConfig)
+	if !ok {
+		t.Fatal(first)
+	}
+	// The config.txt after the first run is what the second run starts from.
+	config := first[strings.Index(first, "dtparam=audio=on") : strings.Index(first, "# PhonieGo end\n")+len("# PhonieGo end\n")]
+	out, ok := dryRun(t, config, "--sound-card", "Headphones")
+	if !ok {
+		t.Fatal(out)
+	}
+	if strings.Contains(out, "max98357a") || strings.Count(out, "# PhonieGo begin") != 1 || !strings.Contains(out, "dtparam=audio=on\n") {
+		t.Errorf("the old block should be replaced and the rest kept:\n%s", out)
+	}
+}
