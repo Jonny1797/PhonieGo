@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { startBox, post, currentState, type RunningBox } from './box'
+import { startBox, post, currentState, expectFits, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => {
@@ -21,7 +21,7 @@ test('a protected change asks for the PIN, and goes through after unlocking', as
   await page.getByRole('button', { name: x.tap }).click()
   const dialog = page.getByRole('dialog', { name: x.dialog })
   await expect(dialog).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: 'test-results/pin.png', fullPage: true })
   await dialog.getByLabel('PIN').fill('1111')
   await dialog.getByRole('button', { name: x.unlock }).click()

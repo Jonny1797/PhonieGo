@@ -1,7 +1,8 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { expect, type Page } from '@playwright/test'
 
 export interface RunningBox { url: string; data: string; music: string; stop(): void }
 
@@ -46,5 +47,29 @@ export async function currentState(url: string): Promise<any> {
       ctl.abort()
       return JSON.parse(m[1])
     }
+  }
+}
+
+/**
+ * Checks that nothing on the screen is wider than the phone. The page itself
+ * never scrolls (its overflow is hidden), so the parts in it are measured.
+ */
+export async function expectFits(page: Page) {
+  const wide = await page.evaluate(() => [...document.querySelectorAll('body *')]
+    .filter((e) => {
+      const r = e.getBoundingClientRect()
+      return r.width > 0 && r.height > 0 && (r.right > innerWidth + 1 || r.left < -1)
+    })
+    .map((e) => `${e.tagName.toLowerCase()}.${e.className} "${(e.textContent ?? '').trim().slice(0, 40)}"`))
+  expect(wide).toEqual([])
+}
+
+/** The texts of the web UI in the language of the test. */
+export function words(locale: string | undefined): (key: string, values?: Record<string, string>) => string {
+  const file = resolve(import.meta.dirname, `../src/i18n/${locale?.startsWith('de') ? 'de' : 'en'}.json`)
+  const all = JSON.parse(readFileSync(file, 'utf8'))
+  return (key, values = {}) => {
+    if (!(key in all)) throw new Error(`no text ${key}`)
+    return Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{${k}}`, v), all[key])
   }
 }

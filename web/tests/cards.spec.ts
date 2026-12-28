@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { startBox, post, type RunningBox } from './box'
+import { startBox, post, expectFits, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => { box = await startBox() })
@@ -18,7 +18,7 @@ test('a card is renamed and its music changed, and another page sees it', async 
   const other = await browser.newPage()
   await other.goto(box.url + '/#/cards')
   await page.getByRole('button', { name: /E1|Story/ }).first().click()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: 'test-results/cards-form.png' })
   await page.getByLabel(x.name).fill('Bedtime')
   await page.getByRole('button', { name: x.save }).click()
@@ -33,7 +33,7 @@ test('a card with missing music is marked', async ({ page, locale }) => {
   await post(box.url, '/api/library/delete', { folder: 'Story' })
   await page.goto(box.url + '/#/cards')
   await expect(page.getByRole('img', { name: x.broken }).first()).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
 })
 
 test('removing a card asks first', async ({ page, locale }) => {
@@ -58,7 +58,7 @@ test('an unknown card is offered everywhere and registered from its form', async
   await post(box.url, '/dev/place', { id: 'U1' })
   await expect(page.getByRole('region', { name: x.offer })).toContainText('U1')
   await expect(other.getByRole('region', { name: x.offer })).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: 'test-results/cards-offer.png' })
   await page.getByRole('region', { name: x.offer }).getByRole('button', { name: x.register }).click()
   await page.getByLabel(x.name).fill('Fresh')

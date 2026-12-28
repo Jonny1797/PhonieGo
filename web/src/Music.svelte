@@ -15,6 +15,8 @@
   type Place = { kind: 'folder'; path: string } | { kind: 'album'; album: Album }
   let tab = $state<'folders' | 'albums'>('folders')
   let place = $state<Place>({ kind: 'folder', path: '' })
+  // The place asked for last: it becomes the place once it has loaded.
+  let going: Place = { kind: 'folder', path: '' }
   let folders = $state<Folder[]>([])
   let songs = $state<Song[]>([])
   let albums = $state<Album[]>([])
@@ -35,7 +37,7 @@
     await refresh()
   }
   const refresh = async () => {
-    await show(place.kind === 'folder' ? place : { kind: 'folder', path: '' })
+    await show(going)
     await showAlbums()
     if (found) onInput()
   }
@@ -46,8 +48,9 @@
       const r = await fetch('api/library/browse?folder=' + encodeURIComponent(place.path))
       const left = r.ok ? await r.json() : { folders: [], songs: [] }
       if (!left.folders.length && !left.songs.length) place = { kind: 'folder', path: parent(place.path) }
+      going = place
     } else if (place.kind === 'album') {
-      place = { kind: 'folder', path: '' }
+      place = going = { kind: 'folder', path: '' }
     }
     await refresh()
   }
@@ -68,6 +71,7 @@
   let seq = 0
   async function show(p: Place) {
     const mine = ++seq
+    going = p
     if (p.kind === 'folder') {
       const r = await load<{ folders: Folder[]; songs: Song[] }>('api/library/browse?folder=' + encodeURIComponent(p.path))
       if (r && mine === seq) { place = p; folders = r.folders; songs = r.songs }

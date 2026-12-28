@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { box } from './box.svelte'
   import { t } from './i18n'
 
@@ -38,7 +39,8 @@
     error = ''
     try { await post('api/assign/start', body()) } catch { error = t('assign.failed') }
   }
-  $effect(() => { begin() })
+  // Only once: without untrack, every change in the form would start over.
+  $effect(() => { untrack(begin) })
 
   // The box uses changes at once: for the next card, or for the card it knows.
   let first = true

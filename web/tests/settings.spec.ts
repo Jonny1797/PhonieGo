@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { startBox, currentState, type RunningBox } from './box'
+import { startBox, currentState, expectFits, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => { box = await startBox() })
@@ -17,7 +17,7 @@ test('a setting is changed, saved and shown on another page', async ({ page, bro
   const x = texts(locale)
   await page.goto(box.url + '/')
   await page.getByRole('link', { name: x.tab }).click()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: 'test-results/settings.png', fullPage: true })
   const other = await browser.newPage()
   await other.goto(box.url + '/#/settings')
@@ -58,7 +58,7 @@ test('the log can be downloaded', async ({ page, locale }) => {
   const x = texts(locale)
   await page.goto(box.url + '/#/settings')
   const download = page.waitForEvent('download')
-  await page.getByRole('link', { name: x.log }).click()
+  await page.getByRole('button', { name: x.log }).click()
   expect((await download).suggestedFilename()).toBe('phoniego.log')
 })
 
@@ -68,7 +68,7 @@ test('a broken settings file is shown and not overwritten', async ({ page, local
   try {
     await page.goto(bad.url + '/#/settings')
     await expect(page.getByRole('alert').first()).toContainText('settings.json')
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+    await expectFits(page)
     await page.screenshot({ path: 'test-results/settings-error.png', fullPage: true })
     await expect(page.getByLabel(x.idle)).toBeDisabled()
     expect(readFileSync(join(bad.data, 'settings.json'), 'utf8')).toBe('{"version":1,"startup_volume":25, oops')

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startBox, type RunningBox } from './box'
+import { startBox, expectFits, words, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => { box = await startBox() })
@@ -27,7 +27,7 @@ test('upload files into a new folder and find them in Music', async ({ page, loc
   await page.getByRole('button', { name: x.add }).click()
   await page.getByLabel(x.folder).fill('Uploaded')
   await page.getByTestId('pick-files').setInputFiles([song()])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: 'test-results/upload-chosen.png' })
   await page.getByRole('button', { name: x.start }).click()
   await expect(page.getByRole('status').filter({ hasText: x.done })).toBeVisible()
@@ -43,5 +43,17 @@ test('unsupported files are refused and named', async ({ page, locale }) => {
   const alert = page.getByRole('alert')
   await expect(alert).toContainText(x.bad)
   await expect(alert).toContainText('notes.txt')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
+})
+
+test('a file that exists is refused and named', async ({ page, locale }) => {
+  const t = words(locale)
+  await page.goto(box.url + '/#/music')
+  await page.getByRole('button', { name: t('upload.open') }).click()
+  await page.getByLabel(t('upload.folder')).fill('Story')
+  await page.getByTestId('pick-files').setInputFiles([{ ...song(), name: '01.flac' }])
+  await page.getByRole('button', { name: t('upload.start') }).click()
+  await expect(page.getByRole('alert')).toContainText(t('upload.error.exists'))
+  await expect(page.getByRole('alert')).toContainText('Story/01.flac')
+  await expectFits(page)
 })

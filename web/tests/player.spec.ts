@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { startBox, post, currentState, type RunningBox } from './box'
+import { startBox, post, currentState, expectFits, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => { box = await startBox() })
@@ -94,11 +94,11 @@ test('the layout fits 360 px wide in both languages and colour modes', async ({ 
   await post(box.url, '/dev/place', { id: 'S' })
   await page.goto(box.url)
   await expect(page.getByTestId('title')).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   // Screenshots go to the test results (look at them when changing the layout).
   await page.screenshot({ path: `test-results/player-${info.project.name}.png` })
   await page.goto(box.url + '/#/settings')
   await expect(page.getByTestId('bar')).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: `test-results/other-${info.project.name}.png` })
 })

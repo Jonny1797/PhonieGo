@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { startBox, post, type RunningBox } from './box'
+import { startBox, post, expectFits, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => { box = await startBox() })
@@ -21,7 +21,7 @@ test('a card is assigned with a name entered while waiting', async ({ page, loca
   const x = texts(locale)
   await openAssign(page, x)
   await expect(page.getByText(x.waiting)).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: 'test-results/assign-waiting.png' })
   await page.getByLabel(x.name).fill('Bedtime')
   await page.waitForTimeout(500)
@@ -39,7 +39,7 @@ test('a registered card shows its assignment and is replaced only after confirmi
   await openAssign(page, x)
   await post(box.url, '/dev/place', { id: 'B1' })
   await expect(page.getByText(x.question)).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await expectFits(page)
   await page.screenshot({ path: 'test-results/assign-replace.png' })
   await page.getByLabel(x.name).fill('New')
   await page.waitForTimeout(500)
