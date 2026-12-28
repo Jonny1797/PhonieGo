@@ -122,6 +122,16 @@ Children use the cards and buttons, adults use the web UI.
 - It runs a few minutes after startup, then every few hours, and on demand with a "Sync now" button. A running sync delays the idle shutdown by at most an hour.
 - Upload and sync run in the background and never delay startup or interrupt playback.
 
+### Wi-Fi setup and hotspot
+
+- By default, a box opens its own hotspot when no known Wi-Fi is nearby, so that the web UI can be reached. The hotspot can be turned off in the settings.
+- It opens if no known Wi-Fi is found within about a minute of startup, or if the connection is lost for several minutes. It never delays startup, cards or buttons.
+- Each box gets its own random hotspot password during installation. The install script shows it, and it can be changed in the settings.
+- The hotspot closes after 10 minutes with no device connected, to save the power bank. It opens again at the next start.
+- The box looks for a known Wi-Fi when the hotspot closes, and then every few minutes. It doesn't look while the hotspot is open, because the Pi has only one Wi-Fi radio and searching could interrupt the hotspot.
+- If a newly entered Wi-Fi doesn't work, the hotspot opens again and the web UI shows the error.
+- Wi-Fi logins are kept on the data partition, so that the system can stay read-only.
+
 ### Home Assistant
 
 - The box connects to an MQTT broker and announces itself through MQTT discovery, so Home Assistant adds it automatically. There is no separate Home Assistant integration to maintain.
@@ -139,7 +149,7 @@ Children use the cards and buttons, adults use the web UI.
 - Updates are one command over SSH, `phoniego update`: it downloads and checks the latest GitHub release, makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. If the new version doesn't start properly, it goes back to the previous one. Going back by hand is a separate command. OS updates can't be undone.
 - If the settings file is invalid after a hand edit, the box starts with the last working settings and shows the error in the web UI. The edited file is kept.
 - Logs are kept in memory only. The web UI can download the current log.
-- Wi-Fi can be set up in the web UI. By default, a box opens its own hotspot when no known Wi-Fi is nearby, so that the web UI can be reached. This can be changed in the settings. Until this exists, Wi-Fi is changed over SSH.
+- Wi-Fi can be set up in the web UI, see [Wi-Fi setup and hotspot](#wi-fi-setup-and-hotspot). Until this exists, Wi-Fi is changed over SSH.
 - No migration of existing cards or settings.
 
 ## Scope
@@ -150,7 +160,7 @@ Children use the cards and buttons, adults use the web UI.
 
 - Sleep timer
 - Defining buttons in the web UI
-- Wi-Fi setup in the web UI with a fallback hotspot
+- [Wi-Fi setup](#wi-fi-setup-and-hotspot) in the web UI with a fallback hotspot
 - WebDAV sync
 - Controlling the box from [Home Assistant](#home-assistant)
 - Web radio and podcasts
