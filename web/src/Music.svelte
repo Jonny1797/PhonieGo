@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte'
   import Tile from './Tile.svelte'
   import Upload from './Upload.svelte'
+  import Delete from './Delete.svelte'
 
   interface Folder { path: string; name: string; file: string }
   interface Album { album: string; album_artist: string; songs: number; file: string }
@@ -20,6 +21,33 @@
   let found = $state<Search | null>(null)
   let failed = $state(false)
   let uploading = $state(false)
+  // What the open question asks to delete.
+  let deleting = $state<{ target: Record<string, string>; name: string } | null>(null)
+  let rescanning = $state(false)
+  const scanning = $derived(rescanning || box.state.scanning)
+
+  async function rescan() {
+    rescanning = true
+    try { await fetch('api/rescan', { method: 'POST' }) } finally { rescanning = false }
+    await refresh()
+  }
+  const refresh = async () => {
+    await show(place.kind === 'folder' ? place : { kind: 'folder', path: '' })
+    await showAlbums()
+    if (found) onInput()
+  }
+  // After deleting, the screen goes up to the nearest folder that still exists.
+  async function deleted() {
+    deleting = null
+    if (place.kind === 'folder' && place.path) {
+      const r = await fetch('api/library/browse?folder=' + encodeURIComponent(place.path))
+      const left = r.ok ? await r.json() : { folders: [], songs: [] }
+      if (!left.folders.length && !left.songs.length) place = { kind: 'folder', path: parent(place.path) }
+    } else if (place.kind === 'album') {
+      place = { kind: 'folder', path: '' }
+    }
+    await refresh()
+  }
 
   async function load<T>(url: string): Promise<T | null> {
     try {
@@ -92,10 +120,18 @@
       ondone={() => { show({ kind: 'folder', path: place.kind === 'folder' ? place.path : '' }); showAlbums() }}
       onclose={() => (uploading = false)} />
   {:else}
+  {#if deleting}
+    <Delete target={deleting.target} name={deleting.name} ondone={deleted} onclose={() => (deleting = null)} />
+  {/if}
   <div class="search">
     <input type="search" bind:value={query} oninput={onInput} placeholder={t('music.search')} aria-label={t('music.search')} />
     <button class="add" onclick={() => (uploading = true)}>{t('upload.open')}</button>
+    <button class="add" onclick={rescan} disabled={scanning}>{t('music.rescan')}</button>
   </div>
+  {#if scanning}
+    <progress aria-label={t('music.rescanning')}></progress>
+    <p role="status">{t('music.rescanning')}</p>
+  {/if}
 
   {#if failed}<p class="placeholder" role="alert">{t('music.failed')}</p>{/if}
 
@@ -159,6 +195,8 @@
           </button>
           <h2 class="cut">{heading}</h2>
           <button class="playall" onclick={playPlace}><Icon name="play" size={18} />{t('music.playAll')}</button>
+          <button class="btn danger" aria-label={t('music.deleteName', { name: heading })}
+            onclick={() => (deleting = { target: place.kind === 'folder' ? { folder: place.path } : { album: place.album.album, album_artist: place.album.album_artist }, name: heading })}>{t('music.delete')}</button>
         </div>
       {/if}
       {#if folders.length}
@@ -172,9 +210,11 @@
       {#if songs.length}
         <ul class="songlist">
           {#each songs as s (s.file)}
-            <li><button onclick={() => playFrom(s)}>
+            <li class="row"><button onclick={() => playFrom(s)}>
               <span class="cut">{label(s)}</span>{#if subtitle(s)}<small class="cut">{subtitle(s)}</small>{/if}
-            </button></li>
+            </button>
+            <button class="del" aria-label={t('music.deleteName', { name: label(s) })}
+              onclick={() => (deleting = { target: { song: s.file }, name: label(s) })}>{t('music.delete')}</button></li>
           {/each}
         </ul>
       {/if}

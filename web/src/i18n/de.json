@@ -48,5 +48,16 @@
   "upload.error.failed": "Das Hochladen ist fehlgeschlagen. Es wurde nichts hinzugefügt.",
   "upload.error.no_files": "Es gibt keine Dateien zum Hinzufügen.",
   "upload.error.not_multipart": "Das Hochladen ist fehlgeschlagen. Es wurde nichts hinzugefügt.",
-  "upload.error.folder_late": "Das Hochladen ist fehlgeschlagen. Es wurde nichts hinzugefügt."
+  "upload.error.folder_late": "Das Hochladen ist fehlgeschlagen. Es wurde nichts hinzugefügt.",
+  "music.rescan": "Neu einlesen",
+  "music.rescanning": "Musik wird eingelesen …",
+  "music.delete": "Löschen",
+  "music.deleteName": "{name} löschen",
+  "delete.title": "Musik löschen",
+  "delete.question": "„{name}“ endgültig löschen?",
+  "delete.cards": "Diese Karten nutzen die Musik und finden sie dann nicht mehr:",
+  "delete.confirm": "Löschen",
+  "delete.cancel": "Abbrechen",
+  "delete.progress": "Es wird gelöscht und die Musik eingelesen …",
+  "delete.failed": "Das hat nicht geklappt. Es wurde nichts weiter gelöscht."
 }

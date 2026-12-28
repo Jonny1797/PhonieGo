@@ -92,3 +92,13 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .songlist li button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 10px 8px; border-radius: 12px; }
 .songlist li button:active { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .songlist small { color: var(--muted); }
+
+.music progress, .sheet progress { width: 100%; accent-color: var(--accent); }
+.btn { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; flex: none; cursor: pointer; }
+.btn.danger { color: var(--danger, #b3261e); border-color: currentColor; }
+.btn:disabled, .music .search .add:disabled { opacity: .5; }
+.sheet { margin: 8px 0 12px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); overflow-wrap: anywhere; }
+.sheet .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; flex-wrap: wrap; }
+.songlist li.row { display: flex; align-items: center; gap: 4px; }
+.songlist li.row > button:first-child { flex: 1; min-width: 0; }
+.songlist li.row .del { width: auto; flex: none; padding: 6px 10px; border-radius: 999px; color: var(--muted); font-size: .85em; }

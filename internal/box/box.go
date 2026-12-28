@@ -64,6 +64,8 @@ type State struct {
 	PowerOff bool `json:"power_off"`
 	// SettingsError says why the settings file wasn't used, if so.
 	SettingsError string `json:"settings_error,omitempty"`
+	// Scanning is true while MPD scans the music folder.
+	Scanning bool `json:"scanning"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
@@ -452,6 +454,63 @@ func (b *Box) PlayMusic(m store.Music, from string) error {
 	}
 	b.state.Card = ""
 	b.state.BrokenCard, b.state.UnknownCard = "", ""
+	return nil
+}
+
+// CardRef names a card.
+type CardRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// MusicImpact returns the files that music stands for and the cards whose
+// music contains any of them: cards for the music itself, for a folder
+// around it, or for an album or song in it. Call from Do.
+func (b *Box) MusicImpact(m store.Music) (files []string, cards []CardRef, err error) {
+	songs, err := b.songsOf(m)
+	if err != nil {
+		return nil, nil, err
+	}
+	gone := map[string]bool{}
+	for _, s := range songs {
+		files = append(files, s.File)
+		gone[s.File] = true
+	}
+	cards = []CardRef{}
+	for id, c := range b.cards {
+		if c.Music == nil {
+			continue
+		}
+		cs, err := b.songsOf(*c.Music)
+		if err != nil {
+			return nil, nil, err
+		}
+		if slices.ContainsFunc(cs, func(s library.Song) bool { return gone[s.File] }) {
+			cards = append(cards, CardRef{ID: id, Name: c.Name})
+		}
+	}
+	slices.SortFunc(cards, func(a, b CardRef) int { return strings.Compare(a.ID, b.ID) })
+	return files, cards, nil
+}
+
+// ReleaseFiles takes files out of the play queue before they are deleted, so
+// that the player carries on with the rest (or stops if nothing is left).
+// Call from Do.
+func (b *Box) ReleaseFiles(files []string) error {
+	b.endErrorSound()
+	c := b.cfg.MPD
+	q, err := b.cfg.Library.Queue()
+	if err != nil {
+		return err
+	}
+	for i := len(q) - 1; i >= 0; i-- {
+		if slices.Contains(files, q[i].File) {
+			if _, err := c.Do("delete", strconv.Itoa(i)); err != nil {
+				return err
+			}
+		}
+	}
+	b.queue = slices.DeleteFunc(b.queue, func(f string) bool { return slices.Contains(files, f) })
 	return nil
 }
 
@@ -1081,6 +1140,7 @@ func (b *Box) refresh() {
 		if v, err := strconv.Atoi(st["volume"]); err == nil {
 			b.state.Volume = v
 		}
+		_, b.state.Scanning = st["updating_db"]
 		b.state.Song = nil
 		if b.errSound == nil {
 			b.refreshQueue(st)

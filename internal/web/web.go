@@ -21,6 +21,7 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/library"
+	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/store"
 )
 
@@ -43,7 +44,7 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, up http.Handler, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
@@ -114,6 +115,61 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, reader *hw.SimRe
 		if errors.Is(err, box.ErrNoMusic) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// impact says which cards use the music that a deletion would remove.
+	mux.HandleFunc("GET /api/library/impact", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := musicOf(r)
+		if !ok {
+			http.Error(w, "folder, album or song is required", http.StatusBadRequest)
+			return
+		}
+		var files []string
+		var cards []box.CardRef
+		var err error
+		b.Do(func() { files, cards, err = b.MusicImpact(m) })
+		writeJSON(w, map[string]any{"songs": len(files), "cards": cards}, err)
+	})
+	mux.HandleFunc("POST /api/library/delete", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := musicOf(r)
+		if !ok {
+			http.Error(w, "folder, album or song is required", http.StatusBadRequest)
+			return
+		}
+		var files []string
+		var err error
+		b.Do(func() {
+			if files, _, err = b.MusicImpact(m); err == nil {
+				err = b.ReleaseFiles(files)
+			}
+		})
+		if err == nil {
+			switch {
+			case m.Type == "folder":
+				err = rm.Folder(m.Path)
+			case len(files) == 0:
+				err = remove.ErrNotFound
+			default:
+				err = rm.Files(files)
+			}
+		}
+		switch {
+		case errors.Is(err, remove.ErrBadPath):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		case errors.Is(err, remove.ErrNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		// The library is up to date when the request returns.
+		writeJSON(w, map[string]int{"deleted": len(files)}, lib.Rescan())
+	})
+	mux.HandleFunc("POST /api/rescan", func(w http.ResponseWriter, r *http.Request) {
+		if err := lib.Rescan(); err != nil {
 			http.Error(w, err.Error(), 500)
 		}
 	})
@@ -337,6 +393,19 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, reader *hw.SimRe
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// musicOf reads the music a request names: a folder, an album or a song.
+func musicOf(r *http.Request) (store.Music, bool) {
+	switch {
+	case r.FormValue("folder") != "":
+		return store.Music{Type: "folder", Path: r.FormValue("folder")}, true
+	case r.FormValue("album") != "":
+		return store.Music{Type: "album", Album: r.FormValue("album"), AlbumArtist: r.FormValue("album_artist")}, true
+	case r.FormValue("song") != "":
+		return store.Music{Type: "song", Path: r.FormValue("song")}, true
+	}
+	return store.Music{}, false
 }
 
 func writeJSON(w http.ResponseWriter, v any, err error) {

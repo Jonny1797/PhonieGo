@@ -65,3 +65,10 @@
 - `-min-free-mb` (default 200) is the space that stays free on the data partition: 507 `storage_full` up front (from the content length) or while streaming. Tests set it huge to trigger this.
 - `Box.UploadStarted` counts running uploads: `idleDue` is false meanwhile, and the idle time restarts when the upload ends.
 - The screen (`web/src/Upload.svelte`) opens from Music; progress comes from `XMLHttpRequest`'s upload events (`fetch` has none).
+
+## Deleting and rescanning
+
+- `GET /api/library/impact` (`folder`, `album` + `album_artist`, or `song`) says how many songs a deletion would remove and which cards (`id`, `name`) use any of them: cards for the music itself, a folder around it, or an album or song in it. It deletes nothing. `POST /api/library/delete` takes the same fields, removes the music and rescans before it answers.
+- Before the files go, `Box.ReleaseFiles` takes them out of MPD's queue, so playback goes on with the rest or stops. Cards stay registered; a card whose music is gone is a broken card when placed.
+- `internal/remove` does the deleting and refuses anything outside the music folder (`..`, absolute paths, `\`, symbolic links that lead out, the music folder itself): 400. A folder is removed with everything in it; for an album or songs only the song files go, and folders left empty.
+- `POST /api/rescan` rescans and returns when MPD is done (music copied over SSH). The state's `scanning` is true while MPD scans, so every client can show progress; the web UI shows an indeterminate bar.

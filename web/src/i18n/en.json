@@ -48,5 +48,16 @@
   "upload.error.failed": "The upload failed. Nothing was added.",
   "upload.error.no_files": "There are no files to add.",
   "upload.error.not_multipart": "The upload failed. Nothing was added.",
-  "upload.error.folder_late": "The upload failed. Nothing was added."
+  "upload.error.folder_late": "The upload failed. Nothing was added.",
+  "music.rescan": "Rescan",
+  "music.rescanning": "Scanning the music…",
+  "music.delete": "Delete",
+  "music.deleteName": "Delete {name}",
+  "delete.title": "Delete music",
+  "delete.question": "Delete “{name}” for good?",
+  "delete.cards": "These cards use this music and will not find it any more:",
+  "delete.confirm": "Delete",
+  "delete.cancel": "Cancel",
+  "delete.progress": "Deleting and scanning the music…",
+  "delete.failed": "That did not work. Nothing more was deleted."
 }
