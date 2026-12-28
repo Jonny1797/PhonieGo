@@ -38,8 +38,10 @@ type State struct {
 	UnknownCard string `json:"unknown_card"`
 	// CardMode is "hold" or "tap".
 	CardMode string `json:"card_mode"`
-	Volume   int    `json:"volume"`
-	Song     *Song  `json:"song"`
+	// IdleShutdownMinutes is the idle time after which the box shuts down, 0 if never.
+	IdleShutdownMinutes int   `json:"idle_shutdown_minutes"`
+	Volume              int   `json:"volume"`
+	Song                *Song `json:"song"`
 	// Starting is true while the startup sound plays; a card on the reader
 	// waits for its end.
 	Starting bool `json:"starting"`
@@ -111,6 +113,7 @@ type Config struct {
 // Errors of SetCardMode.
 var (
 	ErrInvalidCardMode = errors.New("card mode must be hold or tap")
+	ErrInvalidIdleTime = errors.New("idle time must be 0 (off) or a number of minutes")
 	ErrSettingsInvalid = errors.New("the settings file is invalid: fix it and restart first")
 )
 
@@ -137,6 +140,9 @@ type Box struct {
 	// lastStarted is the card whose music was started last since the start of
 	// the program, and so the only card a "from the beginning" card continues.
 	lastStarted string
+	// idleSince is the box clock's time from which the box counts as idle:
+	// the last use or the last moment something played.
+	idleSince time.Time
 	// pad turns the buttons into commands.
 	pad *buttonPad
 
@@ -191,6 +197,8 @@ func New(cfg Config) (*Box, error) {
 	b.state.Playback = "stop"
 	b.state.SettingsError = cfg.SettingsError
 	b.state.CardMode = cfg.Settings.CardMode
+	b.state.IdleShutdownMinutes = cfg.Settings.IdleShutdownMinutes
+	b.idleSince = cfg.Clock.Now()
 	b.refresh()
 	return b, nil
 }
@@ -210,6 +218,7 @@ func (b *Box) Do(fn func()) {
 func (b *Box) Run() {
 	b.cfg.WaitForSound()
 	b.powerOnUntil = b.cfg.Clock.Now().Add(powerOnWindow)
+	b.idleSince = b.cfg.Clock.Now()
 	go b.watchMPD()
 	b.start()
 	b.refresh()
@@ -221,13 +230,15 @@ func (b *Box) Run() {
 			fn()
 			b.afterEvent()
 		case ev := <-b.cfg.Reader.Events():
+			b.Used()
 			b.onCard(ev)
 			b.afterEvent()
 		case ev := <-b.cfg.Buttons.Events():
+			b.Used()
 			b.onButton(ev)
 			b.afterEvent()
 		case <-tick.C:
-			if b.lift != nil || b.errSound != nil || b.state.Card != "" || b.buttonsDown() {
+			if b.lift != nil || b.errSound != nil || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
 				b.afterEvent()
 			}
 		case <-b.done:
@@ -243,10 +254,42 @@ func (b *Box) afterEvent() {
 	b.finishStartup()
 	b.playWaiting()
 	b.refresh()
+	b.checkIdle()
 	for _, fin := range b.finished {
 		close(fin)
 	}
 	b.finished = b.finished[:0]
+}
+
+// Used restarts the idle time. Call from the event goroutine; the web
+// server uses UsedByAPI.
+func (b *Box) Used() { b.idleSince = b.cfg.Clock.Now() }
+
+// UsedByAPI restarts the idle time for an action of a web client.
+func (b *Box) UsedByAPI() { b.Do(b.Used) }
+
+// idleDue says whether the box has been idle for the configured time.
+func (b *Box) idleDue() bool {
+	m := b.cfg.Settings.IdleShutdownMinutes
+	return m > 0 && !b.state.PowerOff && !b.state.ShuttingDown && !b.state.Starting &&
+		!b.cfg.Clock.Now().Before(b.idleSince.Add(time.Duration(m)*time.Minute))
+}
+
+// checkIdle shuts the box down once it was idle long enough. Playing, and
+// the moment playback stops, count as not idle.
+func (b *Box) checkIdle() {
+	if b.state.Playback == "play" {
+		b.Used()
+		return
+	}
+	if b.idleDue() {
+		log.Printf("idle for %d minutes: shutting down", b.cfg.Settings.IdleShutdownMinutes)
+		if err := b.shutdown(); err != nil {
+			log.Printf("idle shutdown: %v", err)
+			b.Used() // try again after another idle time
+		}
+		b.refresh()
+	}
 }
 
 // Close stops Run.
@@ -911,6 +954,26 @@ func (b *Box) SetCardMode(mode string) error {
 	b.cfg.Settings = s
 	b.state.CardMode = mode
 	b.lift = nil
+	return nil
+}
+
+// SetIdleShutdown changes the idle time in minutes (0 turns the shutdown off)
+// and saves it. Call from Do.
+func (b *Box) SetIdleShutdown(minutes int) error {
+	if minutes < 0 {
+		return ErrInvalidIdleTime
+	}
+	if b.cfg.SettingsError != "" {
+		return ErrSettingsInvalid
+	}
+	s := b.cfg.Settings
+	s.IdleShutdownMinutes = minutes
+	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+		return err
+	}
+	b.cfg.Settings = s
+	b.state.IdleShutdownMinutes = minutes
+	b.Used()
 	return nil
 }
 

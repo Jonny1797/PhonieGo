@@ -23,6 +23,9 @@ type Settings struct {
 	StartupSound  bool `json:"startup_sound"`
 	// CardMode is "hold" or "tap".
 	CardMode string `json:"card_mode"`
+	// IdleShutdownMinutes is how long the box may be idle before it shuts
+	// down. 0 turns that off.
+	IdleShutdownMinutes int `json:"idle_shutdown_minutes"`
 	// LongPressMS is how long a button is held for a long press.
 	LongPressMS int `json:"long_press_ms"`
 	// Buttons and Combinations may be empty: a box without buttons works.
@@ -54,7 +57,7 @@ const (
 
 // Defaults are used without a settings file.
 func Defaults() Settings {
-	return Settings{Version: formatVersion, StartupVolume: 30, MaxVolume: 80, StartupSound: true, CardMode: HoldMode, LongPressMS: 1000}
+	return Settings{Version: formatVersion, StartupVolume: 30, MaxVolume: 80, StartupSound: true, CardMode: HoldMode, IdleShutdownMinutes: 30, LongPressMS: 1000}
 }
 
 func parse(path string, reserved map[int]string) (Settings, error) {
@@ -81,6 +84,8 @@ func parse(path string, reserved map[int]string) (Settings, error) {
 		return Settings{}, fmt.Errorf("%s: card_mode must be %q or %q", path, HoldMode, TapMode)
 	case s.StartupVolume < 0 || s.StartupVolume > s.MaxVolume:
 		return Settings{}, fmt.Errorf("%s: startup_volume must be between 0 and max_volume", path)
+	case s.IdleShutdownMinutes < 0:
+		return Settings{}, fmt.Errorf("%s: idle_shutdown_minutes must be 0 (off) or more", path)
 	case s.LongPressMS < 100:
 		return Settings{}, fmt.Errorf("%s: long_press_ms must be at least 100", path)
 	}

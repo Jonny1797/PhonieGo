@@ -93,6 +93,19 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	mux.HandleFunc("POST /api/idle-shutdown", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.FormValue("value"))
+		if err != nil || v < 0 {
+			http.Error(w, box.ErrInvalidIdleTime.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetIdleShutdown(v) })
+		if errors.Is(err, box.ErrSettingsInvalid) {
+			http.Error(w, err.Error(), http.StatusConflict)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
 	mux.HandleFunc("POST /api/command", func(w http.ResponseWriter, r *http.Request) {
 		name := r.FormValue("name")
 		if !slices.Contains(store.Commands, name) {
@@ -205,7 +218,13 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw
 			b.Do(func() {})
 		})
 	}
-	return mux
+	// Every changing request of a client counts as use of the box.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/") {
+			b.UsedByAPI()
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, v any, err error) {
