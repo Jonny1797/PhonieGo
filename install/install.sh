@@ -96,7 +96,7 @@ is_blank() { [ -z "$(blkid -p -s TYPE -s PTTYPE -o value "$1")" ]; }
 # Everything here only looks. Nothing is changed before all checks have passed.
 check_system() {
     [ "$(id -u)" = 0 ] || die "run this as root, with sudo"
-    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f $boot/cmdline.txt ] ||
+    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f "$boot/cmdline.txt" ] ||
         die "this needs the 64-bit Raspberry Pi OS Lite"
 
     local root disk_sectors root_start root_size
@@ -114,7 +114,7 @@ check_system() {
 
     # The first boot deletes "resize" from cmdline.txt after it has grown the
     # partition, so the size of the partition is what tells.
-    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize $boot/cmdline.txt; then
+    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize "$boot/cmdline.txt"; then
         die "the SD card wasn't prepared: the system partition was or will be grown to the whole card.
 Nothing was changed. Flash the card again and delete the word \"resize\" from cmdline.txt
 on the card before its first boot. See $repo/blob/main/docs/install.md"
@@ -270,7 +270,7 @@ EOF
 # new_config puts the config.txt with our block replaced into $tmp/config.txt,
 # so that running the script again changes the pins and the sound card.
 new_config() {
-    sed '/^# PhonieGo begin$/,/^# PhonieGo end$/d' $config >"$tmp/config.txt"
+    sed '/^# PhonieGo begin$/,/^# PhonieGo end$/d' "$config" >"$tmp/config.txt"
     {
         echo "# PhonieGo begin"
         echo "[all]"
@@ -288,7 +288,7 @@ new_config() {
 
 set_hardware() {
     new_config
-    put 644 "$tmp/config.txt" $config
+    put 644 "$tmp/config.txt" "$config"
 }
 
 set_name() {
