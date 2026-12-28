@@ -4,6 +4,7 @@
   import Player from './Player.svelte'
   import Music from './Music.svelte'
   import Cards from './Cards.svelte'
+  import Settings from './Settings.svelte'
   import Bar from './Bar.svelte'
 
   const screens = ['player', 'music', 'cards', 'settings'] as const
@@ -46,7 +47,7 @@
     {:else if screen === 'cards'}
       <Cards />
     {:else}
-      <p class="placeholder">{t('placeholder')}</p>
+      <Settings />
     {/if}
   </main>
   {#if screen !== 'player'}<Bar />{/if}

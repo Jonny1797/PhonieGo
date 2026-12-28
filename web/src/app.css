@@ -127,3 +127,17 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .cards .problem { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
 .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 2px solid var(--accent); }
 .offer span { flex: 1 1 100%; }
+.settings { display: grid; gap: 14px; padding: 12px 0 88px; }
+.settings .field { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.settings .field > span, .settings legend { font-weight: 600; }
+.settings small, .settings .hint { color: var(--muted); }
+.settings input[type='number'], .settings select { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.settings input[type='range'] { width: 100%; accent-color: var(--accent); }
+.settings .check { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.settings .seg { margin: 0; }
+.settings .seg button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+.settings .btn { display: inline-block; text-align: center; text-decoration: none; justify-self: start; color: inherit; }
+.settings .problem { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--danger, #b3261e); background: var(--surface); display: grid; gap: 6px; overflow-wrap: anywhere; }
+.settings .problem code { font-size: 14px; white-space: pre-wrap; }
+.settings .sheet { margin: 0; }
+.settings fieldset:disabled, .settings input:disabled, .settings select:disabled { opacity: .55; }

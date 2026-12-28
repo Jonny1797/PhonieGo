@@ -21,6 +21,7 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/library"
+	"github.com/Jonny1797/PhonieGo/internal/logbuf"
 	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/store"
 )
@@ -44,7 +45,7 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
@@ -365,6 +366,28 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		c, err := settingsChange(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.ChangeSettings(c) })
+		switch {
+		case errors.Is(err, box.ErrInvalidSettings):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, box.ErrSettingsInvalid):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="phoniego.log"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(logs.Bytes())
+	})
 	mux.HandleFunc("POST /api/seek", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.ParseFloat(r.FormValue("value"), 64)
 		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
@@ -576,4 +599,51 @@ func writeJSON(w http.ResponseWriter, v any, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
+}
+
+// settingsChange reads the settings that a request changes. Only the ones
+// that are present change; unknown fields are refused.
+func settingsChange(r *http.Request) (box.SettingsChange, error) {
+	var c box.SettingsChange
+	if err := r.ParseForm(); err != nil {
+		return c, err
+	}
+	if len(r.PostForm) == 0 {
+		return c, errors.New("no setting to change")
+	}
+	number := func(key string) (*int, error) {
+		n, err := strconv.Atoi(r.PostForm.Get(key))
+		if err != nil {
+			return nil, fmt.Errorf("%s must be a number", key)
+		}
+		return &n, nil
+	}
+	for key, vals := range r.PostForm {
+		v := vals[0]
+		var err error
+		switch key {
+		case "card_mode":
+			c.CardMode = &v
+		case "language":
+			c.Language = &v
+		case "startup_volume":
+			c.StartupVolume, err = number(key)
+		case "max_volume":
+			c.MaxVolume, err = number(key)
+		case "idle_shutdown_minutes":
+			c.IdleShutdownMinutes, err = number(key)
+		case "startup_sound":
+			on, perr := strconv.ParseBool(v)
+			if perr != nil || (v != "true" && v != "false") {
+				err = errors.New("startup_sound must be true or false")
+			}
+			c.StartupSound = &on
+		default:
+			err = fmt.Errorf("unknown setting %q", key)
+		}
+		if err != nil {
+			return c, err
+		}
+	}
+	return c, nil
 }

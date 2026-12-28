@@ -18,6 +18,7 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/library"
+	"github.com/Jonny1797/PhonieGo/internal/logbuf"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
 	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/settings"
@@ -36,6 +37,9 @@ var shutdownSound []byte
 
 //go:embed error.flac
 var errorSound []byte
+
+// DefaultLogBytes is how much of the log the box keeps in memory.
+const DefaultLogBytes = 256 << 10
 
 // Options configure a run.
 type Options struct {
@@ -63,6 +67,9 @@ type Options struct {
 	// PowerOff is the program that switches the system off. Empty: a shutdown
 	// is only recorded.
 	PowerOff string
+	// Log keeps the end of the log for the web UI. Run adds it to the
+	// standard logger's output.
+	Log *logbuf.Buffer
 }
 
 // soundCardTimeout ends the wait for a sound card that doesn't appear.
@@ -71,6 +78,9 @@ const soundCardTimeout = 30 * time.Second
 // Run starts MPD and the web server and blocks until ctx ends.
 // ready is called with the address the web server listens on.
 func Run(ctx context.Context, o Options, ready func(addr string)) error {
+	if o.Log == nil {
+		o.Log = logbuf.New(DefaultLogBytes)
+	}
 	if err := os.MkdirAll(o.DataDir, 0o755); err != nil {
 		return err
 	}
@@ -189,7 +199,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err := up.Clean(); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock)}
+	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

@@ -41,6 +41,11 @@ type State struct {
 	UnknownCard string `json:"unknown_card"`
 	// CardMode is "hold" or "tap".
 	CardMode string `json:"card_mode"`
+	// StartupVolume, StartupSound and Language are settings the web UI shows.
+	// Language is "de", "en" or empty for the browser's language.
+	StartupVolume int    `json:"startup_volume"`
+	StartupSound  bool   `json:"startup_sound"`
+	Language      string `json:"language"`
 	// IdleShutdownMinutes is the idle time after which the box shuts down, 0 if never.
 	IdleShutdownMinutes int `json:"idle_shutdown_minutes"`
 	Volume              int `json:"volume"`
@@ -134,6 +139,7 @@ type Config struct {
 // Errors of SetCardMode.
 var (
 	ErrInvalidCardMode = errors.New("card mode must be hold or tap")
+	ErrInvalidSettings = errors.New("invalid settings")
 	ErrInvalidIdleTime = errors.New("idle time must be 0 (off) or a number of minutes")
 	ErrInvalidSeek     = errors.New("no such time in the current song")
 	ErrInvalidSong     = errors.New("no such song in the queue")
@@ -236,6 +242,9 @@ func New(cfg Config) (*Box, error) {
 	b.state.SettingsError = cfg.SettingsError
 	b.state.CardMode = cfg.Settings.CardMode
 	b.state.IdleShutdownMinutes = cfg.Settings.IdleShutdownMinutes
+	b.state.StartupVolume = cfg.Settings.StartupVolume
+	b.state.StartupSound = cfg.Settings.StartupSound
+	b.state.Language = cfg.Settings.Language
 	b.idleSince = cfg.Clock.Now()
 	b.refresh()
 	return b, nil
@@ -1216,6 +1225,67 @@ func (b *Box) SetIdleShutdown(minutes int) error {
 	}
 	b.cfg.Settings = s
 	b.state.IdleShutdownMinutes = minutes
+	b.Used()
+	return nil
+}
+
+// SettingsChange holds the settings to change: nil leaves one as it is.
+type SettingsChange struct {
+	CardMode            *string
+	StartupVolume       *int
+	MaxVolume           *int
+	IdleShutdownMinutes *int
+	StartupSound        *bool
+	Language            *string
+}
+
+// ChangeSettings validates the changes as a whole, saves them and applies
+// them at once, without interrupting playback. A volume above a lowered
+// maximum is lowered too. Call from Do.
+func (b *Box) ChangeSettings(c SettingsChange) error {
+	if b.cfg.SettingsError != "" {
+		return ErrSettingsInvalid
+	}
+	s := b.cfg.Settings
+	if c.CardMode != nil {
+		s.CardMode = *c.CardMode
+	}
+	if c.StartupVolume != nil {
+		s.StartupVolume = *c.StartupVolume
+	}
+	if c.MaxVolume != nil {
+		s.MaxVolume = *c.MaxVolume
+	}
+	if c.IdleShutdownMinutes != nil {
+		s.IdleShutdownMinutes = *c.IdleShutdownMinutes
+	}
+	if c.StartupSound != nil {
+		s.StartupSound = *c.StartupSound
+	}
+	if c.Language != nil {
+		s.Language = *c.Language
+	}
+	if err := s.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidSettings, err)
+	}
+	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+		return err
+	}
+	b.cfg.Settings = s
+	b.state.CardMode = s.CardMode
+	b.state.StartupVolume = s.StartupVolume
+	b.state.MaxVolume = s.MaxVolume
+	b.state.IdleShutdownMinutes = s.IdleShutdownMinutes
+	b.state.StartupSound = s.StartupSound
+	b.state.Language = s.Language
+	if c.CardMode != nil {
+		b.lift = nil
+	}
+	if b.state.Volume > s.MaxVolume {
+		if err := b.SetVolume(s.MaxVolume); err != nil {
+			log.Printf("lowering the volume: %v", err)
+		}
+	}
 	b.Used()
 	return nil
 }

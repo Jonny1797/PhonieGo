@@ -1,5 +1,6 @@
 // The box's state, pushed by the server, and the requests that change it.
 
+import { useLanguage } from './i18n'
 import { accentsOf, purple, type Accents } from './colour'
 
 export interface Song {
@@ -21,6 +22,14 @@ export interface State {
   queue: Song[]
   song_index: number
   scanning: boolean
+  card_mode: 'hold' | 'tap'
+  startup_volume: number
+  startup_sound: boolean
+  idle_shutdown_minutes: number
+  /** "de", "en" or empty for the browser's language. */
+  language: string
+  /** Why the settings file wasn't used, if so. */
+  settings_error?: string
   cards_version: number
   /** The last placed card that isn't registered: the offer to register it. */
   unknown_card: string
@@ -29,7 +38,7 @@ export interface State {
 }
 
 const empty: State = {
-  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, cards_version: 0, unknown_card: '', assign: null,
+  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null,
 }
 
 class Box {
@@ -52,6 +61,7 @@ class Box {
       this.state = { ...empty, ...JSON.parse((e as MessageEvent).data) }
       this.receivedAt = performance.now()
       this.elapsed = this.state.elapsed
+      useLanguage(this.state.language)
       this.loadCover(this.state.song?.file ?? null)
     })
     // The browser reconnects by itself and then gets the full state again.
@@ -115,6 +125,15 @@ class Box {
   }
   setVolume = (value: number) => this.post('api/volume', { value })
   playSong = (index: number) => this.post('api/play-song', { index })
+  /** Saves settings (only the given ones change); returns whether the box accepted them. */
+  saveSettings = async (params: Record<string, string | number | boolean>) => {
+    const body = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))
+    try {
+      return (await fetch('api/settings', { method: 'POST', body })).ok
+    } catch {
+      return false
+    }
+  }
   dismissUnknown = () => this.post('api/unknown/dismiss', {})
   /** Plays a folder or album (and from a song of it) of the music screen. */
   play = (params: Record<string, string>) => this.post('api/play', params)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/Jonny1797/PhonieGo/internal/app"
+	"github.com/Jonny1797/PhonieGo/internal/logbuf"
 )
 
 func main() {
@@ -26,7 +28,10 @@ func main() {
 	usedPins := flag.String("used-pins", "", "GPIO pins that buttons must not use, as PIN=WHAT,PIN=WHAT (default: those of the tested box)")
 	powerOff := flag.String("power-off", "", "program that switches the system off (default: none)")
 	minFree := flag.Int("min-free-mb", 200, "space in MB that uploads leave free on the data partition")
+	logBytes := flag.Int("log-bytes", app.DefaultLogBytes, "size of the log that is kept in memory for download")
 	flag.Parse()
+	logs := logbuf.New(*logBytes)
+	log.SetOutput(io.MultiWriter(os.Stderr, logs))
 	if *music == "" {
 		*music = filepath.Join(*data, "music")
 	}
@@ -50,7 +55,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
-		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff, MinFreeMB: *minFree},
+		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff, MinFreeMB: *minFree, Log: logs},
 		func(addr string) {
 			note := ""
 			if *spi == "" {

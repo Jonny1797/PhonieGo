@@ -90,3 +90,9 @@
 
 - The state's `unknown_card` is the offer: the last placed card that isn't registered. Every web UI shows it on every screen (`App.svelte`). It goes when a card with that id is registered by any means, when another unknown card replaces it, when something else starts playing, or on `POST /api/unknown/dismiss` (for all clients).
 - `POST /api/cards/register` (`id` and the form of `/api/cards/save`) registers a card that isn't known: 409 if it is registered, 400 for invalid values or music that doesn't exist. Accepting the offer sets `box.registering`, and the Cards screen opens a form of its own for that card, which later unknown cards don't change. Tests in `e2e/unknowncard_test.go`.
+
+## Settings screen
+
+- `POST /api/settings` changes any of `card_mode`, `startup_volume`, `max_volume`, `idle_shutdown_minutes`, `startup_sound` (`true`/`false`) and `language` (`de`, `en` or empty for the browser's) in one go: all are validated together (`Settings.Validate`) or none is saved (400; unknown fields too), 409 while the settings file is invalid. They apply at once; lowering the maximum volume lowers the playing volume. The state shows them (`startup_volume`, `startup_sound`, `language`, …). The older `/api/card-mode` and `/api/idle-shutdown` remain.
+- The web UI follows `language` (`web/src/i18n/lang.svelte.ts` is reactive); the tab "More" / "Mehr" opens `Settings.svelte`. With `settings_error` in the state it shows the message and how to fix the file, and disables the controls. Buttons and combinations are not editable there.
+- `GET /api/log` downloads the end of the log. The standard logger writes to stderr and to `internal/logbuf`, which keeps the last `-log-bytes` (default 256 KiB) in memory; nothing is written to the box's storage. MPD's own messages aren't in it.

@@ -26,6 +26,8 @@ type Settings struct {
 	// IdleShutdownMinutes is how long the box may be idle before it shuts
 	// down. 0 turns that off.
 	IdleShutdownMinutes int `json:"idle_shutdown_minutes"`
+	// Language is "de" or "en", or empty for the browser's language.
+	Language string `json:"language"`
 	// LongPressMS is how long a button is held for a long press.
 	LongPressMS int `json:"long_press_ms"`
 	// Buttons and Combinations may be empty: a box without buttons works.
@@ -75,24 +77,34 @@ func parse(path string, reserved map[int]string) (Settings, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return Settings{}, fmt.Errorf("%s: unexpected text after the settings", path)
 	}
-	switch {
-	case s.Version != formatVersion:
-		return Settings{}, fmt.Errorf("%s: unsupported format version %d", path, s.Version)
-	case s.MaxVolume < 0 || s.MaxVolume > 100:
-		return Settings{}, fmt.Errorf("%s: max_volume must be between 0 and 100", path)
-	case s.CardMode != HoldMode && s.CardMode != TapMode:
-		return Settings{}, fmt.Errorf("%s: card_mode must be %q or %q", path, HoldMode, TapMode)
-	case s.StartupVolume < 0 || s.StartupVolume > s.MaxVolume:
-		return Settings{}, fmt.Errorf("%s: startup_volume must be between 0 and max_volume", path)
-	case s.IdleShutdownMinutes < 0:
-		return Settings{}, fmt.Errorf("%s: idle_shutdown_minutes must be 0 (off) or more", path)
-	case s.LongPressMS < 100:
-		return Settings{}, fmt.Errorf("%s: long_press_ms must be at least 100", path)
+	if err := s.Validate(); err != nil {
+		return Settings{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := validateButtons(s, reserved); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return s, nil
+}
+
+// Validate checks the values apart from the buttons and combinations.
+func (s Settings) Validate() error {
+	switch {
+	case s.Version != formatVersion:
+		return fmt.Errorf("unsupported format version %d", s.Version)
+	case s.MaxVolume < 0 || s.MaxVolume > 100:
+		return errors.New("max_volume must be between 0 and 100")
+	case s.CardMode != HoldMode && s.CardMode != TapMode:
+		return fmt.Errorf("card_mode must be %q or %q", HoldMode, TapMode)
+	case s.StartupVolume < 0 || s.StartupVolume > s.MaxVolume:
+		return errors.New("startup_volume must be between 0 and max_volume")
+	case s.IdleShutdownMinutes < 0:
+		return errors.New("idle_shutdown_minutes must be 0 (off) or more")
+	case s.LongPressMS < 100:
+		return errors.New("long_press_ms must be at least 100")
+	case s.Language != "" && s.Language != "de" && s.Language != "en":
+		return errors.New(`language must be "de", "en" or empty`)
+	}
+	return nil
 }
 
 func checkCommand(what, cmd string) error {

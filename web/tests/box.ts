@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 export interface RunningBox { url: string; data: string; music: string; stop(): void }
 
 /** Builds and starts the whole program with a real MPD (silent) and two 20 s songs in the folder Story. */
-export async function startBox(): Promise<RunningBox> {
+export async function startBox(settings = '{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}'): Promise<RunningBox> {
   const dir = mkdtempSync(join(tmpdir(), 'phoniego-web-'))
   const data = join(dir, 'data'), music = join(dir, 'music')
   mkdirSync(data); mkdirSync(join(music, 'Story'), { recursive: true })
@@ -14,7 +14,7 @@ export async function startBox(): Promise<RunningBox> {
     execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=20',
       '-metadata', `title=Song ${n}`, '-metadata', 'artist=The Band', join(music, 'Story', `${n}.flac`)])
   }
-  writeFileSync(join(data, 'settings.json'), '{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}')
+  writeFileSync(join(data, 'settings.json'), settings)
   const root = resolve(import.meta.dirname, '../..')
   const bin = join(dir, 'phoniego')
   execFileSync('go', ['build', '-o', bin, './cmd/phoniego'], { cwd: root })
