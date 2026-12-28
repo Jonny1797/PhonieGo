@@ -2,8 +2,10 @@
 package web
 
 import (
+	"crypto/sha256"
 	"embed"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,6 +89,29 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw
 			v = []library.Song{}
 		}
 		writeJSON(w, v, err)
+	})
+	mux.HandleFunc("GET /api/cover", func(w http.ResponseWriter, r *http.Request) {
+		c, err := lib.Cover(r.URL.Query().Get("file"))
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		if c == nil {
+			http.NotFound(w, r)
+			return
+		}
+		// The browser asks again each time, and gets no data if the picture
+		// is the same.
+		sum := sha256.Sum256(c.Data)
+		tag := `"` + hex.EncodeToString(sum[:8]) + `"`
+		w.Header().Set("ETag", tag)
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Type", c.MIME)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Write(c.Data)
 	})
 	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.FormValue("value"))

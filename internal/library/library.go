@@ -3,6 +3,8 @@
 package library
 
 import (
+	"errors"
+	"net/http"
 	"regexp"
 	"sort"
 	"strconv"
@@ -36,7 +38,7 @@ type Album struct {
 }
 
 // Library reads from one MPD connection.
-type Library struct{ mpd *mpd.Client }
+type Library struct{ mpd, covers *mpd.Client }
 
 // New creates a library on an MPD connection.
 func New(c *mpd.Client) *Library { return &Library{mpd: c} }
@@ -251,4 +253,40 @@ func naturalPathLess(a, b string) bool {
 		}
 	}
 	return len(pa) < len(pb)
+}
+
+// Cover is a picture of a song.
+type Cover struct {
+	Data []byte
+	MIME string
+}
+
+// SetCoverConn gives the library a connection of its own for pictures, so
+// that loading them never waits for or delays the box.
+func (l *Library) SetCoverConn(c *mpd.Client) { l.covers = c }
+
+// Cover finds the picture inside the song file, or else an image such as
+// cover.jpg in its folder. It returns nil if there is none.
+func (l *Library) Cover(file string) (*Cover, error) {
+	if l.covers == nil {
+		return nil, nil
+	}
+	for _, cmd := range []string{"readpicture", "albumart"} {
+		data, mime, err := l.covers.Binary(cmd, file)
+		if errors.Is(err, mpd.ErrNoBinary) {
+			continue
+		}
+		if err != nil {
+			// MPD refuses songs it doesn't know with an ACK.
+			if strings.HasPrefix(err.Error(), "mpd: ACK") {
+				return nil, nil
+			}
+			return nil, err
+		}
+		if mime == "" {
+			mime = http.DetectContentType(data)
+		}
+		return &Cover{Data: data, MIME: mime}, nil
+	}
+	return nil, nil
 }

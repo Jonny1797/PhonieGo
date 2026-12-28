@@ -1,5 +1,7 @@
 // The box's state, pushed by the server, and the requests that change it.
 
+import { accentsOf, purple, type Accents } from './colour'
+
 export interface Song {
   file: string
   title: string
@@ -29,6 +31,11 @@ class Box {
   /** The elapsed seconds of the song now: counts on between two states. */
   elapsed = $state(0)
   private receivedAt = 0
+  /** The cover of the current song as an object URL, or null if it has none. */
+  cover = $state<string | null>(null)
+  /** The colours of the player, from the cover. */
+  accents = $state<Accents>(purple)
+  private coverOf: string | null = null
 
   constructor() {
     const es = new EventSource('api/events')
@@ -36,6 +43,7 @@ class Box {
       this.state = { ...empty, ...JSON.parse((e as MessageEvent).data) }
       this.receivedAt = performance.now()
       this.elapsed = this.state.elapsed
+      this.loadCover(this.state.song?.file ?? null)
     })
     // The browser reconnects by itself and then gets the full state again.
     es.onopen = () => (this.connected = true)
@@ -46,6 +54,38 @@ class Box {
         this.elapsed = this.state.duration ? Math.min(now, this.state.duration) : now
       }
     }, 250)
+  }
+
+  /**
+   * Loads the cover when the song changes. The browser asks the box again
+   * each time (a picture that didn't change comes back as "not modified"),
+   * and a late answer for an earlier song is dropped.
+   */
+  private async loadCover(file: string | null) {
+    if (file === this.coverOf) return
+    this.coverOf = file
+    if (!file) return this.setCover(null, null)
+    try {
+      const r = await fetch('api/cover?file=' + encodeURIComponent(file))
+      if (file !== this.coverOf) return
+      if (!r.ok) return this.setCover(null, null)
+      const blob = await r.blob()
+      const bitmap = await createImageBitmap(blob)
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 32
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(bitmap, 0, 0, 32, 32)
+      const accents = accentsOf(ctx.getImageData(0, 0, 32, 32).data)
+      if (file === this.coverOf) this.setCover(URL.createObjectURL(blob), accents)
+    } catch {
+      if (file === this.coverOf) this.setCover(null, null)
+    }
+  }
+
+  private setCover(url: string | null, accents: Accents | null) {
+    if (this.cover) URL.revokeObjectURL(this.cover)
+    this.cover = url
+    this.accents = accents ?? purple
   }
 
   /** The current song's title, or its file name without folder and extension. */

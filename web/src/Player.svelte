@@ -3,6 +3,7 @@
   import { t } from './i18n'
   import { time } from './format'
   import Icon from './Icon.svelte'
+  import Cover from './Cover.svelte'
 
   let sheet = $state(false)
   // While the slider is dragged, it shows the thumb's place, not the box's.
@@ -17,7 +18,7 @@
   const shown = $derived(dragging ?? box.elapsed)
 </script>
 
-<div class="cover" role="img" aria-label={title || t('player.nothing')}><Icon name="music" size={96} /></div>
+<Cover label={title || t('player.nothing')} />
 
 <div class="titles">
   {#if idle}

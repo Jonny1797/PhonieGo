@@ -151,6 +151,12 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		}
 	}
 	lib := library.New(cmdConn)
+	coverConn, err := dialRetry(socket)
+	if err != nil {
+		return err
+	}
+	defer coverConn.Close()
+	lib.SetCoverConn(coverConn)
 	b, err := box.New(box.Config{
 		CardsFile:     filepath.Join(o.DataDir, "cards.json"),
 		PositionsFile: filepath.Join(o.DataDir, "positions.json"),

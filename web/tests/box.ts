@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-export interface RunningBox { url: string; data: string; stop(): void }
+export interface RunningBox { url: string; data: string; music: string; stop(): void }
 
 /** Builds and starts the whole program with a real MPD (silent) and two 20 s songs in the folder Story. */
 export async function startBox(): Promise<RunningBox> {
@@ -23,7 +23,7 @@ export async function startBox(): Promise<RunningBox> {
     child.stdout!.once('data', (d) => ok(String(d).split(/\s+/)[2]))
     child.once('exit', () => fail(new Error('the program ended')))
   })
-  return { url, data, stop: () => child.kill('SIGINT') }
+  return { url, data, music, stop: () => child.kill('SIGINT') }
 }
 
 export async function post(url: string, path: string, params: Record<string, string>) {

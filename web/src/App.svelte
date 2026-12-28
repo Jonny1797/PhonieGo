@@ -15,7 +15,9 @@
 
 <svelte:window onhashchange={() => (screen = current())} />
 
-<div class="shell">
+<div class="shell"
+  style:--accent-l={box.accents.light.accent} style:--accent-d={box.accents.dark.accent}
+  style:--on-l={box.accents.light.onAccent} style:--on-d={box.accents.dark.onAccent}>
   <nav class="tabs">
     {#each screens as name}
       <a href={`#/${name}`} aria-current={screen === name ? 'page' : undefined}>{t(`tab.${name}`)}</a>
