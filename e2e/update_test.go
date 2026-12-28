@@ -72,6 +72,7 @@ func installedBox(t *testing.T) *updateBox {
 	}
 	writeFile(t, filepath.Join(b.data, "cards.json"), `{"version":1,"cards":{"04AA":{"name":"Mine","commands":["shutdown"]}}}`+"\n", 0o644)
 	writeFile(t, filepath.Join(b.data, "positions.json"), `{"version":1}`+"\n", 0o644)
+	writeFile(t, filepath.Join(b.data, "settings.json"), `{"version":1,"startup_volume":20,"max_volume":55,"startup_sound":false}`+"\n", 0o644)
 	writeFile(t, b.proc, "/dev/mmcblk0p2 / ext4 rw,relatime 0 0\n", 0o644)
 	writeFile(t, b.systemd, `#!/bin/bash
 # Fakes systemctl: "restart" starts the program of "current", "is-active" asks whether it runs.
@@ -152,7 +153,7 @@ func (b *updateBox) run(args ...string) (string, error) {
 
 func (b *updateBox) dataSnapshot() string {
 	var sb strings.Builder
-	for _, n := range []string{"cards.json", "positions.json"} {
+	for _, n := range []string{"cards.json", "positions.json", "settings.json"} {
 		d, _ := os.ReadFile(filepath.Join(b.data, n))
 		sb.WriteString(n + ":" + string(d))
 	}
@@ -221,7 +222,7 @@ func TestOneCommandUpdatesToTheLatestRelease(t *testing.T) {
 		t.Error("the box doesn't run after the update")
 	}
 	if b.dataSnapshot() != before {
-		t.Error("the update changed cards or positions")
+		t.Error("the update changed cards, positions or settings")
 	}
 	if _, err := os.Stat(filepath.Join(b.root, "releases/v2/mpd")); err != nil {
 		t.Errorf("MPD of the release isn't installed: %v", err)

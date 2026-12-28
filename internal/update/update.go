@@ -267,15 +267,13 @@ func fetch(url, path string) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, h), resp.Body)
+	// The HTTP client returns an error if the body is shorter than announced.
+	_, err = io.Copy(io.MultiWriter(out, h), resp.Body)
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return "", err
-	}
-	if resp.ContentLength >= 0 && n != resp.ContentLength {
-		return "", fmt.Errorf("%s: incomplete download", url)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
