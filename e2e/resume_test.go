@@ -127,6 +127,17 @@ func TestPausingSavesThePosition(t *testing.T) {
 	}
 }
 
+// savePositionAt15 makes the box save a position of 15 s by pausing there, so
+// that starting over can't be mistaken for resuming at a position near 0.
+func savePositionAt15(t *testing.T, b *box, ev <-chan state, data string) {
+	t.Helper()
+	mpdStatus(t, data, "seekcur 15")
+	command(b, "play_pause")
+	waitFor(t, ev, "paused", isPaused)
+	command(b, "play_pause")
+	waitFor(t, ev, "playing", func(s state) bool { return s.Playback == "play" })
+}
+
 func TestFinishedMusicStartsOverWhenPlacedAgain(t *testing.T) {
 	data, music := setup(t)
 	writeCards(t, data, twoCards)
@@ -134,6 +145,7 @@ func TestFinishedMusicStartsOverWhenPlacedAgain(t *testing.T) {
 	ev := b.events()
 	b.post("/dev/place", "id", "A")
 	waitFor(t, ev, "A playing", isPlayingCard("A"))
+	savePositionAt15(t, b, ev, data)
 	mpdStatus(t, data, "seekcur 19.5")
 	waitFor(t, ev, "finished", func(s state) bool { return s.Playback == "stop" })
 
@@ -152,6 +164,7 @@ func TestFinishedMusicStartsOverWhenPlayIsPressed(t *testing.T) {
 	ev := b.events()
 	b.post("/dev/place", "id", "A")
 	waitFor(t, ev, "A playing", isPlayingCard("A"))
+	savePositionAt15(t, b, ev, data)
 	mpdStatus(t, data, "seekcur 19.5")
 	waitFor(t, ev, "finished", func(s state) bool { return s.Playback == "stop" })
 
