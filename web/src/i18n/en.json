@@ -89,5 +89,20 @@
   "cards.remove": "Remove card",
   "cards.removeQuestion": "Remove “{name}”? The box will not know this card any more.",
   "cards.removeConfirm": "Remove",
-  "cards.failed": "That did not work. Nothing was changed."
+  "cards.failed": "That did not work. Nothing was changed.",
+  "music.assign": "Assign to card",
+  "music.assignName": "Assign {name} to a card",
+  "assign.title": "Assign to card",
+  "assign.heading": "Assign “{name}”",
+  "assign.waiting": "Place a card on the box now.",
+  "assign.done": "Card {id} is assigned. You can still change the entries below.",
+  "assign.timeout": "No card was placed in time.",
+  "assign.again": "Wait for a card again",
+  "assign.replaceTitle": "Replace the card's assignment",
+  "assign.replaceQuestion": "Card {id} is already registered as “{name}”. Replace it?",
+  "assign.currentMusic": "Now: {name}",
+  "assign.currentNoMusic": "Now: commands only",
+  "assign.replace": "Replace",
+  "assign.close": "Done",
+  "assign.failed": "That did not work."
 }

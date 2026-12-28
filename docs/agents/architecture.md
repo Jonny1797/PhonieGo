@@ -78,3 +78,10 @@
 - `GET /api/cards` lists the registered cards (`id`, `name`, `title`, the assignment, `file` of the first song for the cover, `broken`). `title` is the name, or the name of the music (folder name, album, song title) if the card has none. A card is broken when its music has no songs.
 - `POST /api/cards/save` (`id`, `name`, `folder`/`album`+`album_artist`/`song`, `shuffle`, `from_beginning`, `volume`, repeated `commands`) replaces the assignment of a registered card: 404 for an unknown card, 400 for invalid values (name over 60 characters, shutdown together with music, music that doesn't exist). New cards aren't registered here. `Register` resets the resume position only if the music or `shuffle` changed. `POST /api/cards/remove` (`id`) calls `RemoveCard`.
 - The state's `cards_version` goes up when cards are registered, changed or removed, and when a library scan ends (music may have appeared or gone). Every web UI page then loads `/api/cards` again.
+
+## Assigning a card
+
+- `POST /api/assign/start` takes the card's form (like `/api/cards/save` without `id`: music, `name`, play options) and makes the box wait for a card, which gets the assignment instead of playing (no sound, no commands). A card already on the reader (`card_on_reader`) counts at once. 400 for invalid values or music that doesn't exist.
+- The state's `assign` is `null`, or `status` `waiting`, `confirm` (a registered card was placed: `current` is its present assignment, and `POST /api/assign/confirm` replaces it) or `done`, with `card` once recognised. Waiting is the box's: it ends after 60 s on the box clock (counted from the start or the last recognised card, `/dev/clock` moves it) or on `POST /api/assign/cancel`, whatever the browser does. A `done` assignment stays in the state until cancelled.
+- `POST /api/assign/update` replaces name, music and options: while waiting or confirming they are kept for the card, once it is `done` they are saved to the card at once. 409 without an assignment.
+- Playing music isn't interrupted. Tests in `e2e/assign_test.go`.

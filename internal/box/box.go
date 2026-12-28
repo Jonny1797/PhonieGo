@@ -70,6 +70,8 @@ type State struct {
 	// CardsVersion changes whenever the registered cards, or whether their
 	// music exists, may have changed: clients then load the cards again.
 	CardsVersion int `json:"cards_version"`
+	// Assign is set while a card is being assigned from the web UI.
+	Assign *AssignState `json:"assign"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
@@ -151,6 +153,7 @@ type Box struct {
 	posSong  string
 	state    State
 	waiting  *waitingCard // nil if no card waits for the library scan
+	assign   *assignment  // nil unless a card is being assigned
 	// powerOnUntil ends the time in which placed cards count as present at power-on.
 	powerOnUntil time.Time
 	// lift is a card that was removed in hold mode and may be placed again.
@@ -273,7 +276,7 @@ func (b *Box) Run() {
 			b.onButton(ev)
 			b.afterEvent()
 		case <-tick.C:
-			if b.lift != nil || b.errSound != nil || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
+			if b.lift != nil || b.errSound != nil || b.assigning() || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
 				b.afterEvent()
 			}
 		case <-b.done:
@@ -285,6 +288,7 @@ func (b *Box) Run() {
 func (b *Box) afterEvent() {
 	b.checkButtons()
 	b.checkLift()
+	b.checkAssign()
 	b.checkErrorSound()
 	b.finishStartup()
 	b.playWaiting()
@@ -536,6 +540,11 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	if b.state.PowerOff {
 		// Placed during the shutdown, which blocks the event loop.
 		log.Printf("card %q: ignored, the box is powering off", ev.ID)
+		return
+	}
+	if b.assigning() {
+		// The card gets the assignment instead of playing.
+		b.recognise(ev.ID)
 		return
 	}
 	card, ok := b.cards[ev.ID]
@@ -1088,23 +1097,7 @@ type CardInfo struct {
 func (b *Box) CardList() []CardInfo {
 	out := []CardInfo{}
 	for id, c := range b.cards {
-		info := CardInfo{ID: id, Card: c, Title: c.Name}
-		if c.Music != nil {
-			songs, err := b.SongsOf(*c.Music)
-			if len(songs) > 0 {
-				info.File = songs[0].File
-			} else {
-				// Like placing the card: only music that is gone, not a failed read.
-				info.Broken = err == nil
-			}
-			if info.Title == "" {
-				info.Title = musicName(*c.Music, songs)
-			}
-		}
-		if info.Title == "" {
-			info.Title = id
-		}
-		out = append(out, info)
+		out = append(out, b.cardInfo(id, c))
 	}
 	slices.SortFunc(out, func(a, b CardInfo) int {
 		if c := strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)); c != 0 {
@@ -1113,6 +1106,27 @@ func (b *Box) CardList() []CardInfo {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out
+}
+
+// cardInfo describes a registered card for the web UI.
+func (b *Box) cardInfo(id string, c store.Card) CardInfo {
+	info := CardInfo{ID: id, Card: c, Title: c.Name}
+	if c.Music != nil {
+		songs, err := b.SongsOf(*c.Music)
+		if len(songs) > 0 {
+			info.File = songs[0].File
+		} else {
+			// Like placing the card: only music that is gone, not a failed read.
+			info.Broken = err == nil
+		}
+		if info.Title == "" {
+			info.Title = musicName(*c.Music, songs)
+		}
+	}
+	if info.Title == "" {
+		info.Title = id
+	}
+	return info
 }
 
 // musicName names a card after its music.

@@ -22,10 +22,12 @@ export interface State {
   song_index: number
   scanning: boolean
   cards_version: number
+  /** Set while a card is being assigned from the music screen. */
+  assign: { status: 'waiting' | 'confirm' | 'done'; card?: string; current?: { title: string; music?: { type: string; path?: string; album?: string } } } | null
 }
 
 const empty: State = {
-  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, cards_version: 0,
+  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, cards_version: 0, assign: null,
 }
 
 class Box {

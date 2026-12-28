@@ -224,6 +224,41 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	// assign makes the box wait for a card, which gets the assignment instead
+	// of playing. The form is that of /api/cards/save, without the id.
+	assignErr := func(w http.ResponseWriter, err error) {
+		switch {
+		case err == nil:
+		case errors.Is(err, box.ErrNotAssigning):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, box.ErrNoMusic):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		default:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
+	}
+	mux.HandleFunc("POST /api/assign/start", func(w http.ResponseWriter, r *http.Request) {
+		card, err := cardOf(r)
+		if err == nil {
+			b.Do(func() { err = b.AssignStart(card) })
+		}
+		assignErr(w, err)
+	})
+	mux.HandleFunc("POST /api/assign/update", func(w http.ResponseWriter, r *http.Request) {
+		card, err := cardOf(r)
+		if err == nil {
+			b.Do(func() { err = b.AssignUpdate(card) })
+		}
+		assignErr(w, err)
+	})
+	mux.HandleFunc("POST /api/assign/confirm", func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		b.Do(func() { err = b.AssignConfirm() })
+		assignErr(w, err)
+	})
+	mux.HandleFunc("POST /api/assign/cancel", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.AssignCancel)
+	})
 	mux.HandleFunc("POST /api/rescan", func(w http.ResponseWriter, r *http.Request) {
 		if err := lib.Rescan(); err != nil {
 			http.Error(w, err.Error(), 500)

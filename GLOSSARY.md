@@ -28,6 +28,10 @@ _Avoid_: Actions, card settings
 Something the box can be told to do other than play particular music, such as shutting down or starting a sleep timer.
 _Avoid_: Action, function
 
+**Assigning**:
+Choosing music in the web UI and then placing a card to give it that assignment. The box waits for the card for 60 seconds, and the card doesn't play meanwhile.
+_Avoid_: Registering (what happens to the card), pairing, linking
+
 **Broken card**:
 A registered card whose assigned music no longer exists on the box.
 _Avoid_: Invalid card, unknown card (a card that isn't registered)

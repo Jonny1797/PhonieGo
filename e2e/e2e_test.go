@@ -51,6 +51,11 @@ type state struct {
 	PowerOff     bool   `json:"power_off"`
 	Scanning     bool   `json:"scanning"`
 	CardsVersion int    `json:"cards_version"`
+	Assign       *struct {
+		Status  string    `json:"status"`
+		Card    string    `json:"card"`
+		Current *cardInfo `json:"current"`
+	} `json:"assign"`
 
 	SettingsError string `json:"settings_error"`
 	Song          *struct {

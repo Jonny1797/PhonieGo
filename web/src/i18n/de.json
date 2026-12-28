@@ -89,5 +89,20 @@
   "cards.remove": "Karte entfernen",
   "cards.removeQuestion": "„{name}“ entfernen? Die Box kennt diese Karte danach nicht mehr.",
   "cards.removeConfirm": "Entfernen",
-  "cards.failed": "Das hat nicht geklappt. Nichts wurde geändert."
+  "cards.failed": "Das hat nicht geklappt. Nichts wurde geändert.",
+  "music.assign": "Karte zuweisen",
+  "music.assignName": "{name} einer Karte zuweisen",
+  "assign.title": "Karte zuweisen",
+  "assign.heading": "„{name}“ zuweisen",
+  "assign.waiting": "Lege jetzt eine Karte auf die Box.",
+  "assign.done": "Karte {id} ist zugewiesen. Du kannst unten noch etwas ändern.",
+  "assign.timeout": "Es wurde keine Karte rechtzeitig aufgelegt.",
+  "assign.again": "Erneut auf eine Karte warten",
+  "assign.replaceTitle": "Zuweisung der Karte ersetzen",
+  "assign.replaceQuestion": "Karte {id} ist schon als „{name}“ eingetragen. Ersetzen?",
+  "assign.currentMusic": "Bisher: {name}",
+  "assign.currentNoMusic": "Bisher: nur Befehle",
+  "assign.replace": "Ersetzen",
+  "assign.close": "Fertig",
+  "assign.failed": "Das hat nicht geklappt."
 }

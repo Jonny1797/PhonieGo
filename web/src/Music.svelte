@@ -5,6 +5,7 @@
   import Tile from './Tile.svelte'
   import Upload from './Upload.svelte'
   import Delete from './Delete.svelte'
+  import Assign from './Assign.svelte'
 
   interface Folder { path: string; name: string; file: string }
   interface Album { album: string; album_artist: string; songs: number; file: string }
@@ -23,6 +24,8 @@
   let uploading = $state(false)
   // What the open question asks to delete.
   let deleting = $state<{ target: Record<string, string>; name: string } | null>(null)
+  // What is being assigned to a card.
+  let assigning = $state<{ target: Record<string, string>; name: string } | null>(null)
   let rescanning = $state(false)
   const scanning = $derived(rescanning || box.state.scanning)
 
@@ -119,6 +122,8 @@
     <Upload folder={place.kind === 'folder' ? place.path : ''}
       ondone={() => { show({ kind: 'folder', path: place.kind === 'folder' ? place.path : '' }); showAlbums() }}
       onclose={() => (uploading = false)} />
+  {:else if assigning}
+    <Assign target={assigning.target} title={assigning.name} onclose={() => (assigning = null)} />
   {:else}
   {#if deleting}
     <Delete target={deleting.target} name={deleting.name} ondone={deleted} onclose={() => (deleting = null)} />
@@ -195,6 +200,8 @@
           </button>
           <h2 class="cut">{heading}</h2>
           <button class="playall" onclick={playPlace}><Icon name="play" size={18} />{t('music.playAll')}</button>
+          <button class="btn" aria-label={t('music.assignName', { name: heading })}
+            onclick={() => (assigning = { target: place.kind === 'folder' ? { folder: place.path } : { album: place.album.album, album_artist: place.album.album_artist }, name: heading })}>{t('music.assign')}</button>
           <button class="btn danger" aria-label={t('music.deleteName', { name: heading })}
             onclick={() => (deleting = { target: place.kind === 'folder' ? { folder: place.path } : { album: place.album.album, album_artist: place.album.album_artist }, name: heading })}>{t('music.delete')}</button>
         </div>
@@ -213,6 +220,8 @@
             <li class="row"><button onclick={() => playFrom(s)}>
               <span class="cut">{label(s)}</span>{#if subtitle(s)}<small class="cut">{subtitle(s)}</small>{/if}
             </button>
+            <button class="del" aria-label={t('music.assignName', { name: label(s) })}
+              onclick={() => (assigning = { target: { song: s.file }, name: label(s) })}>{t('music.assign')}</button>
             <button class="del" aria-label={t('music.deleteName', { name: label(s) })}
               onclick={() => (deleting = { target: { song: s.file }, name: label(s) })}>{t('music.delete')}</button></li>
           {/each}
