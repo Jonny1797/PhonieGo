@@ -13,6 +13,11 @@
     const h = location.hash.replace('#/', '')
     return (screens as readonly string[]).includes(h) ? (h as (typeof screens)[number]) : 'player'
   }
+
+  function accept() {
+    box.registering = box.state.unknown_card
+    location.hash = '#/cards'
+  }
 </script>
 
 <svelte:window onhashchange={() => (screen = current())} />
@@ -25,6 +30,13 @@
       <a href={`#/${name}`} aria-current={screen === name ? 'page' : undefined}>{t(`tab.${name}`)}</a>
     {/each}
   </nav>
+  {#if box.state.unknown_card}
+    <div class="offer" role="region" aria-label={t('offer.title')}>
+      <span>{t('offer.text', { id: box.state.unknown_card })}</span>
+      <button class="btn primary" onclick={accept}>{t('offer.register')}</button>
+      <button class="btn" onclick={box.dismissUnknown}>{t('offer.dismiss')}</button>
+    </div>
+  {/if}
   {#if !box.connected}<div class="offline" role="status">{t('offline')}</div>{/if}
   <main>
     {#if screen === 'player'}

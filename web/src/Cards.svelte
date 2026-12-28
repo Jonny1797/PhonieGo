@@ -17,6 +17,8 @@
   let failed = $state(false)
   // The card in the form, and what the form holds.
   let editing = $state<Card | null>(null)
+  // True while the form registers a card the box doesn't know yet.
+  let isNew = $state(false)
   let name = $state('')
   let music = $state<Music | null>(null)
   let shuffle = $state(false)
@@ -41,14 +43,25 @@
       cards = await r.json()
       failed = false
       // A card that was removed elsewhere closes its form.
-      if (editing && !cards.some((c) => c.id === editing!.id)) editing = null
+      if (editing && !isNew && !cards.some((c) => c.id === editing!.id)) editing = null
     } catch {
       failed = true
     }
   }
 
+  // An accepted offer opens the form for that card. A form that is open
+  // already isn't touched by further unknown cards, only by accepting.
+  $effect(() => {
+    const id = box.registering
+    if (!id) return
+    box.registering = null
+    edit({ id, title: id, broken: false })
+    isNew = true
+  })
+
   function edit(c: Card) {
     editing = c
+    isNew = false
     name = c.name ?? ''
     music = c.music ?? null
     shuffle = !!c.shuffle
@@ -78,9 +91,10 @@
     if (volume !== null) body.set('volume', String(volume))
     for (const c of commands) body.append('commands', c)
     try {
-      const r = await fetch('api/cards/save', { method: 'POST', body })
+      const r = await fetch('api/cards/' + (isNew ? 'register' : 'save'), { method: 'POST', body })
       if (!r.ok) throw new Error(r.statusText)
       editing = null
+      isNew = false
       await load()
     } catch {
       error = t('cards.failed')
@@ -136,8 +150,8 @@
   {#if failed}<p class="placeholder" role="alert">{t('cards.loadFailed')}</p>{/if}
 
   {#if editing}
-    <form class="form" onsubmit={(e) => { e.preventDefault(); save() }} aria-label={t('cards.edit')}>
-      <h2 class="cut">{editing.title}</h2>
+    <form class="form" onsubmit={(e) => { e.preventDefault(); save() }} aria-label={isNew ? t('cards.new') : t('cards.edit')}>
+      <h2 class="cut">{isNew ? t('cards.new') : editing.title}</h2>
       <small class="id">{t('cards.id', { id: editing.id })}</small>
       <label class="field">{t('cards.name')}
         <input bind:value={name} maxlength={maxName} placeholder={music ? musicName(music) : ''} />
@@ -201,7 +215,7 @@
         </div>
       {:else}
         <div class="actions">
-          <button type="button" class="btn danger" onclick={() => (removing = true)}>{t('cards.remove')}</button>
+          {#if !isNew}<button type="button" class="btn danger" onclick={() => (removing = true)}>{t('cards.remove')}</button>{/if}
           <button type="button" class="btn" onclick={() => (editing = null)}>{t('delete.cancel')}</button>
           <button type="submit" class="btn primary" disabled={busy}>{t('cards.save')}</button>
         </div>

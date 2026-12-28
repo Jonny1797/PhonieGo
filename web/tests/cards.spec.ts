@@ -47,3 +47,27 @@ test('removing a card asks first', async ({ page, locale }) => {
   await page.getByRole('alertdialog').getByRole('button', { name: x.confirm }).click()
   await expect(page.getByRole('button', { name: 'E3' })).toHaveCount(0)
 })
+
+test('an unknown card is offered everywhere and registered from its form', async ({ page, browser, locale }) => {
+  const x = locale?.startsWith('de')
+    ? { offer: 'Neue Karte', register: 'Anmelden', dismiss: 'Verwerfen', name: 'Name', save: 'Speichern' }
+    : { offer: 'New card', register: 'Register', dismiss: 'Dismiss', name: 'Name', save: 'Save' }
+  await page.goto(box.url + '/#/music')
+  const other = await browser.newPage()
+  await other.goto(box.url + '/#/player')
+  await post(box.url, '/dev/place', { id: 'U1' })
+  await expect(page.getByRole('region', { name: x.offer })).toContainText('U1')
+  await expect(other.getByRole('region', { name: x.offer })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.screenshot({ path: 'test-results/cards-offer.png' })
+  await page.getByRole('region', { name: x.offer }).getByRole('button', { name: x.register }).click()
+  await page.getByLabel(x.name).fill('Fresh')
+  await page.getByRole('button', { name: x.save }).click()
+  await expect(page.getByRole('button', { name: /Fresh/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: x.offer })).toHaveCount(0)
+  await expect(other.getByRole('region', { name: x.offer })).toHaveCount(0)
+  await post(box.url, '/dev/place', { id: 'U2' })
+  await other.getByRole('region', { name: x.offer }).getByRole('button', { name: x.dismiss }).click()
+  await expect(page.getByRole('region', { name: x.offer })).toHaveCount(0)
+  await other.close()
+})

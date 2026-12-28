@@ -1066,6 +1066,10 @@ func (b *Box) Register(id string, c store.Card) error {
 	}
 	b.cards = next
 	b.state.CardsVersion++
+	if b.state.UnknownCard == id {
+		// The offer to register this card is taken.
+		b.state.UnknownCard = ""
+	}
 	if !existed || !reflect.DeepEqual(old.Music, c.Music) || old.Shuffle != c.Shuffle {
 		// A card with other music or another song order doesn't continue the
 		// old position.
@@ -1077,6 +1081,13 @@ func (b *Box) Register(id string, c store.Card) error {
 	}
 	return nil
 }
+
+// DismissUnknownCard withdraws the offer to register the card that was last
+// placed. Call from Do.
+func (b *Box) DismissUnknownCard() { b.state.UnknownCard = "" }
+
+// ErrCardKnown is returned when registering a card that is registered already.
+var ErrCardKnown = errors.New("the card is registered already")
 
 // ErrNoCard is returned for a card that isn't registered.
 var ErrNoCard = errors.New("no such card")

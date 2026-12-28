@@ -104,5 +104,10 @@
   "assign.currentNoMusic": "Now: commands only",
   "assign.replace": "Replace",
   "assign.close": "Done",
-  "assign.failed": "That did not work."
+  "assign.failed": "That did not work.",
+  "offer.title": "New card",
+  "offer.text": "An unknown card was placed: {id}. Register it?",
+  "offer.register": "Register",
+  "offer.dismiss": "Dismiss",
+  "cards.new": "New card"
 }

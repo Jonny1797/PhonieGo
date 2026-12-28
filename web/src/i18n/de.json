@@ -104,5 +104,10 @@
   "assign.currentNoMusic": "Bisher: nur Befehle",
   "assign.replace": "Ersetzen",
   "assign.close": "Fertig",
-  "assign.failed": "Das hat nicht geklappt."
+  "assign.failed": "Das hat nicht geklappt.",
+  "offer.title": "Neue Karte",
+  "offer.text": "Eine unbekannte Karte wurde aufgelegt: {id}. Anmelden?",
+  "offer.register": "Anmelden",
+  "offer.dismiss": "Verwerfen",
+  "cards.new": "Neue Karte"
 }

@@ -85,3 +85,8 @@
 - The state's `assign` is `null`, or `status` `waiting`, `confirm` (a registered card was placed: `current` is its present assignment, and `POST /api/assign/confirm` replaces it) or `done`, with `card` once recognised. Waiting is the box's: it ends after 60 s on the box clock (counted from the start or the last recognised card, `/dev/clock` moves it) or on `POST /api/assign/cancel`, whatever the browser does. A `done` assignment stays in the state until cancelled.
 - `POST /api/assign/update` replaces name, music and options: while waiting or confirming they are kept for the card, once it is `done` they are saved to the card at once. 409 without an assignment.
 - Playing music isn't interrupted. Tests in `e2e/assign_test.go`.
+
+## Registering an unknown card
+
+- The state's `unknown_card` is the offer: the last placed card that isn't registered. Every web UI shows it on every screen (`App.svelte`). It goes when a card with that id is registered by any means, when another unknown card replaces it, when something else starts playing, or on `POST /api/unknown/dismiss` (for all clients).
+- `POST /api/cards/register` (`id` and the form of `/api/cards/save`) registers a card that isn't known: 409 if it is registered, 400 for invalid values or music that doesn't exist. Accepting the offer sets `box.registering`, and the Cards screen opens a form of its own for that card, which later unknown cards don't change. Tests in `e2e/unknowncard_test.go`.

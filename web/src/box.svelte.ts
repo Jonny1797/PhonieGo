@@ -22,17 +22,21 @@ export interface State {
   song_index: number
   scanning: boolean
   cards_version: number
+  /** The last placed card that isn't registered: the offer to register it. */
+  unknown_card: string
   /** Set while a card is being assigned from the music screen. */
   assign: { status: 'waiting' | 'confirm' | 'done'; card?: string; current?: { title: string; music?: { type: string; path?: string; album?: string } } } | null
 }
 
 const empty: State = {
-  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, cards_version: 0, assign: null,
+  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, cards_version: 0, unknown_card: '', assign: null,
 }
 
 class Box {
   state = $state<State>(empty)
   connected = $state(false)
+  /** A card the user accepted to register: the Cards screen opens its form. */
+  registering = $state<string | null>(null)
   /** The elapsed seconds of the song now: counts on between two states. */
   elapsed = $state(0)
   private receivedAt = 0
@@ -111,6 +115,7 @@ class Box {
   }
   setVolume = (value: number) => this.post('api/volume', { value })
   playSong = (index: number) => this.post('api/play-song', { index })
+  dismissUnknown = () => this.post('api/unknown/dismiss', {})
   /** Plays a folder or album (and from a song of it) of the music screen. */
   play = (params: Record<string, string>) => this.post('api/play', params)
 }

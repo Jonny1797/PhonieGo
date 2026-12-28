@@ -208,6 +208,47 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	// register registers a card that isn't known yet, with the form of save.
+	mux.HandleFunc("POST /api/cards/register", func(w http.ResponseWriter, r *http.Request) {
+		id := r.FormValue("id")
+		card, err := cardOf(r)
+		if err == nil && id == "" {
+			err = errors.New("id is required")
+		}
+		if err == nil {
+			err = card.Validate()
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() {
+			switch {
+			case b.HasCard(id):
+				err = box.ErrCardKnown
+			case card.Music != nil:
+				var songs []library.Song
+				if songs, err = b.SongsOf(*card.Music); err == nil && len(songs) == 0 {
+					err = box.ErrNoMusic
+				}
+			}
+			if err == nil {
+				err = b.Register(id, card)
+			}
+		})
+		switch {
+		case errors.Is(err, box.ErrCardKnown):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, box.ErrNoMusic):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// dismiss withdraws the offer to register the last unknown card.
+	mux.HandleFunc("POST /api/unknown/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.DismissUnknownCard)
+	})
 	mux.HandleFunc("POST /api/cards/remove", func(w http.ResponseWriter, r *http.Request) {
 		id := r.FormValue("id")
 		var err error
