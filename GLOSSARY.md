@@ -56,6 +56,10 @@ _Avoid_: Chord, shortcut
 Songs with the same album name and album artist in their metadata, regardless of which folders they are in. Songs without an album artist form their own album per album name, separate from albums of the same name that have one.
 _Avoid_: Using "album" for a folder
 
+**PIN**:
+An optional code of 4 to 8 digits with which an adult unlocks a browser to change cards, music, settings or shut the box down. Playback and volume never need it.
+_Avoid_: Password, lock code
+
 **Folder**:
 A directory of songs on the box, regardless of their metadata.
 _Avoid_: Album, playlist

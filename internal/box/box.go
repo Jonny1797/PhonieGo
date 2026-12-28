@@ -75,6 +75,8 @@ type State struct {
 	// CardsVersion changes whenever the registered cards, or whether their
 	// music exists, may have changed: clients then load the cards again.
 	CardsVersion int `json:"cards_version"`
+	// PinSet is true if a PIN protects the changing functions of the web UI.
+	PinSet bool `json:"pin_set"`
 	// Assign is set while a card is being assigned from the web UI.
 	Assign *AssignState `json:"assign"`
 }
@@ -245,6 +247,7 @@ func New(cfg Config) (*Box, error) {
 	b.state.StartupVolume = cfg.Settings.StartupVolume
 	b.state.StartupSound = cfg.Settings.StartupSound
 	b.state.Language = cfg.Settings.Language
+	b.state.PinSet = cfg.Settings.PinHash != ""
 	b.idleSince = cfg.Clock.Now()
 	b.refresh()
 	return b, nil
@@ -1206,6 +1209,29 @@ func (b *Box) SetCardMode(mode string) error {
 	b.cfg.Settings = s
 	b.state.CardMode = mode
 	b.lift = nil
+	return nil
+}
+
+// PinHash is the stored hash of the PIN, empty if there is none. Call from Do.
+func (b *Box) PinHash() string { return b.cfg.Settings.PinHash }
+
+// Now is the box's clock. Call from Do.
+func (b *Box) Now() time.Time { return b.cfg.Clock.Now() }
+
+// SetPinHash stores the hash of a new PIN, or removes the PIN if it is
+// empty. Call from Do.
+func (b *Box) SetPinHash(hash string) error {
+	if b.cfg.SettingsError != "" {
+		return ErrSettingsInvalid
+	}
+	s := b.cfg.Settings
+	s.PinHash = hash
+	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+		return err
+	}
+	b.cfg.Settings = s
+	b.state.PinSet = hash != ""
+	b.Used()
 	return nil
 }
 

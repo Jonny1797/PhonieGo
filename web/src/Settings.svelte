@@ -1,6 +1,7 @@
 <script lang="ts">
   import { box } from './box.svelte'
   import { t } from './i18n'
+  import { pin } from './pin.svelte'
 
   const s = $derived(box.state)
   const locked = $derived(!!s.settings_error)
@@ -26,6 +27,31 @@
       return
     }
     save({ idle_shutdown_minutes: n })
+  }
+
+  let newPin = $state('')
+  let pinNote = $state<'' | 'invalid' | 'failed'>('')
+
+  async function savePin(e: Event) {
+    e.preventDefault()
+    if (!/^\d{4,8}$/.test(newPin)) { pinNote = 'invalid'; return }
+    pinNote = (await pin.set(newPin)) ? '' : 'failed'
+    if (!pinNote) newPin = ''
+  }
+
+  async function removePin() {
+    pinNote = (await pin.remove()) ? '' : 'failed'
+  }
+
+  // A download link can't ask for the PIN, so the log is fetched first.
+  async function downloadLog() {
+    const r = await fetch('api/log')
+    if (!r.ok) { failed = true; return }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(await r.blob())
+    a.download = 'phoniego.log'
+    a.click()
+    URL.revokeObjectURL(a.href)
   }
 
   function shutdown() {
@@ -88,10 +114,29 @@
     </select>
   </label>
 
+  <form class="field pin" onsubmit={savePin} aria-label={t('settings.pin')}>
+    <span>{t('settings.pin')}</span>
+    <small>{t('settings.pinHint')}</small>
+    <small>{pin.status.set ? t('settings.pinOn') : t('settings.pinOff')}</small>
+    <input type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" disabled={locked}
+      placeholder={t('settings.pinNew')} aria-label={t('settings.pinNew')} bind:value={newPin} />
+    <div class="actions">
+      <button type="submit" class="btn" disabled={locked || !newPin}>{pin.status.set ? t('settings.pinChange') : t('settings.pinSet')}</button>
+      {#if pin.status.set}
+        <button type="button" class="btn" disabled={locked} onclick={removePin}>{t('settings.pinRemove')}</button>
+        {#if pin.status.unlocked}<button type="button" class="btn" onclick={() => pin.lock()}>{t('settings.pinLock')}</button>{/if}
+      {/if}
+    </div>
+    {#if pin.status.set}<small>{t('settings.pinChanged')}</small>{/if}
+    {#if pinNote === 'invalid'}<p class="problem" role="alert">{t('settings.pinInvalid')}</p>{/if}
+    {#if pinNote === 'failed'}<p class="problem" role="alert">{t('settings.failed')}</p>{/if}
+    <small>{t('settings.pinForgot')}</small>
+  </form>
+
   {#if failed}<p class="problem" role="alert">{t('settings.failed')}</p>{/if}
 
   <div class="field">
-    <a class="btn" href="api/log" download="phoniego.log">{t('settings.log')}</a>
+    <button type="button" class="btn" onclick={downloadLog}>{t('settings.log')}</button>
     <small>{t('settings.logHint')}</small>
   </div>
 

@@ -47,6 +47,8 @@ var devPage []byte
 // simulated reader.
 func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer) http.Handler {
 	mux := http.NewServeMux()
+	gate := &pinGate{b: b}
+	gate.register(mux)
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {
@@ -542,6 +544,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 				http.Error(w, "request from another website", http.StatusForbidden)
 				return
 			}
+		}
+		if !gate.allow(w, r) {
+			return
 		}
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/") {
 			b.UsedByAPI()

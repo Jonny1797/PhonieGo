@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/Jonny1797/PhonieGo/internal/pin"
 	"github.com/Jonny1797/PhonieGo/internal/store"
 )
 
@@ -30,6 +31,9 @@ type Settings struct {
 	Language string `json:"language"`
 	// LongPressMS is how long a button is held for a long press.
 	LongPressMS int `json:"long_press_ms"`
+	// PinHash is the hashed PIN that protects changes in the web UI, empty
+	// for none. To remove a forgotten PIN, delete this line and restart.
+	PinHash string `json:"pin_hash,omitempty"`
 	// Buttons and Combinations may be empty: a box without buttons works.
 	Buttons      []Button      `json:"buttons"`
 	Combinations []Combination `json:"combinations"`
@@ -103,6 +107,8 @@ func (s Settings) Validate() error {
 		return errors.New("long_press_ms must be at least 100")
 	case s.Language != "" && s.Language != "de" && s.Language != "en":
 		return errors.New(`language must be "de", "en" or empty`)
+	case s.PinHash != "" && pin.ValidHash(s.PinHash) != nil:
+		return errors.New("pin_hash is not a PIN hash made by the box: remove the line to turn the PIN off")
 	}
 	return nil
 }

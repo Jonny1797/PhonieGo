@@ -44,6 +44,12 @@ curl -fsSL https://github.com/Jonny1797/PhonieGo/releases/download/v1.2.3-rc.1/i
 
 The default pins are those of the box measured in the [boot test](boot-test.md). Check the pins of any other box first.
 
+## PIN
+
+An adult can set a PIN (4 to 8 digits) in the web UI under More. Without it, children can still play music and change the volume, but changing cards, music, settings or shutting down needs the PIN; a browser stays unlocked until it is locked again or the PIN changes.
+
+**Forgotten PIN:** connect over SSH, open `/data/settings.json`, delete the line `"pin_hash": "…"` (and a comma left over before the closing brace), save and run `sudo systemctl restart phoniego`. The box then has no PIN.
+
 ## Buttons
 
 Buttons are optional. Connect each between a GPIO pin and ground, then define them in `/data/settings.json` and restart. The pins use the BCM numbering. A pin of the HAT or the card reader is refused, and the web UI shows the error naming the pin.

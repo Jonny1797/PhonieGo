@@ -30,6 +30,7 @@ export interface State {
   language: string
   /** Why the settings file wasn't used, if so. */
   settings_error?: string
+  pin_set?: boolean
   cards_version: number
   /** The last placed card that isn't registered: the offer to register it. */
   unknown_card: string

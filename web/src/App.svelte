@@ -6,6 +6,8 @@
   import Cards from './Cards.svelte'
   import Settings from './Settings.svelte'
   import Bar from './Bar.svelte'
+  import PinSheet from './PinSheet.svelte'
+  import { pin } from './pin.svelte'
 
   const screens = ['player', 'music', 'cards', 'settings'] as const
   let screen = $state<(typeof screens)[number]>(current())
@@ -14,6 +16,9 @@
     const h = location.hash.replace('#/', '')
     return (screens as readonly string[]).includes(h) ? (h as (typeof screens)[number]) : 'player'
   }
+
+  // Another browser may have set, changed or removed the PIN.
+  $effect(() => { box.state.pin_set; pin.refresh() })
 
   function accept() {
     box.registering = box.state.unknown_card
@@ -51,4 +56,5 @@
     {/if}
   </main>
   {#if screen !== 'player'}<Bar />{/if}
+  <PinSheet />
 </div>

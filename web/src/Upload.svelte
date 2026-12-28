@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from './i18n'
+  import { pin } from './pin.svelte'
 
   let { folder, ondone, onclose }: { folder: string; ondone: () => void; onclose: () => void } = $props()
 
@@ -20,7 +21,8 @@
     error = null
   }
 
-  function send() {
+  async function send(retried = false) {
+    if (!(await pin.ensure())) return
     const form = new FormData()
     // The folder comes first: the box reads the upload as a stream.
     form.append('folder', target.trim().replace(/^\/+|\/+$/g, ''))
@@ -35,6 +37,8 @@
       const req = xhr!
       progress = null
       if (req.status === 200) { done = true; files = []; ondone(); return }
+      // The PIN changed meanwhile: ask again, once.
+      if (req.status === 403 && !retried) { pin.refresh().then(() => send(true)); return }
       let body: { error?: string; files?: string[] } = {}
       try { body = JSON.parse(req.responseText) } catch { /* not ours */ }
       error = { code: body.error ?? 'failed', files: body.files ?? [] }
@@ -67,7 +71,7 @@
 
   {#if files.length}
     <p>{t('upload.selected', { n: files.length })}</p>
-    {#if progress === null}<button class="playall" onclick={send}>{t('upload.start')}</button>{/if}
+    {#if progress === null}<button class="playall" onclick={() => send()}>{t('upload.start')}</button>{/if}
   {/if}
 
   {#if progress !== null}
