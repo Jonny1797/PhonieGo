@@ -1086,10 +1086,10 @@ func (b *Box) Register(id string, c store.Card) error {
 		// A card with other music or another song order doesn't continue the
 		// old position.
 		b.forgetPosition(id)
-	}
-	if b.state.Card == id {
-		// The music that plays isn't the card's music any more.
-		b.state.Card = ""
+		if b.state.Card == id {
+			// The music that plays isn't the card's music any more.
+			b.state.Card = ""
+		}
 	}
 	return nil
 }

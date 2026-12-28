@@ -102,6 +102,24 @@ func TestEditingACardChangesNameOptionsAndCommandsAndKeepsThePosition(t *testing
 	}
 }
 
+func TestRenamingThePlayingCardKeepsItsMusicItsOwn(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, twoCards)
+	b := start(t, data, music)
+	ev := b.events()
+	b.post("/dev/place", "id", "A")
+	waitFor(t, ev, "A playing", isPlayingCard("A"))
+
+	old := b.cards(t)["A"]
+	if code, body := b.form(t, "/api/cards/save", url.Values{"id": {"A"}, "name": {"Renamed"}, "folder": {old.Music.Path}}); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	// In hold mode, lifting the card still pauses the music it started.
+	lift(t, b, ev, "A")
+	advance(b, "2s")
+	waitFor(t, ev, "paused", func(s state) bool { return s.Playback == "pause" && s.Card == "A" })
+}
+
 func TestReassigningOrChangingShuffleResetsThePosition(t *testing.T) {
 	data, music := setup(t)
 	writeCards(t, data, twoCards)
