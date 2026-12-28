@@ -138,7 +138,7 @@ type Config struct {
 	LastWorkingSettingsFile string
 }
 
-// Errors of SetCardMode.
+// Errors of the changes that clients ask for.
 var (
 	ErrInvalidCardMode = errors.New("card mode must be hold or tap")
 	ErrInvalidSettings = errors.New("invalid settings")
@@ -146,7 +146,8 @@ var (
 	ErrInvalidSeek     = errors.New("no such time in the current song")
 	ErrInvalidSong     = errors.New("no such song in the queue")
 	ErrNoMusic         = errors.New("no such music")
-	ErrSettingsInvalid = errors.New("the settings file is invalid: fix it and restart first")
+	// ErrSettingsFile means that the file on disk is invalid, not the change.
+	ErrSettingsFile = errors.New("the settings file is invalid: fix it and restart first")
 )
 
 // Box is the state owner.
@@ -1192,21 +1193,29 @@ func (b *Box) RemoveCard(id string) error {
 	return nil
 }
 
+// saveSettings saves changed settings and uses them from now on. A file that
+// the owner edited by hand and that is invalid must not be overwritten.
+func (b *Box) saveSettings(s settings.Settings) error {
+	if b.cfg.SettingsError != "" {
+		return ErrSettingsFile
+	}
+	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+		return err
+	}
+	b.cfg.Settings = s
+	return nil
+}
+
 // SetCardMode changes the card mode and saves it. Playback goes on. Call from Do.
 func (b *Box) SetCardMode(mode string) error {
 	if mode != settings.HoldMode && mode != settings.TapMode {
 		return ErrInvalidCardMode
 	}
-	// The file the owner edited by hand must not be overwritten.
-	if b.cfg.SettingsError != "" {
-		return ErrSettingsInvalid
-	}
 	s := b.cfg.Settings
 	s.CardMode = mode
-	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+	if err := b.saveSettings(s); err != nil {
 		return err
 	}
-	b.cfg.Settings = s
 	b.state.CardMode = mode
 	b.lift = nil
 	return nil
@@ -1221,15 +1230,11 @@ func (b *Box) Now() time.Time { return b.cfg.Clock.Now() }
 // SetPinHash stores the hash of a new PIN, or removes the PIN if it is
 // empty. Call from Do.
 func (b *Box) SetPinHash(hash string) error {
-	if b.cfg.SettingsError != "" {
-		return ErrSettingsInvalid
-	}
 	s := b.cfg.Settings
 	s.PinHash = hash
-	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+	if err := b.saveSettings(s); err != nil {
 		return err
 	}
-	b.cfg.Settings = s
 	b.state.PinSet = hash != ""
 	b.Used()
 	return nil
@@ -1241,15 +1246,11 @@ func (b *Box) SetIdleShutdown(minutes int) error {
 	if minutes < 0 {
 		return ErrInvalidIdleTime
 	}
-	if b.cfg.SettingsError != "" {
-		return ErrSettingsInvalid
-	}
 	s := b.cfg.Settings
 	s.IdleShutdownMinutes = minutes
-	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+	if err := b.saveSettings(s); err != nil {
 		return err
 	}
-	b.cfg.Settings = s
 	b.state.IdleShutdownMinutes = minutes
 	b.Used()
 	return nil
@@ -1270,7 +1271,7 @@ type SettingsChange struct {
 // maximum is lowered too. Call from Do.
 func (b *Box) ChangeSettings(c SettingsChange) error {
 	if b.cfg.SettingsError != "" {
-		return ErrSettingsInvalid
+		return ErrSettingsFile
 	}
 	s := b.cfg.Settings
 	if c.CardMode != nil {
@@ -1294,10 +1295,9 @@ func (b *Box) ChangeSettings(c SettingsChange) error {
 	if err := s.Validate(); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidSettings, err)
 	}
-	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+	if err := b.saveSettings(s); err != nil {
 		return err
 	}
-	b.cfg.Settings = s
 	b.state.CardMode = s.CardMode
 	b.state.StartupVolume = s.StartupVolume
 	b.state.MaxVolume = s.MaxVolume

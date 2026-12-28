@@ -58,16 +58,19 @@ func (b *Box) checkAssignment(card store.Card) error {
 	if err := card.Validate(); err != nil {
 		return err
 	}
-	if card.Music != nil {
-		songs, err := b.SongsOf(*card.Music)
-		if err != nil {
-			return err
-		}
-		if len(songs) == 0 {
-			return ErrNoMusic
-		}
+	return b.CheckMusic(card)
+}
+
+// CheckMusic returns ErrNoMusic if the card's music doesn't exist. Call from Do.
+func (b *Box) CheckMusic(card store.Card) error {
+	if card.Music == nil {
+		return nil
 	}
-	return nil
+	songs, err := b.SongsOf(*card.Music)
+	if err == nil && len(songs) == 0 {
+		err = ErrNoMusic
+	}
+	return err
 }
 
 // AssignUpdate changes name, options and music of the assignment. While the

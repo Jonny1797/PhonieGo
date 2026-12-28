@@ -103,13 +103,8 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		writeJSON(w, v, err)
 	})
 	mux.HandleFunc("POST /api/play", func(w http.ResponseWriter, r *http.Request) {
-		var m store.Music
-		switch {
-		case r.FormValue("folder") != "":
-			m = store.Music{Type: "folder", Path: r.FormValue("folder")}
-		case r.FormValue("album") != "":
-			m = store.Music{Type: "album", Album: r.FormValue("album"), AlbumArtist: r.FormValue("album_artist")}
-		default:
+		m, ok := musicOf(r)
+		if !ok || m.Type == "song" {
 			http.Error(w, "folder or album is required", http.StatusBadRequest)
 			return
 		}
@@ -188,17 +183,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			return
 		}
 		b.Do(func() {
-			switch {
-			case !b.HasCard(id):
+			if !b.HasCard(id) {
 				err = box.ErrNoCard
-			case card.Music != nil:
-				// The music must exist, as when a card is placed.
-				var songs []library.Song
-				if songs, err = b.SongsOf(*card.Music); err == nil && len(songs) == 0 {
-					err = box.ErrNoMusic
-				}
-			}
-			if err == nil {
+			} else if err = b.CheckMusic(card); err == nil {
 				err = b.Register(id, card)
 			}
 		})
@@ -226,16 +213,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			return
 		}
 		b.Do(func() {
-			switch {
-			case b.HasCard(id):
+			if b.HasCard(id) {
 				err = box.ErrCardKnown
-			case card.Music != nil:
-				var songs []library.Song
-				if songs, err = b.SongsOf(*card.Music); err == nil && len(songs) == 0 {
-					err = box.ErrNoMusic
-				}
-			}
-			if err == nil {
+			} else if err = b.CheckMusic(card); err == nil {
 				err = b.Register(id, card)
 			}
 		})
@@ -349,7 +329,7 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		switch {
 		case errors.Is(err, box.ErrInvalidCardMode):
 			http.Error(w, err.Error(), http.StatusBadRequest)
-		case errors.Is(err, box.ErrSettingsInvalid):
+		case errors.Is(err, box.ErrSettingsFile):
 			http.Error(w, err.Error(), http.StatusConflict)
 		case err != nil:
 			http.Error(w, err.Error(), 500)
@@ -362,7 +342,7 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			return
 		}
 		b.Do(func() { err = b.SetIdleShutdown(v) })
-		if errors.Is(err, box.ErrSettingsInvalid) {
+		if errors.Is(err, box.ErrSettingsFile) {
 			http.Error(w, err.Error(), http.StatusConflict)
 		} else if err != nil {
 			http.Error(w, err.Error(), 500)
@@ -378,7 +358,7 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		switch {
 		case errors.Is(err, box.ErrInvalidSettings):
 			http.Error(w, err.Error(), http.StatusBadRequest)
-		case errors.Is(err, box.ErrSettingsInvalid):
+		case errors.Is(err, box.ErrSettingsFile):
 			http.Error(w, err.Error(), http.StatusConflict)
 		case err != nil:
 			http.Error(w, err.Error(), 500)
@@ -445,52 +425,26 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			writeJSON(w, v, err)
 		})
 		mux.HandleFunc("POST /dev/register", func(w http.ResponseWriter, r *http.Request) {
-			id, typ := r.FormValue("id"), r.FormValue("type")
-			if id == "" {
-				http.Error(w, "id is required", http.StatusBadRequest)
-				return
-			}
-			var card store.Card
+			id := r.FormValue("id")
+			card, err := cardOf(r)
+			// Here, one field holds all commands.
+			card.Commands = nil
 			if c := r.FormValue("commands"); c != "" {
 				card.Commands = strings.Split(c, ",")
 			}
-			card.Shuffle = r.FormValue("shuffle") == "true"
-			card.FromBeginning = r.FormValue("from_beginning") == "true"
-			if v := r.FormValue("volume"); v != "" {
-				n, err := strconv.Atoi(v)
-				if err != nil {
-					http.Error(w, "volume must be a number", http.StatusBadRequest)
-					return
-				}
-				card.Volume = &n
+			switch {
+			case err != nil:
+			case id == "":
+				err = errors.New("id is required")
+			case card.Music == nil && len(card.Commands) == 0:
+				err = errors.New("folder, album, song or commands is required")
+			default:
+				err = card.Validate()
 			}
-			if typ == "" && (r.FormValue("folder") != "" || len(card.Commands) == 0) {
-				typ = "folder"
-			}
-			// Without a type or folder, the card only has commands.
-			if typ != "" {
-				music := store.Music{Type: typ}
-				switch typ {
-				case "folder", "song":
-					music.Path = r.FormValue(typ)
-				case "album":
-					music.Album, music.AlbumArtist = r.FormValue("album"), r.FormValue("album_artist")
-				default:
-					http.Error(w, "unknown type", http.StatusBadRequest)
-					return
-				}
-				// Each type names its music in the field of the same name.
-				if r.FormValue(typ) == "" {
-					http.Error(w, typ+" is required", http.StatusBadRequest)
-					return
-				}
-				card.Music = &music
-			}
-			if err := card.Validate(); err != nil {
+			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			var err error
 			b.Do(func() { err = b.Register(id, card) })
 			if err != nil {
 				http.Error(w, err.Error(), 500)

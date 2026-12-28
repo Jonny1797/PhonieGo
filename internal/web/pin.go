@@ -162,7 +162,7 @@ func (g *pinGate) register(mux *http.ServeMux) {
 
 func (g *pinGate) finish(w http.ResponseWriter, err error, hash string) {
 	switch {
-	case errors.Is(err, box.ErrSettingsInvalid):
+	case errors.Is(err, box.ErrSettingsFile):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case err != nil:
 		http.Error(w, strings.TrimSpace(err.Error()), 500)
