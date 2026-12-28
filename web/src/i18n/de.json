@@ -42,6 +42,7 @@
   "upload.cancel": "Abbrechen",
   "upload.done": "Fertig. Die Musik ist jetzt in der Liste.",
   "upload.error.unsupported_files": "Diese Dateien werden nicht unterstützt. Es wurde nichts hinzugefügt:",
+  "upload.error.exists": "Diese Dateien gibt es schon. Lösche sie zuerst, um sie zu ersetzen. Es wurde nichts hinzugefügt:",
   "upload.error.storage_full": "Auf der Box ist nicht mehr genug Platz.",
   "upload.error.bad_path": "Ein Name ist nicht erlaubt.",
   "upload.error.network": "Die Verbindung ist abgebrochen. Es wurde nichts hinzugefügt.",

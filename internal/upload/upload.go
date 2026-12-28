@@ -42,8 +42,6 @@ type Uploader struct {
 	// Begin is called when an upload starts; the function it returns, when it
 	// ends. The box doesn't count as idle in between.
 	Begin func() (end func())
-	// Free returns the free bytes of the partition. Nil: ask the system.
-	Free func(dir string) (uint64, error)
 }
 
 // Clean removes the leftovers of uploads that were interrupted by a power cut
@@ -99,9 +97,6 @@ func (u *Uploader) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *Uploader) free() (uint64, error) {
-	if u.Free != nil {
-		return u.Free(u.TmpDir)
-	}
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(u.TmpDir, &st); err != nil {
 		return 0, err
@@ -252,6 +247,32 @@ func (u *Uploader) store(work, rel string, src io.Reader) error {
 
 // move puts the received files into the music folder.
 func (u *Uploader) move(work, folder string, files []string) error {
+	// Check all first: a bad name adds nothing.
+	for _, rel := range files {
+		ok, err := u.inside(path.Dir(path.Join(folder, rel)))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return bad("bad_path", "The name %q leads outside the music folder.", path.Join(folder, rel))
+		}
+	}
+	// Nothing in the music is overwritten, so undo can't lose anything either.
+	var exist []string
+	for _, rel := range files {
+		name := path.Join(folder, rel)
+		_, err := os.Lstat(filepath.Join(u.MusicDir, filepath.FromSlash(name)))
+		if err == nil {
+			exist = append(exist, name)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if len(exist) > 0 {
+		sort.Strings(exist)
+		return &problem{status: http.StatusConflict, Code: "exists", Files: exist,
+			Msg: "These files already exist: " + strings.Join(exist, ", ") + ". Delete them first to replace them."}
+	}
 	var moved []string
 	for _, rel := range files {
 		target := filepath.Join(u.MusicDir, filepath.FromSlash(path.Join(folder, rel)))
@@ -270,6 +291,29 @@ func (u *Uploader) move(work, folder string, files []string) error {
 		moved = append(moved, target)
 	}
 	return nil
+}
+
+// inside says whether a folder below the music folder, which may not exist
+// yet, is really inside it once symbolic links are followed.
+func (u *Uploader) inside(rel string) (bool, error) {
+	root, err := filepath.EvalSymlinks(u.MusicDir)
+	if err != nil {
+		return false, err
+	}
+	for dir := filepath.FromSlash(rel); ; dir = filepath.Dir(dir) {
+		p := filepath.Join(root, dir)
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			continue // to be created: the folder it goes into decides
+		}
+		p, err := filepath.EvalSymlinks(p)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil // a link to nowhere
+		}
+		if err != nil {
+			return false, err
+		}
+		return p == root || strings.HasPrefix(p, root+string(filepath.Separator)), nil
+	}
 }
 
 func (u *Uploader) undo(moved []string) {

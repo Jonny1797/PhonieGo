@@ -359,8 +359,8 @@ func TestUploadingDoesNotInterruptPlayback(t *testing.T) {
 	ev := b.events()
 	next(t, ev)
 	before := playing(t, b, ev)
-	for i := 0; i < 3; i++ {
-		if r := b.upload(t, "More", upFile{"a.flac", song(t)}); r.Status != 200 {
+	for _, name := range []string{"a.flac", "b.flac", "c.flac"} {
+		if r := b.upload(t, "More", upFile{name, song(t)}); r.Status != 200 {
 			t.Fatalf("upload: %+v", r)
 		}
 	}
@@ -371,5 +371,53 @@ func TestUploadingDoesNotInterruptPlayback(t *testing.T) {
 	}
 	if !b.browse(t, "More").hasSong("More/a.flac") {
 		t.Fatal("the upload didn't appear")
+	}
+}
+
+func TestUploadCannotFollowALinkOutOfTheMusicFolder(t *testing.T) {
+	data, music := setup(t)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(music, "Link")); err != nil {
+		t.Fatal(err)
+	}
+	b := start(t, data, music)
+	s := song(t)
+	for _, c := range []struct{ folder, name string }{{"Link", "a.flac"}, {"Link/New", "a.flac"}, {"", "Link/a.flac"}} {
+		// The good file comes first: it must not stay behind either.
+		r := b.upload(t, c.folder, upFile{"good.flac", s}, upFile{c.name, s})
+		if r.Status != http.StatusBadRequest {
+			t.Errorf("folder %q, file %q: status %d, want 400", c.folder, c.name, r.Status)
+		}
+	}
+	if got := tree(t, outside); len(got) != 0 {
+		t.Errorf("files outside the music folder: %v", got)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Errorf("folders outside the music folder: %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(music, "good.flac")); err == nil {
+		t.Error("a part of the refused upload stayed in the music")
+	}
+}
+
+func TestUploadRefusesFilesThatExistAndNamesThem(t *testing.T) {
+	data, music := setup(t)
+	old, err := os.ReadFile(filepath.Join(music, "Story/01.flac"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := start(t, data, music)
+	r := b.upload(t, "Story", upFile{"new.flac", song(t)}, upFile{"01.flac", []byte("other")})
+	if r.Status != http.StatusConflict || len(r.Files) != 1 || r.Files[0] != "Story/01.flac" {
+		t.Fatalf("want 409 that names Story/01.flac: %+v", r)
+	}
+	if now, _ := os.ReadFile(filepath.Join(music, "Story/01.flac")); !bytes.Equal(now, old) {
+		t.Error("the file in the music was overwritten")
+	}
+	if _, err := os.Stat(filepath.Join(music, "Story/new.flac")); err == nil {
+		t.Error("a part of the refused upload was added")
+	}
+	if left := tree(t, filepath.Join(data, "uploads")); len(left) != 0 {
+		t.Errorf("leftovers: %v", left)
 	}
 }

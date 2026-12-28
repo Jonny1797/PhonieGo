@@ -59,7 +59,7 @@
 
 ## Uploads
 
-- `POST /api/upload` (`internal/upload`) takes a multipart form: first the field `folder` (new or existing folder of the music, empty for the top), then files. A file name may be a relative path such as `Album/01.mp3` (what a browser sends for a whole folder); Go's `Part.FileName` drops the folders, so the raw header is read.
+- `POST /api/upload` (`internal/upload`) takes a multipart form: first the field `folder` (new or existing folder of the music, empty for the top), then files. A file name may be a relative path such as `Album/01.mp3` (what a browser sends for a whole folder); Go's `Part.FileName` drops the folders, so the raw header is read. A folder that is a symbolic link out of the music folder is refused (400), as when deleting. Files that exist are never overwritten: the whole upload is refused (409 `exists`, with their names in `files`).
 - Files are streamed to `<data>/uploads/up-*`, never held in memory, and moved into the music folder only when the whole form has arrived; then `Library.Rescan` runs and the request returns, so the new music is listed at once. Any failure, including a lost connection, removes the temporary folder, and the box empties `<data>/uploads` at the start (power cut).
 - Accepted: mp3, m4a, flac, ogg, opus, and images called `cover.jpg|png|webp`. Otherwise 415 with `error: unsupported_files` and `files` naming all of them. Names must be relative, without `..`, empty or dot-leading parts, or `\`: 400 `bad_path`.
 - `-min-free-mb` (default 200) is the space that stays free on the data partition: 507 `storage_full` up front (from the content length) or while streaming. Tests set it huge to trigger this.
