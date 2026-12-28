@@ -129,7 +129,7 @@ Children use the cards and buttons, adults use the web UI.
 - Updates are one command over SSH, `phoniego update`: it downloads and checks the latest GitHub release, makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. If the new version doesn't start properly, it goes back to the previous one. Going back by hand is a separate command. OS updates can't be undone.
 - If the settings file is invalid after a hand edit, the box starts with the last working settings and shows the error in the web UI. The edited file is kept.
 - Logs are kept in memory only. The web UI can download the current log.
-- Wi-Fi can be set up in the web UI. A box without a working Wi-Fi connection opens its own hotspot, so that the web UI can be reached. Until this exists, Wi-Fi is changed over SSH.
+- Wi-Fi can be set up in the web UI. By default, a box opens its own hotspot when no known Wi-Fi is nearby, so that the web UI can be reached. This can be changed in the settings. Until this exists, Wi-Fi is changed over SSH.
 - No migration of existing cards or settings.
 
 ## Scope
@@ -142,6 +142,7 @@ Children use the cards and buttons, adults use the web UI.
 - Defining buttons in the web UI
 - Wi-Fi setup in the web UI with a fallback hotspot
 - WebDAV sync
+- Controlling the box from Home Assistant (how is still open)
 - Web radio and podcasts
 - Updates from the web UI
 - Our own ready-to-flash SD card image
