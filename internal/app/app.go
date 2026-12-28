@@ -15,6 +15,7 @@ import (
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
+	"github.com/Jonny1797/PhonieGo/internal/library"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
 	"github.com/Jonny1797/PhonieGo/internal/settings"
 	"github.com/Jonny1797/PhonieGo/internal/store"
@@ -113,11 +114,12 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 			log.Print(err)
 		}
 	}
+	lib := library.New(cmdConn)
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
 		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath,
 		MPD: cmdConn, MPDEvents: evConn,
-		Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: power,
+		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: power,
 		WaitForSound: waitForSound,
 	})
 	if err != nil {
@@ -130,7 +132,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, simReader, simClock)}
+	srv := &http.Server{Handler: web.Handler(b, lib, simReader, simClock)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

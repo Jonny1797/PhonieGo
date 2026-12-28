@@ -272,6 +272,10 @@ func TestCommandCardsAreIgnoredDuringTheStartupSound(t *testing.T) {
 	b := start(t, data, music)
 	ev := b.events()
 	waitFor(t, ev, "the startup sound", func(s state) bool { return s.Starting })
+	// Paused, the short sound can't end before the card is placed.
+	if st := mpdStatus(t, data, "pause 1"); st["state"] != "pause" {
+		t.Fatalf("the startup sound should be paused, got %v", st)
+	}
 	b.post("/dev/clock", "advance", "1h") // past the power-on window: only the sound counts
 	b.post("/dev/place", "id", "OFF")
 	s := waitFor(t, ev, "the card on the reader", func(s state) bool { return s.CardOnReader == "OFF" })

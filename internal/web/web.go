@@ -3,6 +3,7 @@ package web
 
 import (
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
+	"github.com/Jonny1797/PhonieGo/internal/library"
 	"github.com/Jonny1797/PhonieGo/internal/store"
 )
 
@@ -20,7 +22,7 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler {
+func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.SimClock) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
@@ -41,6 +43,31 @@ func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler 
 				return
 			}
 		}
+	})
+	mux.HandleFunc("GET /api/library/folders", func(w http.ResponseWriter, r *http.Request) {
+		v, err := lib.Folders()
+		writeJSON(w, v, err)
+	})
+	mux.HandleFunc("GET /api/library/albums", func(w http.ResponseWriter, r *http.Request) {
+		v, err := lib.Albums()
+		writeJSON(w, v, err)
+	})
+	mux.HandleFunc("GET /api/library/songs", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		var v []library.Song
+		var err error
+		if q.Has("folder") {
+			v, err = lib.FolderSongs(q.Get("folder"))
+		} else if q.Has("album") {
+			v, err = lib.AlbumSongs(q.Get("album"), q.Get("album_artist"))
+		} else {
+			http.Error(w, "folder or album is required", http.StatusBadRequest)
+			return
+		}
+		if v == nil {
+			v = []library.Song{}
+		}
+		writeJSON(w, v, err)
 	})
 	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.FormValue("value"))
@@ -76,19 +103,42 @@ func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler 
 		mux.HandleFunc("POST /dev/lift", func(w http.ResponseWriter, r *http.Request) {
 			reader.Lift(r.FormValue("id"))
 		})
+		// The tests check the playing order with this.
+		mux.HandleFunc("GET /dev/queue", func(w http.ResponseWriter, r *http.Request) {
+			v, err := lib.Queue()
+			writeJSON(w, v, err)
+		})
 		mux.HandleFunc("POST /dev/register", func(w http.ResponseWriter, r *http.Request) {
-			id, folder := r.FormValue("id"), r.FormValue("folder")
-			var cmds []string
-			if c := r.FormValue("commands"); c != "" {
-				cmds = strings.Split(c, ",")
-			}
-			if id == "" || (folder == "" && len(cmds) == 0) {
-				http.Error(w, "id and a folder or commands are required", http.StatusBadRequest)
+			id, typ := r.FormValue("id"), r.FormValue("type")
+			if id == "" {
+				http.Error(w, "id is required", http.StatusBadRequest)
 				return
 			}
-			card := store.Card{Commands: cmds}
-			if folder != "" {
-				card.Music = &store.Music{Type: "folder", Path: folder}
+			var card store.Card
+			if c := r.FormValue("commands"); c != "" {
+				card.Commands = strings.Split(c, ",")
+			}
+			if typ == "" && (r.FormValue("folder") != "" || len(card.Commands) == 0) {
+				typ = "folder"
+			}
+			// Without a type or folder, the card only has commands.
+			if typ != "" {
+				music := store.Music{Type: typ}
+				switch typ {
+				case "folder", "song":
+					music.Path = r.FormValue(typ)
+				case "album":
+					music.Album, music.AlbumArtist = r.FormValue("album"), r.FormValue("album_artist")
+				default:
+					http.Error(w, "unknown type", http.StatusBadRequest)
+					return
+				}
+				// Each type names its music in the field of the same name.
+				if r.FormValue(typ) == "" {
+					http.Error(w, typ+" is required", http.StatusBadRequest)
+					return
+				}
+				card.Music = &music
 			}
 			if err := card.Validate(); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -110,4 +160,13 @@ func Handler(b *box.Box, reader *hw.SimReader, clock *hw.SimClock) http.Handler 
 		})
 	}
 	return mux
+}
+
+func writeJSON(w http.ResponseWriter, v any, err error) {
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
 }
