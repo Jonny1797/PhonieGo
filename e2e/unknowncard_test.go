@@ -82,4 +82,11 @@ func TestARegisteredCardNeverMakesAnOffer(t *testing.T) {
 	if s.UnknownCard != "" {
 		t.Fatalf("offer: %q", s.UnknownCard)
 	}
+	// A card that starts music clears the offer anyway; a broken card doesn't.
+	b.post("/dev/register", "id", "G", "folder", "Gone")
+	b.post("/dev/place", "id", "G")
+	s = waitFor(t, ev, "broken card", func(s state) bool { return s.BrokenCard == "G" })
+	if s.UnknownCard != "" {
+		t.Fatalf("offer for a broken card: %q", s.UnknownCard)
+	}
 }
