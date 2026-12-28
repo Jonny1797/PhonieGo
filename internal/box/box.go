@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/hw"
@@ -158,6 +159,8 @@ type Box struct {
 	// idleSince is the box clock's time from which the box counts as idle:
 	// the last use or the last moment something played.
 	idleSince time.Time
+	// uploads counts the uploads that are running.
+	uploads atomic.Int32
 	// pad turns the buttons into commands.
 	pad *buttonPad
 
@@ -294,10 +297,21 @@ func (b *Box) Used() { b.idleSince = b.cfg.Clock.Now() }
 // UsedByAPI restarts the idle time for an action of a web client.
 func (b *Box) UsedByAPI() { b.Do(b.Used) }
 
+// UploadStarted tells the box that an upload runs, which keeps it from
+// shutting down as idle. The returned function ends it and restarts the idle
+// time.
+func (b *Box) UploadStarted() (done func()) {
+	b.uploads.Add(1)
+	return func() {
+		b.uploads.Add(-1)
+		b.UsedByAPI()
+	}
+}
+
 // idleDue says whether the box has been idle for the configured time.
 func (b *Box) idleDue() bool {
 	m := b.cfg.Settings.IdleShutdownMinutes
-	return m > 0 && !b.state.PowerOff && !b.state.ShuttingDown && !b.state.Starting &&
+	return m > 0 && b.uploads.Load() == 0 && !b.state.PowerOff && !b.state.ShuttingDown && !b.state.Starting &&
 		!b.cfg.Clock.Now().Before(b.idleSince.Add(time.Duration(m)*time.Minute))
 }
 

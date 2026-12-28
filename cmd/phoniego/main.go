@@ -25,6 +25,7 @@ func main() {
 	gpio := flag.String("gpio", "", "GPIO chip of the buttons, such as /dev/gpiochip0 (default: simulated buttons)")
 	usedPins := flag.String("used-pins", "", "GPIO pins that buttons must not use, as PIN=WHAT,PIN=WHAT (default: those of the tested box)")
 	powerOff := flag.String("power-off", "", "program that switches the system off (default: none)")
+	minFree := flag.Int("min-free-mb", 200, "space in MB that uploads leave free on the data partition")
 	flag.Parse()
 	if *music == "" {
 		*music = filepath.Join(*data, "music")
@@ -49,7 +50,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
-		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff},
+		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff, MinFreeMB: *minFree},
 		func(addr string) {
 			note := ""
 			if *spi == "" {

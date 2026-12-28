@@ -56,3 +56,12 @@
 - `GET /api/library/browse?folder=` lists the folders directly in a folder (`path`, `name`, `file`) and its songs. `file` is the first song in it, in natural path order, subfolders included; the web UI takes the cover from it. Albums from `/api/library/albums` have such a `file` too.
 - `GET /api/library/search?q=` finds folders (by name), albums (by name or album artist) and songs (by title, artist, album, file name or folder), ignoring case, in one read of MPD's database. A folder and an album of the same name are separate entries. At most 100 songs; an empty query finds nothing.
 - `POST /api/play` takes `folder`, or `album` and `album_artist`, and optionally `song` (a file of it) to start from. The whole folder or album is queued. `Box.PlayMusic` keeps the resume position of the card whose music it replaces and leaves `state.card` empty: music from the web UI has no position of its own. A missing folder, album or song gives 400.
+
+## Uploads
+
+- `POST /api/upload` (`internal/upload`) takes a multipart form: first the field `folder` (new or existing folder of the music, empty for the top), then files. A file name may be a relative path such as `Album/01.mp3` (what a browser sends for a whole folder); Go's `Part.FileName` drops the folders, so the raw header is read.
+- Files are streamed to `<data>/uploads/up-*`, never held in memory, and moved into the music folder only when the whole form has arrived; then `Library.Rescan` runs and the request returns, so the new music is listed at once. Any failure, including a lost connection, removes the temporary folder, and the box empties `<data>/uploads` at the start (power cut).
+- Accepted: mp3, m4a, flac, ogg, opus, and images called `cover.jpg|png|webp`. Otherwise 415 with `error: unsupported_files` and `files` naming all of them. Names must be relative, without `..`, empty or dot-leading parts, or `\`: 400 `bad_path`.
+- `-min-free-mb` (default 200) is the space that stays free on the data partition: 507 `storage_full` up front (from the content length) or while streaming. Tests set it huge to trigger this.
+- `Box.UploadStarted` counts running uploads: `idleDue` is false meanwhile, and the idle time restarts when the upload ends.
+- The screen (`web/src/Upload.svelte`) opens from Music; progress comes from `XMLHttpRequest`'s upload events (`fetch` has none).

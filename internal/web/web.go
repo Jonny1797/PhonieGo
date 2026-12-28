@@ -43,7 +43,7 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
@@ -140,6 +140,7 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw
 		}
 		w.Write(c.Data)
 	})
+	mux.Handle("POST /api/upload", up)
 	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.FormValue("value"))
 		if err != nil {

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
 )
@@ -44,6 +45,25 @@ type Library struct{ mpd, covers *mpd.Client }
 
 // New creates a library on an MPD connection.
 func New(c *mpd.Client) *Library { return &Library{mpd: c} }
+
+// Rescan makes MPD look for new and removed files and returns when it is
+// done. Playback goes on meanwhile.
+func (l *Library) Rescan() error {
+	if _, err := l.mpd.Do("update"); err != nil {
+		return err
+	}
+	for i := 0; i < 1200; i++ {
+		st, err := l.mpd.Map("status")
+		if err != nil {
+			return err
+		}
+		if _, scanning := st["updating_db"]; !scanning {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return errors.New("the library scan takes too long")
+}
 
 // parse turns MPD's response into songs and folders.
 func parse(ps []mpd.Pair) (songs []Song, folders []string) {

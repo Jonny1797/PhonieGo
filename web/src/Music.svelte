@@ -3,6 +3,7 @@
   import { t } from './i18n'
   import Icon from './Icon.svelte'
   import Tile from './Tile.svelte'
+  import Upload from './Upload.svelte'
 
   interface Folder { path: string; name: string; file: string }
   interface Album { album: string; album_artist: string; songs: number; file: string }
@@ -18,6 +19,7 @@
   let query = $state('')
   let found = $state<Search | null>(null)
   let failed = $state(false)
+  let uploading = $state(false)
 
   async function load<T>(url: string): Promise<T | null> {
     try {
@@ -85,8 +87,14 @@
 </script>
 
 <div class="music">
+  {#if uploading}
+    <Upload folder={place.kind === 'folder' ? place.path : ''}
+      ondone={() => { show({ kind: 'folder', path: place.kind === 'folder' ? place.path : '' }); showAlbums() }}
+      onclose={() => (uploading = false)} />
+  {:else}
   <div class="search">
     <input type="search" bind:value={query} oninput={onInput} placeholder={t('music.search')} aria-label={t('music.search')} />
+    <button class="add" onclick={() => (uploading = true)}>{t('upload.open')}</button>
   </div>
 
   {#if failed}<p class="placeholder" role="alert">{t('music.failed')}</p>{/if}
@@ -174,5 +182,6 @@
         <p class="placeholder">{t('music.empty')}</p>
       {/if}
     {/if}
+  {/if}
   {/if}
 </div>

@@ -21,6 +21,7 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
 	"github.com/Jonny1797/PhonieGo/internal/settings"
 	"github.com/Jonny1797/PhonieGo/internal/store"
+	"github.com/Jonny1797/PhonieGo/internal/upload"
 	"github.com/Jonny1797/PhonieGo/internal/web"
 )
 
@@ -55,6 +56,9 @@ type Options struct {
 	// buttons must not use: pin number to what uses it. Nil: those of the
 	// tested box.
 	UsedPins map[int]string
+	// MinFreeMB is the space on the data partition that uploads leave free,
+	// so that cards and resume positions can still be saved.
+	MinFreeMB int
 	// PowerOff is the program that switches the system off. Empty: a shutdown
 	// is only recorded.
 	PowerOff string
@@ -176,7 +180,15 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, simReader, simButtons, simClock)}
+	up := &upload.Uploader{
+		MusicDir: o.MusicDir, TmpDir: filepath.Join(o.DataDir, "uploads"),
+		MinFree: uint64(o.MinFreeMB) << 20, Rescan: lib.Rescan, Begin: b.UploadStarted,
+	}
+	// Leftovers of an upload that a restart or power cut interrupted.
+	if err := up.Clean(); err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: web.Handler(b, lib, up, simReader, simButtons, simClock)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

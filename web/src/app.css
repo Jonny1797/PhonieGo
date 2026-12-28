@@ -64,7 +64,15 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .bar .thin { position: absolute; left: 18px; right: 18px; bottom: 0; height: 3px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .bar .thin i { display: block; height: 100%; background: var(--accent); }
 
-.music .search input { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.music .search { display: flex; gap: 8px; align-items: center; }
+.music .search .add, .upload .btn { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; flex: none; cursor: pointer; }
+.upload .field { display: grid; gap: 4px; margin: 8px 0; }
+.upload .field input { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.upload .pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.upload .btn input { display: none; }
+.upload progress { width: 100%; accent-color: var(--accent); }
+.upload .problem { margin-top: 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); overflow-wrap: anywhere; }
+.music .search input { flex: 1; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
 .music h2 { font-size: 18px; margin: 14px 0 8px; }
 .seg { display: flex; gap: 4px; margin: 12px 0; padding: 4px; background: var(--surface); border-radius: 999px; border: 1px solid var(--line); }
 .seg button { flex: 1; padding: 6px; border-radius: 999px; color: var(--muted); font-weight: 600; }
