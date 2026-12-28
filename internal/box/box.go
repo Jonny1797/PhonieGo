@@ -5,6 +5,7 @@ package box
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -30,8 +31,12 @@ type State struct {
 	Card         string `json:"card"`     // card that started the current music
 	CardOnReader string `json:"card_on_reader"`
 	BrokenCard   string `json:"broken_card"` // card whose music no longer exists
-	Volume       int    `json:"volume"`
-	Song         *Song  `json:"song"`
+	// UnknownCard is the last placed card that isn't registered.
+	UnknownCard string `json:"unknown_card"`
+	// CardMode is "hold" or "tap".
+	CardMode string `json:"card_mode"`
+	Volume   int    `json:"volume"`
+	Song     *Song  `json:"song"`
 	// Starting is true while the startup sound plays; a card on the reader
 	// waits for its end.
 	Starting bool `json:"starting"`
@@ -49,6 +54,17 @@ const startupTimeout = 10 * time.Second
 // powerOnWindow is how long after the start a card counts as lying on the
 // reader since power-on.
 const powerOnWindow = 5 * time.Second
+
+// liftDelay is how long a card must be gone to count as removed in hold mode,
+// so that a brief misread doesn't interrupt the music.
+const liftDelay = time.Second
+
+// tickInterval is how often the real clock is checked for a card that counts
+// as removed and for the end of the error sound.
+const tickInterval = 100 * time.Millisecond
+
+// errorSoundTimeout ends the wait for the error sound.
+const errorSoundTimeout = 10 * time.Second
 
 // shutdownSoundTimeout ends the wait for the shutdown sound.
 const shutdownSoundTimeout = 10 * time.Second
@@ -77,7 +93,18 @@ type Config struct {
 	StartupSound string
 	// ShutdownSound is the absolute path of the shutdown sound file.
 	ShutdownSound string
+	// ErrorSound is the absolute path of the error sound file.
+	ErrorSound string
+	// SettingsFile and LastWorkingSettingsFile are where settings are saved.
+	SettingsFile            string
+	LastWorkingSettingsFile string
 }
+
+// Errors of SetCardMode.
+var (
+	ErrInvalidCardMode = errors.New("card mode must be hold or tap")
+	ErrSettingsInvalid = errors.New("the settings file is invalid: fix it and restart first")
+)
 
 // Box is the state owner.
 type Box struct {
@@ -87,6 +114,10 @@ type Box struct {
 	waiting *waitingCard // nil if no card waits for the library scan
 	// powerOnUntil ends the time in which placed cards count as present at power-on.
 	powerOnUntil time.Time
+	// lift is a card that was removed in hold mode and may be placed again.
+	lift *pendingLift
+	// errSound is set while the error sound plays over the music.
+	errSound *errorSound
 
 	events chan func()
 	done   chan struct{}
@@ -94,6 +125,21 @@ type Box struct {
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
 	cur  []byte // published state as JSON, only written by the event goroutine
+}
+
+type pendingLift struct {
+	id string
+	at time.Time
+}
+
+// errorSound remembers what played before the error sound, to continue it.
+type errorSound struct {
+	id       string // MPD's ID of the error sound
+	playback string // play, pause or stop before it
+	song     *Song
+	songID   string
+	elapsed  string
+	started  time.Time
 }
 
 // waitingCard is a placed card whose music starts when the library scan ends.
@@ -113,6 +159,7 @@ func New(cfg Config) (*Box, error) {
 		subs: map[chan []byte]struct{}{}}
 	b.state.Playback = "stop"
 	b.state.SettingsError = cfg.SettingsError
+	b.state.CardMode = cfg.Settings.CardMode
 	b.refresh()
 	return b, nil
 }
@@ -134,22 +181,32 @@ func (b *Box) Run() {
 	go b.watchMPD()
 	b.start()
 	b.refresh()
+	tick := time.NewTicker(tickInterval)
+	defer tick.Stop()
 	for {
 		select {
 		case fn := <-b.events:
 			fn()
-			b.finishStartup()
-			b.playWaiting()
-			b.refresh()
+			b.afterEvent()
 		case ev := <-b.cfg.Reader.Events():
 			b.onCard(ev)
-			b.finishStartup()
-			b.playWaiting()
-			b.refresh()
+			b.afterEvent()
+		case <-tick.C:
+			if b.lift != nil || b.errSound != nil {
+				b.afterEvent()
+			}
 		case <-b.done:
 			return
 		}
 	}
+}
+
+func (b *Box) afterEvent() {
+	b.checkLift()
+	b.checkErrorSound()
+	b.finishStartup()
+	b.playWaiting()
+	b.refresh()
 }
 
 // Close stops Run.
@@ -229,7 +286,14 @@ func (b *Box) onCard(ev hw.CardEvent) {
 		if b.state.CardOnReader == ev.ID {
 			b.state.CardOnReader = ""
 		}
+		// Hold mode: the card counts as removed after liftDelay.
+		if b.cfg.Settings.CardMode == settings.HoldMode && b.state.Card == ev.ID {
+			b.lift = &pendingLift{id: ev.ID, at: b.cfg.Clock.Now()}
+		}
 		return
+	}
+	if b.lift != nil && b.lift.id == ev.ID {
+		b.lift = nil // a misread
 	}
 	b.state.CardOnReader = ev.ID
 	if b.state.PowerOff {
@@ -240,10 +304,13 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	card, ok := b.cards[ev.ID]
 	if !ok {
 		log.Printf("unknown card %q", ev.ID)
+		b.state.UnknownCard = ev.ID
+		b.playErrorSound()
 		return
 	}
 	if err := card.Validate(); err != nil {
 		log.Printf("card %q: %v", ev.ID, err)
+		b.playErrorSound()
 		return
 	}
 	atPowerOn := b.state.Starting || b.cfg.Clock.Now().Before(b.powerOnUntil)
@@ -257,7 +324,136 @@ func (b *Box) onCard(ev hw.CardEvent) {
 		b.runCommands(ev.ID, card.Commands)
 		return
 	}
+	if ev.ID == b.state.Card && !b.state.Starting && b.placedAgain() {
+		return
+	}
 	b.waiting = &waitingCard{id: ev.ID, music: *card.Music, commands: card.Commands}
+}
+
+// placedAgain handles the card that started the current music being placed
+// again. In tap mode that toggles between pause and resume, in hold mode it
+// continues a pause. It returns false if nothing plays, so that the card
+// starts its music.
+func (b *Box) placedAgain() bool {
+	c := b.cfg.MPD
+	b.endErrorSound()
+	st, err := c.Map("status")
+	if err != nil || (st["state"] != "play" && st["state"] != "pause") {
+		return false
+	}
+	// The latest action wins: a card that waited for the scan doesn't start.
+	b.waiting = nil
+	b.state.BrokenCard, b.state.UnknownCard = "", ""
+	switch {
+	case st["state"] == "pause":
+		_, err = c.Do("pause", "0")
+	case b.cfg.Settings.CardMode == settings.TapMode:
+		_, err = c.Do("pause", "1")
+	}
+	if err != nil {
+		log.Printf("card %q placed again: %v", b.state.Card, err)
+	}
+	return true
+}
+
+// checkLift pauses the music of a card that has been gone for liftDelay.
+func (b *Box) checkLift() {
+	l := b.lift
+	if l == nil || b.cfg.Clock.Now().Before(l.at.Add(liftDelay)) {
+		return
+	}
+	b.lift = nil
+	// Only music that this card started stops with it.
+	if b.cfg.Settings.CardMode != settings.HoldMode || b.state.Card != l.id || b.state.Starting {
+		return
+	}
+	if st, err := b.cfg.MPD.Map("status"); err == nil && st["state"] == "play" {
+		if _, err := b.cfg.MPD.Do("pause", "1"); err != nil {
+			log.Printf("pausing after card %q was removed: %v", l.id, err)
+		}
+	}
+}
+
+// playErrorSound plays the error sound over the music, which continues
+// afterwards from where it was.
+func (b *Box) playErrorSound() {
+	if b.cfg.ErrorSound == "" || b.state.Starting || b.state.PowerOff || b.errSound != nil {
+		return
+	}
+	c := b.cfg.MPD
+	st, err := c.Map("status")
+	if err != nil {
+		return
+	}
+	e := &errorSound{playback: st["state"], started: time.Now()}
+	args := []string{"file://" + b.cfg.ErrorSound}
+	if e.playback == "play" || e.playback == "pause" {
+		cs, err := c.Map("currentsong")
+		if err != nil || cs["Id"] == "" {
+			return
+		}
+		e.songID, e.elapsed = cs["Id"], st["elapsed"]
+		e.song = &Song{File: cs["file"], Title: cs["Title"]}
+		// Before the current song: it goes on when the error sound ends.
+		args = append(args, cs["Pos"])
+	} else {
+		e.playback = "stop"
+		if _, err := c.Do("clear"); err != nil {
+			return
+		}
+	}
+	ps, err := c.Do("addid", args...)
+	if err != nil {
+		log.Printf("error sound: %v", err)
+		return
+	}
+	for _, p := range ps {
+		if p.Key == "Id" {
+			e.id = p.Value
+		}
+	}
+	if _, err := c.Do("playid", e.id); err != nil {
+		log.Printf("error sound: %v", err)
+		c.Do("deleteid", e.id)
+		return
+	}
+	b.errSound = e
+}
+
+// checkErrorSound continues the music once the error sound has ended.
+func (b *Box) checkErrorSound() {
+	e := b.errSound
+	if e == nil {
+		return
+	}
+	st, err := b.cfg.MPD.Map("status")
+	if err == nil && st["state"] == "play" && st["songid"] == e.id && time.Since(e.started) < errorSoundTimeout {
+		return
+	}
+	b.endErrorSound()
+}
+
+// endErrorSound stops the error sound if it still plays and continues the
+// music where it was.
+func (b *Box) endErrorSound() {
+	e := b.errSound
+	if e == nil {
+		return
+	}
+	b.errSound = nil
+	c := b.cfg.MPD
+	// If the sound still plays, MPD goes on with the music after removing it.
+	c.Do("deleteid", e.id)
+	if e.playback == "stop" {
+		c.Do("clear")
+		return
+	}
+	if e.playback == "pause" {
+		c.Do("pause", "1")
+	}
+	if _, err := c.Do("seekid", e.songID, e.elapsed); err != nil {
+		log.Printf("continuing after the error sound: %v", err)
+	}
 }
 
 func (b *Box) runCommands(id string, cmds []string) {
@@ -275,6 +471,7 @@ func (b *Box) RunCommand(name string) error {
 		// Before asking MPD anything: the box must switch off without it, too.
 		return b.shutdown()
 	case "play_pause", "next", "previous":
+		b.endErrorSound()
 		// The startup sound isn't music: pausing it would keep a card on
 		// the reader waiting.
 		if b.state.Starting {
@@ -335,6 +532,7 @@ func atoi(s string) (int, bool) {
 func (b *Box) shutdown() error {
 	// A card that still waits must not start its music after the shutdown.
 	b.waiting = nil
+	b.errSound = nil
 	b.endStartup()
 	if err := store.Save(b.cfg.CardsFile, b.cards); err != nil {
 		log.Printf("shutdown: saving cards: %v", err)
@@ -391,6 +589,7 @@ func (b *Box) playWaiting() {
 		if err == nil && len(songs) == 0 {
 			log.Printf("card %q: its music no longer exists", w.id)
 			b.state.BrokenCard = w.id
+			b.playErrorSound()
 			return
 		}
 		// Commands run only now: a broken card leaves the current music alone.
@@ -404,7 +603,7 @@ func (b *Box) playWaiting() {
 		return
 	}
 	b.state.Card = w.id
-	b.state.BrokenCard = ""
+	b.state.BrokenCard, b.state.UnknownCard = "", ""
 }
 
 // songsOf returns the songs a card's music stands for, in playing order.
@@ -426,6 +625,7 @@ func (b *Box) songsOf(m store.Music) ([]library.Song, error) {
 
 func (b *Box) play(songs []library.Song) error {
 	c := b.cfg.MPD
+	b.errSound = nil // the queue is cleared
 	if _, err := c.Do("clear"); err != nil {
 		return err
 	}
@@ -449,6 +649,30 @@ func (b *Box) Register(id string, c store.Card) error {
 		return err
 	}
 	b.cards = next
+	if b.state.Card == id {
+		// The music that plays isn't the card's music any more.
+		b.state.Card = ""
+	}
+	return nil
+}
+
+// SetCardMode changes the card mode and saves it. Playback goes on. Call from Do.
+func (b *Box) SetCardMode(mode string) error {
+	if mode != settings.HoldMode && mode != settings.TapMode {
+		return ErrInvalidCardMode
+	}
+	// The file the owner edited by hand must not be overwritten.
+	if b.cfg.SettingsError != "" {
+		return ErrSettingsInvalid
+	}
+	s := b.cfg.Settings
+	s.CardMode = mode
+	if err := settings.Save(b.cfg.SettingsFile, b.cfg.LastWorkingSettingsFile, s); err != nil {
+		return err
+	}
+	b.cfg.Settings = s
+	b.state.CardMode = mode
+	b.lift = nil
 	return nil
 }
 
@@ -470,7 +694,10 @@ func (b *Box) refresh() {
 				b.state.Song = &Song{File: cs["file"], Title: cs["Title"]}
 			}
 		}
-		if b.state.Playback == "stop" {
+		if b.errSound != nil {
+			// The music goes on after the error sound: show it as playing.
+			b.state.Playback, b.state.Song = b.errSound.playback, b.errSound.song
+		} else if b.state.Playback == "stop" {
 			b.state.Card = ""
 		}
 	}

@@ -30,6 +30,9 @@ var startupSound []byte
 //go:embed shutdown.flac
 var shutdownSound []byte
 
+//go:embed error.flac
+var errorSound []byte
+
 // Options configure a run.
 type Options struct {
 	DataDir  string
@@ -77,7 +80,9 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return fmt.Errorf("scan music folder: %w", err)
 	}
 
-	cfg, cfgErr := settings.Load(filepath.Join(o.DataDir, "settings.json"), filepath.Join(o.DataDir, "settings.last-working.json"))
+	settingsPath := filepath.Join(o.DataDir, "settings.json")
+	lastWorkingPath := filepath.Join(o.DataDir, "settings.last-working.json")
+	cfg, cfgErr := settings.Load(settingsPath, lastWorkingPath)
 	if cfgErr != "" {
 		log.Printf("settings: %s", cfgErr)
 	}
@@ -87,6 +92,11 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	}
 	shutdownPath := filepath.Join(o.DataDir, "shutdown.flac")
 	if err := store.WriteFileAtomic(shutdownPath, shutdownSound); err != nil {
+		return err
+	}
+
+	errorPath := filepath.Join(o.DataDir, "error.flac")
+	if err := store.WriteFileAtomic(errorPath, errorSound); err != nil {
 		return err
 	}
 
@@ -117,7 +127,8 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	lib := library.New(cmdConn)
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
-		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath,
+		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
+		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: power,
 		WaitForSound: waitForSound,

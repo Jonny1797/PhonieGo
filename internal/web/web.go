@@ -4,6 +4,7 @@ package web
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -77,6 +78,18 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 		}
 		b.Do(func() { err = b.SetVolume(v) })
 		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/card-mode", func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		b.Do(func() { err = b.SetCardMode(r.FormValue("value")) })
+		switch {
+		case errors.Is(err, box.ErrInvalidCardMode):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, box.ErrSettingsInvalid):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
 			http.Error(w, err.Error(), 500)
 		}
 	})
@@ -157,6 +170,8 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 				return
 			}
 			clock.Advance(d)
+			// Lets the box notice that time has passed.
+			b.Do(func() {})
 		})
 	}
 	return mux

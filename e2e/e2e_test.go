@@ -42,6 +42,8 @@ type state struct {
 	Card         string `json:"card"`
 	CardOnReader string `json:"card_on_reader"`
 	BrokenCard   string `json:"broken_card"`
+	UnknownCard  string `json:"unknown_card"`
+	CardMode     string `json:"card_mode"`
 	Volume       int    `json:"volume"`
 	Starting     bool   `json:"starting"`
 	ShuttingDown bool   `json:"shutting_down"`
