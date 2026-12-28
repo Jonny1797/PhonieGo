@@ -1,6 +1,6 @@
 # PhonieGo: idea
 
-Status: design decided, 2026-12-27. Only the throwaway [boot test](boot-test.md) and [web UI prototype](https://github.com/Jonny1797/PhonieGo/tree/prototype/web-ui/prototype/web-ui) are built.
+Status, 2026-12-28: the first version is being built, following the [spec](https://github.com/Jonny1797/PhonieGo/issues/1) and its tickets. This document gives the reasons and describes the later features.
 Everything under [Behaviour](#behaviour), [Scope](#scope) and [Technical direction](#technical-direction) is decided by the owner. Terms are defined in the [glossary](../GLOSSARY.md).
 
 ## What and why
@@ -68,11 +68,12 @@ Children use the cards and buttons, adults use the web UI.
 - There are no default buttons. The number of buttons, their pins and their commands are all settings. A box without buttons works too.
 - A single button or a button combination can have one command for a short press and another for a long press, with a configurable duration. Example: holding two buttons shuts the box down.
 - When a combination is pressed, the commands of its individual buttons don't run. A button that is part of a combination therefore acts on release.
-- Commands: play/pause, next, previous, volume up, volume down, shutdown. The sleep timer comes later. Cards can use the same commands.
+- Commands: play/pause, next, previous, volume up, volume down, shutdown. The [sleep timer](#sleep-timer) comes later. Cards can use the same commands.
 - "Previous" restarts the song if it is more than 3 seconds in or the first one. "Next" on the last song does nothing.
 - Volume buttons repeat while held if they have no long-press command.
 - Pins used by the HAT or the card reader are refused with a clear error.
-- The first version is configured in the settings file, later also in the web UI.
+- The first version is configured in the settings file.
+- Later, buttons can also be defined in the web UI: tap "Add button" and press the real button, and the box detects its pin. The pin can also be typed by hand. Changes apply immediately, without a restart.
 
 ### Playback and volume
 
@@ -86,6 +87,15 @@ Children use the cards and buttons, adults use the web UI.
 
 - A normal shutdown, then power off, from the web UI, a button or a card. A short sound confirms it, also when the box shuts down because it is idle.
 - The box shuts down when idle, by default after 30 minutes. The time can be changed or turned off. Every card, button or web UI action restarts it, and a running upload prevents the shutdown. An open web UI page alone doesn't count.
+
+### Sleep timer
+
+- The player in the web UI offers 15, 30, 45 and 60 minutes, shows the remaining time and can cancel the timer. This works without the PIN, like playback and volume.
+- Buttons and cards can use a "start sleep timer" command with its own duration. Using it again while the timer runs cancels the timer.
+- Pausing or changing cards doesn't stop the timer. Switching the box off clears it.
+- The music fades out over the last 30 seconds of the timer and then pauses. The volume then returns to its previous level. The box shuts down through the normal idle shutdown.
+- The card's resume position is saved from where the fade-out began.
+- Pressing a button or placing a card during the fade-out brings the volume back and cancels the timer.
 
 ### Web UI
 
@@ -126,9 +136,16 @@ Children use the cards and buttons, adults use the web UI.
 
 **First version:** local music, card reader with both card modes, buttons and combinations, volume limit, resume, per-card play options, idle shutdown, the web UI with PIN and in German and English, the install script, the update command, and the read-only system. The switch to read-only comes late, because it slows down development on the box.
 
-**Next:** Wi-Fi setup in the web UI with a fallback hotspot, WebDAV sync, sleep timer, defining buttons in the web UI.
+**Later:**
 
-**Nice to have:** web radio and podcasts, updates from the web UI, our own ready-to-flash SD card image.
+- Sleep timer
+- Defining buttons in the web UI
+- Wi-Fi setup in the web UI with a fallback hotspot
+- WebDAV sync
+- Web radio and podcasts
+- Updates from the web UI
+- Our own ready-to-flash SD card image
+- USB card readers that act like a keyboard, see [#33](https://github.com/Jonny1797/PhonieGo/issues/33)
 
 **Not planned:** Bluetooth, Samba, Spotify, kiosk display, multiple readers, battery level.
 
@@ -183,4 +200,4 @@ The [prototype](https://github.com/Jonny1797/PhonieGo/tree/prototype/web-ui/prot
 
 ## Next step
 
-The spec, based on this document and the prototype.
+Finish the open tickets of the [spec](https://github.com/Jonny1797/PhonieGo/issues/1), ending with the [release check on both boxes](https://github.com/Jonny1797/PhonieGo/issues/26). The later features get their own specs after that.
