@@ -122,6 +122,16 @@ Children use the cards and buttons, adults use the web UI.
 - It runs a few minutes after startup, then every few hours, and on demand with a "Sync now" button. A running sync delays the idle shutdown by at most an hour.
 - Upload and sync run in the background and never delay startup or interrupt playback.
 
+### Home Assistant
+
+- The box connects to an MQTT broker and announces itself through MQTT discovery, so Home Assistant adds it automatically. There is no separate Home Assistant integration to maintain.
+- It appears as individual controls, not as one media player: playback buttons, volume, current song, sleep timer and shutdown. They show as unavailable when the box is off or has no Wi-Fi.
+- It is off by default. The broker's address, user name and password are entered in the web UI settings, behind the PIN if one is set.
+- The maximum volume applies here too.
+- An action from Home Assistant restarts the idle time, like one from the web UI. Being connected alone doesn't count.
+- The box never waits for the broker. Startup, cards and buttons work without it.
+- Home Assistant can't start particular music at first. Choosing a folder or album could come later.
+
 ### System
 
 - Read-only system partition (8 GB), and a writable data partition on the rest of the SD card, see [ADR 0002](adr/0002-read-only-system-with-separate-data-partition.md). PhonieGo only ever writes to the data partition.
@@ -142,7 +152,7 @@ Children use the cards and buttons, adults use the web UI.
 - Defining buttons in the web UI
 - Wi-Fi setup in the web UI with a fallback hotspot
 - WebDAV sync
-- Controlling the box from Home Assistant (how is still open)
+- Controlling the box from [Home Assistant](#home-assistant)
 - Web radio and podcasts
 - Updates from the web UI
 - Our own ready-to-flash SD card image
