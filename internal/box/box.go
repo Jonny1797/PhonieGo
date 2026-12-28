@@ -468,6 +468,8 @@ func (b *Box) PlayMusic(m store.Music, from string) error {
 	if len(songs) == 0 {
 		return ErrNoMusic
 	}
+	// The latest action wins: a card that waited for the scan doesn't start.
+	b.waiting = nil
 	b.savePosition() // of the card whose music this replaces
 	b.endErrorSound()
 	if err := b.play(songs, pos); err != nil {
@@ -624,6 +626,14 @@ func (b *Box) checkLift() {
 	b.lift = nil
 	// Only music that this card started stops with it.
 	if b.cfg.Settings.CardMode != settings.HoldMode || b.state.Card != l.id || b.state.Starting {
+		return
+	}
+	if e := b.errSound; e != nil {
+		// The error sound of another card plays over the music: it ends, and
+		// the music then stays paused.
+		if e.playback == "play" {
+			e.playback = "pause"
+		}
 		return
 	}
 	if st, err := b.cfg.MPD.Map("status"); err == nil && st["state"] == "play" {

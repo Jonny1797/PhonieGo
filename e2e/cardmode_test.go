@@ -351,3 +351,85 @@ func TestErrorSoundKeepsPausedMusicPaused(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// The error sound of another card must not swallow the pause that lifting the
+// playing card causes.
+func TestHoldModeLiftingPausesEvenIfTheErrorSoundPlays(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, twoCards)
+	b := start(t, data, music)
+	ev := b.events()
+	b.post("/dev/place", "id", "A")
+	waitFor(t, ev, "playing", isPlayingCard("A"))
+	lift(t, b, ev, "A")
+	b.post("/dev/place", "id", "FFFF")
+	waitFor(t, ev, "unknown card", func(s state) bool { return s.UnknownCard == "FFFF" })
+	if n := mpdStatus(t, data)["playlistlength"]; n != "2" {
+		t.Fatalf("the error sound doesn't play: %s songs in the queue", n)
+	}
+	advance(b, "2s")
+	for i := 0; mpdStatus(t, data)["playlistlength"] != "1"; i++ {
+		if i > 200 {
+			t.Fatal("the error sound doesn't end")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if st := mpdStatus(t, data); st["state"] != "pause" {
+		t.Fatalf("the music plays on without its card: %v", st)
+	}
+
+	b.post("/dev/place", "id", "A")
+	waitFor(t, ev, "playing again", isPlayingCard("A"))
+}
+
+func TestTheLatestOfCloseActionsWins(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, twoCards)
+	b := start(t, data, music)
+	ev := b.events()
+	b.post("/dev/place", "id", "A")
+	b.post("/dev/place", "id", "B")
+	waitFor(t, ev, "B, the latest card", isPlayingCard("B"))
+	stays(t, ev, "an earlier card took over", func(s state) bool { return s.Card != "B" })
+
+	b.post("/dev/place", "id", "A")
+	waitFor(t, ev, "A on the reader", func(s state) bool { return s.CardOnReader == "A" })
+	b.post("/api/play", "folder", "Other")
+	waitFor(t, ev, "the music of the web UI", func(s state) bool {
+		return s.Playback == "play" && s.Card == "" && s.Song != nil && s.Song.File == "Other/01.flac"
+	})
+	stays(t, ev, "the earlier card took over", func(s state) bool { return s.Card != "" })
+}
+
+func TestMusicChosenAfterACardThatWaitsForTheScanWins(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, twoCards)
+	b := start(t, data, music)
+	ev := b.events()
+	waitFor(t, ev, "an idle library", func(s state) bool { return !s.Scanning })
+	// Many names for one file make a long scan without making many songs.
+	if err := os.Mkdir(filepath.Join(music, "Many"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 4000 {
+		if err := os.Link(filepath.Join(music, "Story/01.flac"), filepath.Join(music, "Many", strconv.Itoa(i)+".flac")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan struct{})
+	go func() { b.post("/api/rescan"); close(done) }()
+	waitFor(t, ev, "the scan", func(s state) bool { return s.Scanning })
+	b.post("/dev/place", "id", "A")
+	waitFor(t, ev, "the card on the reader", func(s state) bool { return s.CardOnReader == "A" })
+	b.post("/api/play", "folder", "Other")
+	if _, scanning := mpdStatus(t, data)["updating_db"]; !scanning {
+		t.Fatal("the scan ended too early for this test")
+	}
+	<-done
+	waitFor(t, ev, "the end of the scan", func(s state) bool { return !s.Scanning })
+	stays(t, ev, "the card that waited took over", func(s state) bool { return s.Card != "" })
+	if q := b.queue(); len(q) != 1 || q[0] != "Other/01.flac" {
+		t.Fatalf("queue: %q", q)
+	}
+}
