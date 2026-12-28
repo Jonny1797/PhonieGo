@@ -21,10 +21,11 @@ export interface State {
   queue: Song[]
   song_index: number
   scanning: boolean
+  cards_version: number
 }
 
 const empty: State = {
-  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false,
+  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, cards_version: 0,
 }
 
 class Box {

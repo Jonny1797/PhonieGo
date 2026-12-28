@@ -8,7 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"unicode/utf8"
 )
+
+// MaxNameLength is the number of characters a card's name may have.
+const MaxNameLength = 60
 
 const formatVersion = 1
 
@@ -41,6 +45,9 @@ var Commands = []string{"play_pause", "next", "previous", "volume_up", "volume_d
 
 // Validate says why an assignment is refused, if it is.
 func (c Card) Validate() error {
+	if utf8.RuneCountInString(c.Name) > MaxNameLength {
+		return fmt.Errorf("the name can have up to %d characters", MaxNameLength)
+	}
 	if c.Volume != nil && (*c.Volume < 0 || *c.Volume > 100) {
 		return errors.New("the volume must be between 0 and 100")
 	}

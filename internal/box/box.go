@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand/v2"
+	"path"
 	"reflect"
 	"slices"
 	"strconv"
@@ -66,6 +67,9 @@ type State struct {
 	SettingsError string `json:"settings_error,omitempty"`
 	// Scanning is true while MPD scans the music folder.
 	Scanning bool `json:"scanning"`
+	// CardsVersion changes whenever the registered cards, or whether their
+	// music exists, may have changed: clients then load the cards again.
+	CardsVersion int `json:"cards_version"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
@@ -432,7 +436,7 @@ func (b *Box) PlayMusic(m store.Music, from string) error {
 	if b.state.Starting {
 		return ErrNoMusic
 	}
-	songs, err := b.songsOf(m)
+	songs, err := b.SongsOf(m)
 	if err != nil {
 		return err
 	}
@@ -467,7 +471,7 @@ type CardRef struct {
 // music contains any of them: cards for the music itself, for a folder
 // around it, or for an album or song in it. Call from Do.
 func (b *Box) MusicImpact(m store.Music) (files []string, cards []CardRef, err error) {
-	songs, err := b.songsOf(m)
+	songs, err := b.SongsOf(m)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -481,7 +485,7 @@ func (b *Box) MusicImpact(m store.Music) (files []string, cards []CardRef, err e
 		if c.Music == nil {
 			continue
 		}
-		cs, err := b.songsOf(*c.Music)
+		cs, err := b.SongsOf(*c.Music)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -823,7 +827,7 @@ func (b *Box) playWaiting() {
 	b.waiting = nil
 	if err == nil {
 		var songs []library.Song
-		songs, err = b.songsOf(*w.card.Music)
+		songs, err = b.SongsOf(*w.card.Music)
 		if err == nil && len(songs) == 0 {
 			log.Printf("card %q: its music no longer exists", w.id)
 			b.state.BrokenCard = w.id
@@ -854,7 +858,7 @@ func (b *Box) playLastCard() bool {
 	if !ok || card.Music == nil {
 		return false
 	}
-	songs, err := b.songsOf(*card.Music)
+	songs, err := b.SongsOf(*card.Music)
 	if err != nil || len(songs) == 0 {
 		return false
 	}
@@ -946,8 +950,8 @@ func continueOrder(order []string, current string, songs []library.Song) []libra
 	return out
 }
 
-// songsOf returns the songs a card's music stands for, in playing order.
-func (b *Box) songsOf(m store.Music) ([]library.Song, error) {
+// SongsOf returns the songs a card's music stands for, in playing order.
+func (b *Box) SongsOf(m store.Music) ([]library.Song, error) {
 	lib := b.cfg.Library
 	switch m.Type {
 	case "album":
@@ -1052,6 +1056,7 @@ func (b *Box) Register(id string, c store.Card) error {
 		return err
 	}
 	b.cards = next
+	b.state.CardsVersion++
 	if !existed || !reflect.DeepEqual(old.Music, c.Music) || old.Shuffle != c.Shuffle {
 		// A card with other music or another song order doesn't continue the
 		// old position.
@@ -1063,6 +1068,68 @@ func (b *Box) Register(id string, c store.Card) error {
 	}
 	return nil
 }
+
+// ErrNoCard is returned for a card that isn't registered.
+var ErrNoCard = errors.New("no such card")
+
+// CardInfo is a registered card as the web UI shows it.
+type CardInfo struct {
+	ID string `json:"id"`
+	store.Card
+	// Title is the name, or the name of the music if the card has none.
+	Title string `json:"title"`
+	// File is the first song of the music, for its cover.
+	File string `json:"file,omitempty"`
+	// Broken is true if the card's music no longer exists.
+	Broken bool `json:"broken"`
+}
+
+// CardList returns the registered cards sorted by title. Call from Do.
+func (b *Box) CardList() []CardInfo {
+	out := []CardInfo{}
+	for id, c := range b.cards {
+		info := CardInfo{ID: id, Card: c, Title: c.Name}
+		if c.Music != nil {
+			songs, err := b.SongsOf(*c.Music)
+			if len(songs) > 0 {
+				info.File = songs[0].File
+			} else {
+				// Like placing the card: only music that is gone, not a failed read.
+				info.Broken = err == nil
+			}
+			if info.Title == "" {
+				info.Title = musicName(*c.Music, songs)
+			}
+		}
+		if info.Title == "" {
+			info.Title = id
+		}
+		out = append(out, info)
+	}
+	slices.SortFunc(out, func(a, b CardInfo) int {
+		if c := strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
+// musicName names a card after its music.
+func musicName(m store.Music, songs []library.Song) string {
+	switch m.Type {
+	case "album":
+		return m.Album
+	case "song":
+		if len(songs) > 0 && songs[0].Title != "" {
+			return songs[0].Title
+		}
+	}
+	return path.Base(m.Path)
+}
+
+// HasCard says whether a card is registered. Call from Do.
+func (b *Box) HasCard(id string) bool { _, ok := b.cards[id]; return ok }
 
 // RemoveCard unregisters a card, together with its resume position. Call from Do.
 func (b *Box) RemoveCard(id string) error {
@@ -1076,6 +1143,7 @@ func (b *Box) RemoveCard(id string) error {
 		return err
 	}
 	b.cards = next
+	b.state.CardsVersion++
 	b.forgetPosition(id)
 	if b.positions.LastCard == id {
 		b.positions.LastCard = ""
@@ -1140,7 +1208,12 @@ func (b *Box) refresh() {
 		if v, err := strconv.Atoi(st["volume"]); err == nil {
 			b.state.Volume = v
 		}
+		wasScanning := b.state.Scanning
 		_, b.state.Scanning = st["updating_db"]
+		if wasScanning && !b.state.Scanning {
+			// The music may have changed, so cards may have become broken or whole.
+			b.state.CardsVersion++
+		}
 		b.state.Song = nil
 		if b.errSound == nil {
 			b.refreshQueue(st)

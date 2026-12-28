@@ -168,6 +168,62 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		// The library is up to date when the request returns.
 		writeJSON(w, map[string]int{"deleted": len(files)}, lib.Rescan())
 	})
+	mux.HandleFunc("GET /api/cards", func(w http.ResponseWriter, r *http.Request) {
+		var cards []box.CardInfo
+		b.Do(func() { cards = b.CardList() })
+		writeJSON(w, cards, nil)
+	})
+	// save changes a registered card; registering new cards isn't done here.
+	mux.HandleFunc("POST /api/cards/save", func(w http.ResponseWriter, r *http.Request) {
+		id := r.FormValue("id")
+		card, err := cardOf(r)
+		if err == nil {
+			err = card.Validate()
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() {
+			switch {
+			case !b.HasCard(id):
+				err = box.ErrNoCard
+			case card.Music != nil:
+				// The music must exist, as when a card is placed.
+				var songs []library.Song
+				if songs, err = b.SongsOf(*card.Music); err == nil && len(songs) == 0 {
+					err = box.ErrNoMusic
+				}
+			}
+			if err == nil {
+				err = b.Register(id, card)
+			}
+		})
+		switch {
+		case errors.Is(err, box.ErrNoCard):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		case errors.Is(err, box.ErrNoMusic):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/cards/remove", func(w http.ResponseWriter, r *http.Request) {
+		id := r.FormValue("id")
+		var err error
+		b.Do(func() {
+			if !b.HasCard(id) {
+				err = box.ErrNoCard
+				return
+			}
+			err = b.RemoveCard(id)
+		})
+		if errors.Is(err, box.ErrNoCard) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
 	mux.HandleFunc("POST /api/rescan", func(w http.ResponseWriter, r *http.Request) {
 		if err := lib.Rescan(); err != nil {
 			http.Error(w, err.Error(), 500)
@@ -393,6 +449,35 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// cardOf reads a card's assignment from a form: name, music (a folder, an
+// album or a song), play options and commands.
+func cardOf(r *http.Request) (store.Card, error) {
+	card := store.Card{
+		Name:          strings.TrimSpace(r.FormValue("name")),
+		Shuffle:       r.FormValue("shuffle") == "true",
+		FromBeginning: r.FormValue("from_beginning") == "true",
+	}
+	if err := r.ParseForm(); err != nil {
+		return card, err
+	}
+	for _, c := range r.Form["commands"] {
+		if c != "" {
+			card.Commands = append(card.Commands, c)
+		}
+	}
+	if v := r.FormValue("volume"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return card, errors.New("volume must be a number")
+		}
+		card.Volume = &n
+	}
+	if m, ok := musicOf(r); ok {
+		card.Music = &m
+	}
+	return card, nil
 }
 
 // musicOf reads the music a request names: a folder, an album or a song.

@@ -3,6 +3,7 @@
   import { t } from './i18n'
   import Player from './Player.svelte'
   import Music from './Music.svelte'
+  import Cards from './Cards.svelte'
   import Bar from './Bar.svelte'
 
   const screens = ['player', 'music', 'cards', 'settings'] as const
@@ -30,6 +31,8 @@
       <Player />
     {:else if screen === 'music'}
       <Music />
+    {:else if screen === 'cards'}
+      <Cards />
     {:else}
       <p class="placeholder">{t('placeholder')}</p>
     {/if}

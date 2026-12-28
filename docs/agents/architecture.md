@@ -72,3 +72,9 @@
 - Before the files go, `Box.ReleaseFiles` takes them out of MPD's queue, so playback goes on with the rest or stops. Cards stay registered; a card whose music is gone is a broken card when placed.
 - `internal/remove` does the deleting and refuses anything outside the music folder (`..`, absolute paths, `\`, symbolic links that lead out, the music folder itself): 400. A folder is removed with everything in it; for an album or songs only the song files go, and folders left empty.
 - `POST /api/rescan` rescans and returns when MPD is done (music copied over SSH). The state's `scanning` is true while MPD scans, so every client can show progress; the web UI shows an indeterminate bar.
+
+## Cards screen
+
+- `GET /api/cards` lists the registered cards (`id`, `name`, `title`, the assignment, `file` of the first song for the cover, `broken`). `title` is the name, or the name of the music (folder name, album, song title) if the card has none. A card is broken when its music has no songs.
+- `POST /api/cards/save` (`id`, `name`, `folder`/`album`+`album_artist`/`song`, `shuffle`, `from_beginning`, `volume`, repeated `commands`) replaces the assignment of a registered card: 404 for an unknown card, 400 for invalid values (name over 60 characters, shutdown together with music, music that doesn't exist). New cards aren't registered here. `Register` resets the resume position only if the music or `shuffle` changed. `POST /api/cards/remove` (`id`) calls `RemoveCard`.
+- The state's `cards_version` goes up when cards are registered, changed or removed, and when a library scan ends (music may have appeared or gone). Every web UI page then loads `/api/cards` again.
