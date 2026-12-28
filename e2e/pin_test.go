@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -285,6 +287,29 @@ func TestWrongAttemptsAreSlowedDown(t *testing.T) {
 		br.post(b, "/api/pin/unlock", "pin", "333333")
 	}
 	br.unlock(b, testPIN)
+}
+
+func TestWrongAttemptsAtTheSameTimeAreSlowedDownToo(t *testing.T) {
+	b, _, _, _ := pinBox(t)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	wrong := 0
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			code, _ := newBrowser(t).post(b, "/api/pin/unlock", "pin", fmt.Sprintf("%06d", i))
+			if code == http.StatusForbidden {
+				mu.Lock()
+				wrong++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if wrong > 3 {
+		t.Fatalf("%d PINs were tried before the wait", wrong)
+	}
 }
 
 func TestThePINIsStoredHashedAndNeverShown(t *testing.T) {

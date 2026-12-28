@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
@@ -40,6 +41,9 @@ var protectedPaths = map[string]bool{
 type pinGate struct {
 	b       *box.Box
 	limiter pin.Limiter
+	// tries lets one PIN be checked at a time, so that guesses sent together
+	// can't all pass the limiter before the first wrong one counts.
+	tries sync.Mutex
 }
 
 // state returns the stored hash and the box's time.
@@ -112,6 +116,8 @@ func (g *pinGate) register(mux *http.ServeMux) {
 		writeJSON(w, map[string]bool{"set": hash != "", "unlocked": g.unlocked(r, hash)}, nil)
 	})
 	mux.HandleFunc("POST /api/pin/unlock", func(w http.ResponseWriter, r *http.Request) {
+		g.tries.Lock()
+		defer g.tries.Unlock()
 		hash, now := g.state()
 		if hash == "" {
 			return
