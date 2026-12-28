@@ -184,11 +184,38 @@ put() {
     mv "$3.new" "$3"
 }
 
+# link points $2 at $1 so that a power cut leaves the old or the new link.
+link() {
+    ln -sfn "$1" "$2.new"
+    mv -T "$2.new" "$2"
+}
+
 install_programs() {
-    mkdir -p $app
-    put 755 "$phoniego" $app/phoniego
-    put 755 "$tmp/mpd/mpd" $app/mpd
-    if ldd $app/mpd | grep 'not found'; then die "MPD misses libraries"; fi
+    # Each release has its own folder, so that "phoniego update" can keep the
+    # previous one. See internal/update.
+    local version rel
+    version=$(basename "$phoniego")
+    version=${version#phoniego-}
+    version=${version%_linux_arm64}
+    rel=$app/releases/$version
+    mkdir -p $app/releases
+    rm -rf "$rel.new"
+    mkdir "$rel.new"
+    install -m 755 "$phoniego" "$rel.new/phoniego"
+    install -m 755 "$tmp/mpd/mpd" "$rel.new/mpd"
+    if ldd "$rel.new/mpd" | grep 'not found'; then die "MPD misses libraries"; fi
+    sync -f "$rel.new/mpd"
+    if [ "$(readlink -f $app/current)" != "$(readlink -f "$rel")" ]; then
+        rm -rf "$rel"
+        mv "$rel.new" "$rel"
+        link "releases/$version" $app/current
+    else
+        rm -rf "$rel.new" # the same version is running: repairing doesn't replace it
+    fi
+    # Files of an installation from before releases had folders.
+    rm -f $app/phoniego $app/mpd
+    # "phoniego update" and "phoniego rollback" on the command line.
+    ln -sfn $app/current/phoniego /usr/local/bin/phoniego
 
     # It starts long before the normal services: it only waits for the data
     # partition, not for the network, a login or the rest of the system.
@@ -202,7 +229,7 @@ Before=shutdown.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=$app/phoniego -data $data -listen :80 -mpd $app/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card MAX98357A -power-off /usr/sbin/poweroff
+ExecStart=$app/current/phoniego -data $data -listen :80 -mpd $app/current/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card MAX98357A -power-off /usr/sbin/poweroff
 Restart=on-failure
 RestartSec=1
 

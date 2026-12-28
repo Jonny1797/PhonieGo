@@ -98,6 +98,33 @@ Until the web UI can do this, cards are registered by hand:
 
 3. Run `sudo systemctl restart phoniego`.
 
+## Updating and going back
+
+Connect over SSH and run:
+
+```sh
+sudo phoniego update
+```
+
+It downloads the latest release, checks its checksums, installs PhonieGo and MPD next to the running version, restarts the box and watches that it starts and keeps running. Nothing is switched if a download is incomplete or a checksum is wrong. If the new version doesn't start properly, the previous one runs again by itself, and the command says so and fails.
+
+To go back by hand, for example to undo an update you don't like:
+
+```sh
+sudo phoniego rollback
+```
+
+Running it again returns to the newer version. Only the current and the previous version are kept.
+
+| Option of `update` | Meaning |
+|---|---|
+| `--version v1.2.3` | Install this release instead of the latest (also to install a pre-release) |
+| `--os-updates` | Also run `apt-get update` and `apt-get upgrade`. **This can't be undone, not even by `rollback`.** Without it, the operating system isn't touched. |
+
+Music, cards, settings and resume positions are never touched by either command. If the system partition is read-only, the commands make it writable for the time they need and put it back.
+
+A power cut during an update leaves the old or the new version, never half of one: files are written into a folder of their own and switched with one rename. Leftovers are cleaned up by the next update. After an update on a box that was installed before this feature existed, run the install script once more.
+
 ## Running the script again
 
 This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards.
@@ -106,7 +133,7 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 
 | Path | Content |
 |---|---|
-| `/opt/phoniego` | PhonieGo and MPD |
+| `/opt/phoniego` | `releases/<version>` with PhonieGo and MPD of each kept version, `current` and `previous` link to two of them |
 | `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
 | `/etc/systemd/system/phoniego.service` | starts PhonieGo, which starts MPD |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |

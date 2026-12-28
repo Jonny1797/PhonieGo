@@ -15,9 +15,14 @@ import (
 
 	"github.com/Jonny1797/PhonieGo/internal/app"
 	"github.com/Jonny1797/PhonieGo/internal/logbuf"
+	"github.com/Jonny1797/PhonieGo/internal/update"
 )
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "update" || os.Args[1] == "rollback") {
+		manage(os.Args[1], os.Args[2:])
+		return
+	}
 	data := flag.String("data", "./data", "data folder")
 	music := flag.String("music", "", "music folder (default: <data>/music)")
 	listen := flag.String("listen", "127.0.0.1:8080", "address of the web server")
@@ -65,5 +70,36 @@ func main() {
 		})
 	if err != nil {
 		log.Fatal(err)
+	}
+}
+
+// manage runs "phoniego update" and "phoniego rollback" on an installed box.
+func manage(command string, args []string) {
+	fs := flag.NewFlagSet(command, flag.ExitOnError)
+	c := update.Config{Out: os.Stdout}
+	fs.StringVar(&c.Dir, "dir", "/opt/phoniego", "program folder")
+	fs.StringVar(&c.Service, "service", "phoniego", "systemd service")
+	fs.StringVar(&c.Systemctl, "systemctl", "systemctl", "systemctl program")
+	fs.StringVar(&c.HealthURL, "health-url", "", "page that must answer when the program runs (default: http://127.0.0.1/)")
+	fs.DurationVar(&c.HealthWait, "health-wait", 0, "how long the program may take to start (default 20s)")
+	fs.DurationVar(&c.Stable, "stable", 0, "how long it must keep running (default 5s)")
+	fs.StringVar(&c.Apt, "apt", "apt-get", "apt-get program")
+	fs.StringVar(&c.Mount, "mount", "mount", "mount program")
+	fs.StringVar(&c.ProcMounts, "proc-mounts", "/proc/mounts", "list of mounts")
+	if command == "update" {
+		fs.StringVar(&c.Version, "version", "", "release to install, such as v1.2.3 (default: the latest)")
+		fs.StringVar(&c.BaseURL, "url", "", "where the release files are (default: the GitHub releases)")
+		fs.BoolVar(&c.OSUpdates, "os-updates", false, "also run the OS updates, which cannot be undone")
+	}
+	fs.Parse(args)
+	var err error
+	if command == "update" {
+		err = update.Update(c)
+	} else {
+		err = update.Rollback(c)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "phoniego "+command+":", err)
+		os.Exit(1)
 	}
 }

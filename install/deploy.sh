@@ -11,10 +11,11 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$t
 scp "$tmp/phoniego" "$1:phoniego.new"
 # -t: sudo may ask for a password. The program is replaced in one step, so it can run meanwhile.
 ssh -t "$1" 'set -e
-sudo install -m 755 phoniego.new /opt/phoniego/phoniego.new
+dir=$(readlink -f /opt/phoniego/current)
+sudo install -m 755 phoniego.new "$dir/phoniego.new"
 rm phoniego.new
-sudo sync /opt/phoniego/phoniego.new
-sudo mv /opt/phoniego/phoniego.new /opt/phoniego/phoniego
+sudo sync "$dir/phoniego.new"
+sudo mv "$dir/phoniego.new" "$dir/phoniego"
 sudo systemctl restart phoniego
 sleep 3
 systemctl is-active --quiet phoniego && [ "$(systemctl show -p NRestarts --value phoniego)" = 0 ] && echo "PhonieGo is running." ||
