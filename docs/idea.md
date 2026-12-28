@@ -121,6 +121,14 @@ Children use the cards and buttons, adults use the web UI.
 - The folder mirrors the server, including deletions. Nothing is deleted if the server is unreachable or suddenly appears empty, and a song that is playing is deleted only afterwards.
 - It runs a few minutes after startup, then every few hours, and on demand with a "Sync now" button. A running sync delays the idle shutdown by at most an hour.
 - Upload and sync run in the background and never delay startup or interrupt playback.
+- It is off by default. The Nextcloud address, folder, user name and an app password are entered in the web UI settings, behind the PIN if one is set.
+- The app password is stored readable on the SD card, because the box has to use it on its own. The web UI never shows it again. A separate Nextcloud user who can only read the music folder is recommended.
+- The sync waits until the time is set over the network. The Pi doesn't know the time after power-on, and HTTPS certificates could be rejected.
+- When storage is nearly full, the sync stops before the same limit as uploads and keeps what it has already copied. The web UI shows a message.
+- Unsupported files are skipped, and the web UI shows how many. Cover images are copied.
+- A song only appears in the library once it is completely downloaded.
+- If the server deletes music that a card uses, the card is marked as broken.
+- The settings show the last successful sync and any error.
 
 ### Wi-Fi setup and hotspot
 
@@ -161,7 +169,7 @@ Children use the cards and buttons, adults use the web UI.
 - Sleep timer
 - Defining buttons in the web UI
 - [Wi-Fi setup](#wi-fi-setup-and-hotspot) in the web UI with a fallback hotspot
-- WebDAV sync
+- [WebDAV sync](#webdav-sync)
 - Controlling the box from [Home Assistant](#home-assistant)
 - Web radio and podcasts
 - Updates from the web UI
