@@ -23,7 +23,7 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.SimClock) http.Handler {
+func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
@@ -178,6 +178,20 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 			b.Do(func() { err = b.RemoveCard(r.FormValue("id")) })
 			if err != nil {
 				http.Error(w, err.Error(), 500)
+			}
+		})
+		mux.HandleFunc("POST /dev/press", func(w http.ResponseWriter, r *http.Request) {
+			if buttons != nil {
+				buttons.Press(r.FormValue("name"))
+				// The box has handled it when it handles the next event.
+				b.Do(func() {})
+			}
+		})
+		mux.HandleFunc("POST /dev/release", func(w http.ResponseWriter, r *http.Request) {
+			if buttons != nil {
+				buttons.Release(r.FormValue("name"))
+				// The box has handled it when it handles the next event.
+				b.Do(func() {})
 			}
 		})
 		mux.HandleFunc("POST /dev/clock", func(w http.ResponseWriter, r *http.Request) {

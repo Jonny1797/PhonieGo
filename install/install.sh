@@ -57,6 +57,9 @@ parse_options() {
             18 | 19 | 20 | 21) die "GPIO $pin is used by the sound of the HAT" ;;
         esac
     done
+    used_pins="$cs=the chip select of the card reader,$amp=the enable pin of the amplifier,$reset=the reset of the card reader"
+    used_pins+=",9=the SPI bus of the card reader,10=the SPI bus of the card reader,11=the SPI bus of the card reader"
+    used_pins+=",18=the sound of the HAT,19=the sound of the HAT,20=the sound of the HAT,21=the sound of the HAT"
     [ "$amp" != "$cs" ] && [ "$amp" != "$reset" ] && [ "$cs" != "$reset" ] ||
         die "the amplifier, chip select and reset need three different pins"
 }
@@ -199,7 +202,7 @@ Before=shutdown.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=$app/phoniego -data $data -listen :80 -mpd $app/mpd -spi /dev/spidev0.0 -sound-card MAX98357A -power-off /usr/sbin/poweroff
+ExecStart=$app/phoniego -data $data -listen :80 -mpd $app/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card MAX98357A -power-off /usr/sbin/poweroff
 Restart=on-failure
 RestartSec=1
 

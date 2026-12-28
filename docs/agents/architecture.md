@@ -29,3 +29,9 @@
 - A shuffled card's position also holds `order`, the files in playing order. New songs go to a random place after the current song, gone songs drop out. Music that finished, or a song that is gone, shuffles anew. `Register` resets the position when the music or `shuffle` changes.
 - `from_beginning` ignores the position unless that card's music was the last one started since the program started (`lastStarted`). A brief lift is handled by the placed-again shortcut, which never reaches this.
 - The card volume is set after the commands and before the music starts, through `SetVolume` (so limited to the maximum). The placed-again shortcut doesn't touch it.
+
+## Buttons
+
+- `buttons`, `combinations` and `long_press_ms` are in `settings.json` (validated in `internal/settings`: names, commands, pins). `internal/box/buttons.go` turns `hw.ButtonEvent`s into commands on the box clock, so tests move time with `/dev/clock`. The box looks at the clock on its tick, so real long presses and repeats run to about 100 ms late.
+- Real buttons are read by polling the GPIO character device (`-gpio`, `internal/hw/gpio.go`), not through `gpio-keys`. A button that is down at the start counts only after its first release. Without `-gpio`, `POST /dev/press` and `/dev/release` (`name`) simulate them, and return once the box has handled them.
+- Pins that buttons must not use come from `-used-pins` (`PIN=WHAT,...`, set by the install script from its options), default those of the tested box.

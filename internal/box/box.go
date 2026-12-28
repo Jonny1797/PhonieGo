@@ -137,6 +137,8 @@ type Box struct {
 	// lastStarted is the card whose music was started last since the start of
 	// the program, and so the only card a "from the beginning" card continues.
 	lastStarted string
+	// pad turns the buttons into commands.
+	pad *buttonPad
 
 	events chan func()
 	// finished are the Do calls whose event has been handled completely.
@@ -185,6 +187,7 @@ func New(cfg Config) (*Box, error) {
 	}
 	b := &Box{cfg: cfg, cards: cards, positions: positions, events: make(chan func(), 64), done: make(chan struct{}),
 		subs: map[chan []byte]struct{}{}}
+	b.pad = newButtonPad(cfg.Settings)
 	b.state.Playback = "stop"
 	b.state.SettingsError = cfg.SettingsError
 	b.state.CardMode = cfg.Settings.CardMode
@@ -220,8 +223,11 @@ func (b *Box) Run() {
 		case ev := <-b.cfg.Reader.Events():
 			b.onCard(ev)
 			b.afterEvent()
+		case ev := <-b.cfg.Buttons.Events():
+			b.onButton(ev)
+			b.afterEvent()
 		case <-tick.C:
-			if b.lift != nil || b.errSound != nil || b.state.Card != "" {
+			if b.lift != nil || b.errSound != nil || b.state.Card != "" || b.buttonsDown() {
 				b.afterEvent()
 			}
 		case <-b.done:
@@ -231,6 +237,7 @@ func (b *Box) Run() {
 }
 
 func (b *Box) afterEvent() {
+	b.checkButtons()
 	b.checkLift()
 	b.checkErrorSound()
 	b.finishStartup()

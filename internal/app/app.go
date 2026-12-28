@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
@@ -45,6 +47,14 @@ type Options struct {
 	SPI string
 	// SoundCard is the ALSA ID of the sound card. Empty: MPD plays silently.
 	SoundCard string
+	// GPIO is the GPIO chip that the buttons are read from, such as
+	// /dev/gpiochip0. Empty: the buttons are simulated on the developer page
+	// (only with a simulated reader).
+	GPIO string
+	// UsedPins are the GPIO pins that the HAT and the card reader use, which
+	// buttons must not use: pin number to what uses it. Nil: those of the
+	// tested box.
+	UsedPins map[int]string
 	// PowerOff is the program that switches the system off. Empty: a shutdown
 	// is only recorded.
 	PowerOff string
@@ -80,9 +90,13 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return fmt.Errorf("scan music folder: %w", err)
 	}
 
+	usedPins := o.UsedPins
+	if usedPins == nil {
+		usedPins = DefaultUsedPins()
+	}
 	settingsPath := filepath.Join(o.DataDir, "settings.json")
 	lastWorkingPath := filepath.Join(o.DataDir, "settings.last-working.json")
-	cfg, cfgErr := settings.Load(settingsPath, lastWorkingPath)
+	cfg, cfgErr := settings.Load(settingsPath, lastWorkingPath, usedPins)
 	if cfgErr != "" {
 		log.Printf("settings: %s", cfgErr)
 	}
@@ -101,17 +115,29 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	}
 
 	var (
-		reader    hw.Reader
-		clock     hw.Clock      = hw.SystemClock{}
-		power     hw.Power      = &hw.SimPower{}
-		simReader *hw.SimReader // nil on a real box, like simClock
-		simClock  *hw.SimClock
+		reader     hw.Reader
+		clock      hw.Clock      = hw.SystemClock{}
+		power      hw.Power      = &hw.SimPower{}
+		simReader  *hw.SimReader // nil on a real box, like simClock
+		buttons    hw.Buttons
+		simButtons *hw.SimButtons
+		simClock   *hw.SimClock
 	)
 	if o.SPI != "" {
 		reader = hw.NewMFRC522(ctx, o.SPI)
 	} else {
 		simReader, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
 		reader, clock = simReader, simClock
+	}
+	if o.GPIO != "" {
+		pins := map[string]int{}
+		for _, btn := range cfg.Buttons {
+			pins[btn.Name] = btn.Pin
+		}
+		buttons = hw.NewGPIOButtons(ctx, o.GPIO, pins)
+	} else {
+		simButtons = hw.NewSimButtons()
+		buttons = simButtons
 	}
 	if o.PowerOff != "" {
 		power = hw.ProgramPower{Program: o.PowerOff}
@@ -131,7 +157,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		Settings:      cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
-		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: power,
+		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power,
 		WaitForSound: waitForSound,
 	})
 	if err != nil {
@@ -144,7 +170,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, simReader, simClock)}
+	srv := &http.Server{Handler: web.Handler(b, lib, simReader, simButtons, simClock)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {
@@ -204,4 +230,30 @@ func dialRetry(socket string) (*mpd.Client, error) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return nil, fmt.Errorf("mpd not reachable: %w", err)
+}
+
+// DefaultUsedPins are the pins of the tested box that buttons must not use.
+func DefaultUsedPins() map[int]string {
+	return map[int]string{
+		7: "the card reader's chip select", 8: "the amplifier's enable pin", 25: "the card reader's reset",
+		9: "the card reader's SPI bus", 10: "the card reader's SPI bus", 11: "the card reader's SPI bus",
+		18: "the sound of the HAT", 19: "the sound of the HAT", 20: "the sound of the HAT", 21: "the sound of the HAT",
+	}
+}
+
+// ParseUsedPins reads "7=the chip select,8=the amplifier" into pins.
+func ParseUsedPins(s string) (map[int]string, error) {
+	m := map[int]string{}
+	for _, part := range strings.Split(s, ",") {
+		if part == "" {
+			continue
+		}
+		pin, what, ok := strings.Cut(part, "=")
+		n, err := strconv.Atoi(pin)
+		if !ok || err != nil || what == "" {
+			return nil, fmt.Errorf("%q is not PIN=WHAT", part)
+		}
+		m[n] = what
+	}
+	return m, nil
 }

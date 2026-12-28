@@ -44,6 +44,24 @@ curl -fsSL https://github.com/Jonny1797/PhonieGo/releases/download/v1.2.3-rc.1/i
 
 The default pins are those of the box measured in the [boot test](boot-test.md). Check the pins of any other box first.
 
+## Buttons
+
+Buttons are optional. Connect each between a GPIO pin and ground, then define them in `/data/settings.json` and restart. The pins use the BCM numbering. A pin of the HAT or the card reader is refused, and the web UI shows the error naming the pin.
+
+```json
+"long_press_ms": 1000,
+"buttons": [
+  {"name": "up", "pin": 5, "short": "volume_up"},
+  {"name": "down", "pin": 6, "short": "volume_down"},
+  {"name": "play", "pin": 13, "short": "play_pause", "long": "next"}
+],
+"combinations": [
+  {"buttons": ["up", "down"], "long": "shutdown"}
+]
+```
+
+Commands are `play_pause`, `next`, `previous`, `volume_up`, `volume_down` and `shutdown`. A button that has no `long` command and is in no combination acts when pressed, and a volume button then repeats while it is held. Every other button acts when released, or when `long_press_ms` is over. Pressing a combination never runs the commands of its single buttons.
+
 After the restart, the box plays its startup sound and can be reached at `http://<box name>.local`.
 
 ## 4. Add music
