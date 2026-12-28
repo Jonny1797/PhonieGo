@@ -2,11 +2,15 @@
 package web
 
 import (
+	"embed"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +21,20 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/library"
 	"github.com/Jonny1797/PhonieGo/internal/store"
 )
+
+// dist is the built web UI (see web/), which is committed so that the program
+// builds without Node.
+//
+//go:embed all:dist
+var distFS embed.FS
+
+var app = func() fs.FS {
+	f, err := fs.Sub(distFS, "dist")
+	if err != nil {
+		panic(err)
+	}
+	return f
+}()
 
 //go:embed dev.html
 var devPage []byte
@@ -102,6 +120,32 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw
 		b.Do(func() { err = b.SetIdleShutdown(v) })
 		if errors.Is(err, box.ErrSettingsInvalid) {
 			http.Error(w, err.Error(), http.StatusConflict)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/seek", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.ParseFloat(r.FormValue("value"), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			http.Error(w, "value must be a number of seconds", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.Seek(v) })
+		if errors.Is(err, box.ErrInvalidSeek) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/play-song", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.FormValue("index"))
+		if err != nil {
+			http.Error(w, "index must be a number", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.PlaySong(v) })
+		if errors.Is(err, box.ErrInvalidSong) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 		} else if err != nil {
 			http.Error(w, err.Error(), 500)
 		}
@@ -218,8 +262,23 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw
 			b.Do(func() {})
 		})
 	}
+	mux.Handle("GET /", http.FileServerFS(app))
 	// Every changing request of a client counts as use of the box.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Other websites mustn't be able to control the box through a
+		// browser in the house: browsers tell where a request comes from.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if o := r.Header.Get("Origin"); o != "" {
+				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+					http.Error(w, "request from another website", http.StatusForbidden)
+					return
+				}
+			}
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+				http.Error(w, "request from another website", http.StatusForbidden)
+				return
+			}
+		}
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/") {
 			b.UsedByAPI()
 		}

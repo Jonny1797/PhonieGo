@@ -1,0 +1,20 @@
+{
+  "tab.player": "Player",
+  "tab.music": "Music",
+  "tab.cards": "Cards",
+  "tab.settings": "Settings",
+  "placeholder": "This screen is not available yet.",
+  "offline": "No connection to the box. Trying again…",
+  "player.nothing": "Nothing is playing",
+  "player.nothingHint": "Place a card on the box or choose music.",
+  "player.play": "Play",
+  "player.pause": "Pause",
+  "player.next": "Next song",
+  "player.previous": "Previous song",
+  "player.progress": "Position in the song",
+  "player.volume": "Volume",
+  "player.songs": "Songs",
+  "player.close": "Close",
+  "player.songOf": "Song {n} of {total}",
+  "bar.open": "Open the player"
+}

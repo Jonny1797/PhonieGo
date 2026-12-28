@@ -40,3 +40,11 @@
 
 - `idle_shutdown_minutes` in `settings.json` (default 30, 0 = off) is the idle time after which the box shuts down like a shutdown command. `POST /api/idle-shutdown` (`value`) changes and saves it; the new time applies at once and counts from the change.
 - The box keeps `idleSince` on its clock: any card or button event, any `POST /api/...` request and every moment something plays restart it. Reading the state stream or the library doesn't, nor does `/dev`. Tests that advance the clock by 30 min or more with nothing playing must set `idle_shutdown_minutes` to 0 or expect the shutdown.
+
+## Web UI
+
+- The source is in `web/` (Svelte, TypeScript, Vite), the build in `internal/web/dist`, which is committed and embedded in the program, so Go builds need no Node. After changing `web/`, run `npm run build` there; CI fails if the committed build is stale. Nothing is loaded from the internet; the font Baloo 2 is bundled.
+- Texts are in `web/src/i18n/en.json` and `de.json`; the browser's language decides (German, else English).
+- The state has `elapsed` and `duration` of the song as of its publication, and the queue with `song_index`. It isn't published again as time passes: the web UI counts on while `playback` is `play`. `GET /api/events` publishes the state once on connecting to give the new client the right time.
+- `POST /api/seek` (`value`, seconds) and `POST /api/play-song` (`index` in the queue). Changing requests with an `Origin` or `Sec-Fetch-Site` of another website get 403.
+- Browser tests (Playwright, phone size, light/English and dark/German) are in `web/tests` and run in CI (`npm test` in `web/`); they start the whole program with a real MPD.

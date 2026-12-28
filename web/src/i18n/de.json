@@ -1,0 +1,20 @@
+{
+  "tab.player": "Player",
+  "tab.music": "Musik",
+  "tab.cards": "Karten",
+  "tab.settings": "Einstellungen",
+  "placeholder": "Diese Seite gibt es noch nicht.",
+  "offline": "Keine Verbindung zur Box. Neuer Versuch …",
+  "player.nothing": "Es läuft nichts",
+  "player.nothingHint": "Lege eine Karte auf die Box oder wähle Musik.",
+  "player.play": "Abspielen",
+  "player.pause": "Pause",
+  "player.next": "Nächstes Lied",
+  "player.previous": "Voriges Lied",
+  "player.progress": "Stelle im Lied",
+  "player.volume": "Lautstärke",
+  "player.songs": "Lieder",
+  "player.close": "Schließen",
+  "player.songOf": "Lied {n} von {total}",
+  "bar.open": "Player öffnen"
+}

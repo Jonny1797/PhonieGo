@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,9 +40,20 @@ type State struct {
 	// CardMode is "hold" or "tap".
 	CardMode string `json:"card_mode"`
 	// IdleShutdownMinutes is the idle time after which the box shuts down, 0 if never.
-	IdleShutdownMinutes int   `json:"idle_shutdown_minutes"`
-	Volume              int   `json:"volume"`
-	Song                *Song `json:"song"`
+	IdleShutdownMinutes int `json:"idle_shutdown_minutes"`
+	Volume              int `json:"volume"`
+	// MaxVolume is the highest volume the box accepts.
+	MaxVolume int   `json:"max_volume"`
+	Song      *Song `json:"song"`
+	// Elapsed and Duration are the seconds of the current song, as of the
+	// moment the state was published. The state isn't published again just
+	// because time passes: clients count on while Playback is play.
+	Elapsed  float64 `json:"elapsed"`
+	Duration float64 `json:"duration"`
+	// Queue is the music in playing order, SongIndex the place of the current
+	// song in it (-1 if nothing plays).
+	Queue     []library.Song `json:"queue"`
+	SongIndex int            `json:"song_index"`
 	// Starting is true while the startup sound plays; a card on the reader
 	// waits for its end.
 	Starting bool `json:"starting"`
@@ -114,6 +126,8 @@ type Config struct {
 var (
 	ErrInvalidCardMode = errors.New("card mode must be hold or tap")
 	ErrInvalidIdleTime = errors.New("idle time must be 0 (off) or a number of minutes")
+	ErrInvalidSeek     = errors.New("no such time in the current song")
+	ErrInvalidSong     = errors.New("no such song in the queue")
 	ErrSettingsInvalid = errors.New("the settings file is invalid: fix it and restart first")
 )
 
@@ -154,6 +168,14 @@ type Box struct {
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
 	cur  []byte // published state as JSON, only written by the event goroutine
+
+	// curKey is the published state without the elapsed time, to publish only
+	// real changes. elapsedFresh asks for a publication that moves the elapsed
+	// time: MPD reported a change, or a client connected.
+	curKey       []byte
+	elapsedFresh bool
+	// queueVersion is the version of MPD's queue that state.Queue shows.
+	queueVersion string
 }
 
 type pendingLift struct {
@@ -195,6 +217,9 @@ func New(cfg Config) (*Box, error) {
 		subs: map[chan []byte]struct{}{}}
 	b.pad = newButtonPad(cfg.Settings)
 	b.state.Playback = "stop"
+	b.state.Queue = []library.Song{}
+	b.state.SongIndex = -1
+	b.state.MaxVolume = cfg.Settings.MaxVolume
 	b.state.SettingsError = cfg.SettingsError
 	b.state.CardMode = cfg.Settings.CardMode
 	b.state.IdleShutdownMinutes = cfg.Settings.IdleShutdownMinutes
@@ -357,11 +382,30 @@ func (b *Box) watchMPD() {
 			return
 		}
 		select {
-		case b.events <- func() {}:
+		case b.events <- func() { b.elapsedFresh = true }:
 		case <-b.done:
 			return
 		}
 	}
+}
+
+// Seek jumps to second sec of the current song. Call from Do.
+func (b *Box) Seek(sec float64) error {
+	if b.state.Song == nil || sec < 0 || sec > b.state.Duration {
+		return ErrInvalidSeek
+	}
+	_, err := b.cfg.MPD.Do("seekcur", strconv.FormatFloat(sec, 'f', 3, 64))
+	return err
+}
+
+// PlaySong plays the song at index of the queue. Call from Do.
+func (b *Box) PlaySong(index int) error {
+	if index < 0 || index >= len(b.state.Queue) || b.state.Starting {
+		return ErrInvalidSong
+	}
+	b.endErrorSound()
+	_, err := b.cfg.MPD.Do("play", strconv.Itoa(index))
+	return err
 }
 
 func (b *Box) onCard(ev hw.CardEvent) {
@@ -991,6 +1035,9 @@ func (b *Box) refresh() {
 			b.state.Volume = v
 		}
 		b.state.Song = nil
+		if b.errSound == nil {
+			b.refreshQueue(st)
+		}
 		if b.state.Playback != "stop" {
 			if cs, err := b.cfg.MPD.Map("currentsong"); err == nil && cs["file"] != "" {
 				b.state.Song = &Song{File: cs["file"], Title: cs["Title"]}
@@ -1011,9 +1058,19 @@ func (b *Box) refresh() {
 		}
 	}
 	js, err := json.Marshal(b.state)
-	if err != nil || bytes.Equal(js, b.cur) {
+	if err != nil {
 		return
 	}
+	// Time passing alone isn't a change.
+	elapsed := b.state.Elapsed
+	b.state.Elapsed = 0
+	key, err := json.Marshal(b.state)
+	b.state.Elapsed = elapsed
+	if err != nil || (bytes.Equal(key, b.curKey) && !b.elapsedFresh) {
+		return
+	}
+	b.elapsedFresh = false
+	b.curKey = key
 	b.mu.Lock()
 	b.cur = js
 	for ch := range b.subs {
@@ -1035,4 +1092,36 @@ func (b *Box) Subscribe() (<-chan []byte, func()) {
 	b.subs[ch] = struct{}{}
 	b.mu.Unlock()
 	return ch, func() { b.mu.Lock(); delete(b.subs, ch); b.mu.Unlock() }
+}
+
+// MarkFresh makes the next refresh publish the state with the current elapsed
+// time, so that a client that just connected starts with the right time. Call
+// from Do.
+func (b *Box) MarkFresh() { b.elapsedFresh = true }
+
+// refreshQueue takes the queue, the song's place in it and the time of the
+// current song from MPD's status. The sounds of the box aren't music: while
+// one plays, the state keeps what it showed.
+func (b *Box) refreshQueue(st map[string]string) {
+	if b.state.Starting {
+		return
+	}
+	if v := st["playlist"]; v != b.queueVersion {
+		if q, err := b.cfg.Library.Queue(); err == nil {
+			b.state.Queue, b.queueVersion = q, v
+		}
+	}
+	b.state.SongIndex = -1
+	b.state.Elapsed, b.state.Duration = 0, 0
+	if b.state.Playback == "stop" {
+		return
+	}
+	if n, ok := atoi(st["song"]); ok {
+		b.state.SongIndex = n
+	}
+	b.state.Elapsed, _ = strconv.ParseFloat(st["elapsed"], 64)
+	b.state.Duration, _ = strconv.ParseFloat(st["duration"], 64)
+	if _, d, ok := strings.Cut(st["time"], ":"); ok && b.state.Duration == 0 {
+		b.state.Duration, _ = strconv.ParseFloat(d, 64)
+	}
 }

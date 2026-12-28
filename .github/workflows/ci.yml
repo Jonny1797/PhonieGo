@@ -21,3 +21,39 @@ jobs:
       - run: go vet ./...
       - run: shellcheck install/*.sh
       - run: go test ./...
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install MPD and ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mpd ffmpeg
+          sudo systemctl disable --now mpd mpd.socket || true
+      - run: npm ci
+        working-directory: web
+      - run: npm run check
+        working-directory: web
+      - name: The committed build is up to date
+        run: |
+          npm run build
+          git diff --exit-code -- ../internal/web/dist
+          test -z "$(git status --porcelain -- ../internal/web/dist)"
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-test-results
+          path: web/test-results

@@ -45,6 +45,7 @@ type state struct {
 	UnknownCard  string `json:"unknown_card"`
 	CardMode     string `json:"card_mode"`
 	Volume       int    `json:"volume"`
+	MaxVolume    int    `json:"max_volume"`
 	Starting     bool   `json:"starting"`
 	ShuttingDown bool   `json:"shutting_down"`
 	PowerOff     bool   `json:"power_off"`
@@ -53,6 +54,14 @@ type state struct {
 	Song          *struct {
 		File string `json:"file"`
 	} `json:"song"`
+	Elapsed   float64 `json:"elapsed"`
+	Duration  float64 `json:"duration"`
+	SongIndex int     `json:"song_index"`
+	Queue     []struct {
+		File     string  `json:"file"`
+		Title    string  `json:"title"`
+		Duration float64 `json:"duration"`
+	} `json:"queue"`
 }
 
 type box struct {
