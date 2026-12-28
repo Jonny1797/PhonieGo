@@ -530,6 +530,24 @@ func TestUpdateMakesAReadOnlySystemWritableAndPutsItBack(t *testing.T) {
 	}
 }
 
+func TestUpdateWorksOnAReadOnlySystem(t *testing.T) {
+	b := installedBox(t)
+	writeFile(t, b.proc, "/dev/mmcblk0p2 / ext4 ro,relatime 0 0\n", 0o644)
+	// The program folder can only be written after remounting.
+	writeFile(t, b.mount, "#!/bin/sh\ncase $2 in remount,rw) chmod u+w "+b.root+";; remount,ro) chmod a-w "+b.root+";; esac\n", 0o755)
+	if err := os.Chmod(b.root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(b.root, 0o755) })
+	r := newRelease(t, "v2", nil)
+	if out, err := b.run("update", "-url", r.srv.URL); err != nil {
+		t.Fatal(err, out)
+	}
+	if v, _ := os.Readlink(filepath.Join(b.root, "current")); v != "releases/v2" {
+		t.Errorf("current = %q", v)
+	}
+}
+
 func TestAWritableSystemIsLeftAlone(t *testing.T) {
 	b := installedBox(t)
 	r := newRelease(t, "v2", nil)

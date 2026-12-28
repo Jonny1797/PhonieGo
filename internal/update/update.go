@@ -79,6 +79,12 @@ func Update(c Config) error {
 	if _, err := target(c.Dir, "current"); err != nil {
 		return fmt.Errorf("no installed version found in %s: %w", c.Dir, err)
 	}
+	// The download goes into the program folder, so it must be writable first.
+	restoreRO, err := c.makeWritable()
+	if err != nil {
+		return err
+	}
+	defer restoreRO()
 	tmp := filepath.Join(c.Dir, "download")
 	os.RemoveAll(tmp) // leftovers of an earlier try
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
@@ -99,11 +105,6 @@ func Update(c Config) error {
 		return err
 	}
 	c.say("Installing %s", version)
-	restoreRO, err := c.makeWritable()
-	if err != nil {
-		return err
-	}
-	defer restoreRO()
 	if err := c.stage(tmp, binary, version); err != nil {
 		return err
 	}
