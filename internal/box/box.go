@@ -128,6 +128,7 @@ var (
 	ErrInvalidIdleTime = errors.New("idle time must be 0 (off) or a number of minutes")
 	ErrInvalidSeek     = errors.New("no such time in the current song")
 	ErrInvalidSong     = errors.New("no such song in the queue")
+	ErrNoMusic         = errors.New("no such music")
 	ErrSettingsInvalid = errors.New("the settings file is invalid: fix it and restart first")
 )
 
@@ -406,6 +407,38 @@ func (b *Box) PlaySong(index int) error {
 	b.endErrorSound()
 	_, err := b.cfg.MPD.Do("play", strconv.Itoa(index))
 	return err
+}
+
+// PlayMusic plays a folder or album chosen in the web UI, from the song file
+// from (the beginning if empty). It replaces the music of a card, whose
+// resume position is kept, and has no card of its own. Call from Do.
+func (b *Box) PlayMusic(m store.Music, from string) error {
+	if b.state.Starting {
+		return ErrNoMusic
+	}
+	songs, err := b.songsOf(m)
+	if err != nil {
+		return err
+	}
+	var pos *playPosition
+	if from != "" {
+		i := slices.IndexFunc(songs, func(s library.Song) bool { return s.File == from })
+		if i < 0 {
+			return ErrNoMusic
+		}
+		pos = &playPosition{index: i}
+	}
+	if len(songs) == 0 {
+		return ErrNoMusic
+	}
+	b.savePosition() // of the card whose music this replaces
+	b.endErrorSound()
+	if err := b.play(songs, pos); err != nil {
+		return err
+	}
+	b.state.Card = ""
+	b.state.BrokenCard, b.state.UnknownCard = "", ""
+	return nil
 }
 
 func (b *Box) onCard(ev hw.CardEvent) {

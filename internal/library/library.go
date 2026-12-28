@@ -35,6 +35,8 @@ type Album struct {
 	Album       string `json:"album"`
 	AlbumArtist string `json:"album_artist"`
 	Songs       int    `json:"songs"`
+	// File is the song whose cover stands for the album.
+	File string `json:"file"`
 }
 
 // Library reads from one MPD connection.
@@ -183,7 +185,12 @@ func (l *Library) Albums() ([]Album, error) {
 	if err != nil {
 		return nil, err
 	}
+	return albumsOf(songs), nil
+}
+
+func albumsOf(songs []Song) []Album {
 	idx := map[[2]string]int{}
+	first := []coverSong{}
 	out := []Album{}
 	for _, s := range songs {
 		if s.Album == "" {
@@ -191,10 +198,14 @@ func (l *Library) Albums() ([]Album, error) {
 		}
 		k := [2]string{s.Album, s.AlbumArtist}
 		i, ok := idx[k]
+		c := coverSong{s.Disc, s.Track, s.File}
 		if !ok {
 			i = len(out)
 			idx[k] = i
-			out = append(out, Album{Album: s.Album, AlbumArtist: s.AlbumArtist})
+			out = append(out, Album{Album: s.Album, AlbumArtist: s.AlbumArtist, File: s.File})
+			first = append(first, c)
+		} else if c.less(first[i]) {
+			out[i].File, first[i] = s.File, c
 		}
 		out[i].Songs++
 	}
@@ -204,7 +215,7 @@ func (l *Library) Albums() ([]Album, error) {
 		}
 		return naturalLess(out[i].AlbumArtist, out[j].AlbumArtist)
 	})
-	return out, nil
+	return out
 }
 
 // Queue lists the play queue in order.
@@ -289,4 +300,127 @@ func (l *Library) Cover(file string) (*Cover, error) {
 		return &Cover{Data: data, MIME: mime}, nil
 	}
 	return nil, nil
+}
+
+// coverSong orders the songs of an album as they play.
+type coverSong struct {
+	disc, track int
+	file        string
+}
+
+func (a coverSong) less(b coverSong) bool {
+	if a.disc != b.disc {
+		return a.disc < b.disc
+	}
+	if a.track != b.track {
+		return a.track < b.track
+	}
+	return naturalPathLess(a.file, b.file)
+}
+
+// FolderEntry is a folder shown in a grid. File is the first song in it, whose
+// cover stands for the folder.
+type FolderEntry struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	File string `json:"file"`
+}
+
+// Browse lists the folders directly in a folder ("" is the music folder), each
+// with the first song in it, and the songs directly in it.
+func (l *Library) Browse(path string) ([]FolderEntry, []Song, error) {
+	songs, _, err := l.all(path)
+	if err != nil {
+		if isMissing(err) {
+			return []FolderEntry{}, []Song{}, nil
+		}
+		return nil, nil, err
+	}
+	sort.SliceStable(songs, func(i, j int) bool { return naturalPathLess(songs[i].File, songs[j].File) })
+	prefix := ""
+	if path != "" {
+		prefix = path + "/"
+	}
+	folders := []FolderEntry{}
+	direct := []Song{}
+	idx := map[string]int{}
+	for _, s := range songs {
+		rest, ok := strings.CutPrefix(s.File, prefix)
+		if !ok {
+			continue
+		}
+		name, _, nested := strings.Cut(rest, "/")
+		if !nested {
+			direct = append(direct, s)
+			continue
+		}
+		if _, seen := idx[name]; !seen {
+			idx[name] = len(folders)
+			folders = append(folders, FolderEntry{Path: prefix + name, Name: name, File: s.File})
+		}
+	}
+	sort.SliceStable(folders, func(i, j int) bool { return naturalLess(folders[i].Name, folders[j].Name) })
+	return folders, direct, nil
+}
+
+// SearchResult is what a search finds.
+type SearchResult struct {
+	Folders []FolderEntry `json:"folders"`
+	Albums  []Album       `json:"albums"`
+	Songs   []Song        `json:"songs"`
+}
+
+// MaxSearchSongs limits the songs of a search, so that a short query stays quick.
+const MaxSearchSongs = 100
+
+// Search finds folders by name, albums by name or album artist, and songs by
+// title, artist, album or file name, ignoring case. It reads the library once.
+func (l *Library) Search(q string) (SearchResult, error) {
+	res := SearchResult{Folders: []FolderEntry{}, Albums: []Album{}, Songs: []Song{}}
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return res, nil
+	}
+	songs, _, err := l.all("")
+	if err != nil {
+		return res, err
+	}
+	sort.SliceStable(songs, func(i, j int) bool { return naturalPathLess(songs[i].File, songs[j].File) })
+	has := func(vals ...string) bool {
+		for _, v := range vals {
+			if strings.Contains(strings.ToLower(v), q) {
+				return true
+			}
+		}
+		return false
+	}
+	seenFolder := map[string]bool{}
+	for _, s := range songs {
+		parts := strings.Split(s.File, "/")
+		for i := 1; i < len(parts); i++ {
+			dir := strings.Join(parts[:i], "/")
+			if !seenFolder[dir] {
+				seenFolder[dir] = true
+				if has(parts[i-1]) {
+					res.Folders = append(res.Folders, FolderEntry{Path: dir, Name: parts[i-1], File: s.File})
+				}
+			}
+		}
+		if len(res.Songs) < MaxSearchSongs && has(s.Title, s.Artist, s.Album, strings.TrimSuffix(parts[len(parts)-1], filepathExt(parts[len(parts)-1])), strings.Join(parts[:len(parts)-1], "/")) {
+			res.Songs = append(res.Songs, s)
+		}
+	}
+	for _, al := range albumsOf(songs) {
+		if has(al.Album, al.AlbumArtist) {
+			res.Albums = append(res.Albums, al)
+		}
+	}
+	return res, nil
+}
+
+func filepathExt(name string) string {
+	if i := strings.LastIndex(name, "."); i > 0 {
+		return name[i:]
+	}
+	return ""
 }

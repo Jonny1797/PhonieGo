@@ -90,6 +90,33 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, buttons *hw
 		}
 		writeJSON(w, v, err)
 	})
+	mux.HandleFunc("GET /api/library/browse", func(w http.ResponseWriter, r *http.Request) {
+		folders, songs, err := lib.Browse(r.URL.Query().Get("folder"))
+		writeJSON(w, map[string]any{"folders": folders, "songs": songs}, err)
+	})
+	mux.HandleFunc("GET /api/library/search", func(w http.ResponseWriter, r *http.Request) {
+		v, err := lib.Search(r.URL.Query().Get("q"))
+		writeJSON(w, v, err)
+	})
+	mux.HandleFunc("POST /api/play", func(w http.ResponseWriter, r *http.Request) {
+		var m store.Music
+		switch {
+		case r.FormValue("folder") != "":
+			m = store.Music{Type: "folder", Path: r.FormValue("folder")}
+		case r.FormValue("album") != "":
+			m = store.Music{Type: "album", Album: r.FormValue("album"), AlbumArtist: r.FormValue("album_artist")}
+		default:
+			http.Error(w, "folder or album is required", http.StatusBadRequest)
+			return
+		}
+		var err error
+		b.Do(func() { err = b.PlayMusic(m, r.FormValue("song")) })
+		if errors.Is(err, box.ErrNoMusic) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
 	mux.HandleFunc("GET /api/cover", func(w http.ResponseWriter, r *http.Request) {
 		c, err := lib.Cover(r.URL.Query().Get("file"))
 		if err != nil {

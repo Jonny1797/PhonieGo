@@ -7,6 +7,7 @@ export interface Song {
   title: string
   artist: string
   album: string
+  album_artist?: string
   duration: number
 }
 
@@ -106,6 +107,8 @@ class Box {
   }
   setVolume = (value: number) => this.post('api/volume', { value })
   playSong = (index: number) => this.post('api/play-song', { index })
+  /** Plays a folder or album (and from a song of it) of the music screen. */
+  play = (params: Record<string, string>) => this.post('api/play', params)
 }
 
 export const box = new Box()

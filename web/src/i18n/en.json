@@ -16,5 +16,17 @@
   "player.songs": "Songs",
   "player.close": "Close",
   "player.songOf": "Song {n} of {total}",
-  "bar.open": "Open the player"
+  "bar.open": "Open the player",
+  "music.search": "Search folders, albums and songs",
+  "music.results": "Search results",
+  "music.nothingFound": "Nothing found.",
+  "music.folders": "Folders",
+  "music.albums": "Albums",
+  "music.songs": "Songs",
+  "music.playFolder": "Play folder {name}",
+  "music.playAlbum": "Play album {name}",
+  "music.playAll": "Play all",
+  "music.back": "Back",
+  "music.empty": "There is no music here yet.",
+  "music.failed": "The music could not be loaded."
 }

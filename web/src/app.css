@@ -63,3 +63,24 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .bar .play { width: 48px; height: 48px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .bar .thin { position: absolute; left: 18px; right: 18px; bottom: 0; height: 3px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .bar .thin i { display: block; height: 100%; background: var(--accent); }
+
+.music .search input { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.music h2 { font-size: 18px; margin: 14px 0 8px; }
+.seg { display: flex; gap: 4px; margin: 12px 0; padding: 4px; background: var(--surface); border-radius: 999px; border: 1px solid var(--line); }
+.seg button { flex: 1; padding: 6px; border-radius: 999px; color: var(--muted); font-weight: 600; }
+.seg button[aria-selected='true'] { background: var(--accent); color: var(--on-accent); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding-bottom: 88px; }
+.tile { position: relative; container-type: inline-size; }
+.tile .open { display: block; width: 100%; text-align: left; }
+.tile .cover { border-radius: 16px; }
+.tile .name { display: block; margin-top: 6px; font-weight: 600; }
+.tile small { display: block; color: var(--muted); }
+.tile .tileplay { position: absolute; right: 8px; top: calc(100cqw - 48px); width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.here { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.here h2 { flex: 1; margin: 0; }
+.here .back { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); flex: none; }
+.playall { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; flex: none; }
+.songlist { padding-bottom: 88px; }
+.songlist li button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 10px 8px; border-radius: 12px; }
+.songlist li button:active { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.songlist small { color: var(--muted); }

@@ -16,5 +16,17 @@
   "player.songs": "Lieder",
   "player.close": "Schließen",
   "player.songOf": "Lied {n} von {total}",
-  "bar.open": "Player öffnen"
+  "bar.open": "Player öffnen",
+  "music.search": "Ordner, Alben und Lieder suchen",
+  "music.results": "Suchergebnisse",
+  "music.nothingFound": "Nichts gefunden.",
+  "music.folders": "Ordner",
+  "music.albums": "Alben",
+  "music.songs": "Lieder",
+  "music.playFolder": "Ordner {name} abspielen",
+  "music.playAlbum": "Album {name} abspielen",
+  "music.playAll": "Alles abspielen",
+  "music.back": "Zurück",
+  "music.empty": "Hier gibt es noch keine Musik.",
+  "music.failed": "Die Musik konnte nicht geladen werden."
 }

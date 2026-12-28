@@ -50,3 +50,9 @@
 - Browser tests (Playwright, phone size, light/English and dark/German) are in `web/tests` and run in CI (`npm test` in `web/`); they start the whole program with a real MPD.
 - Covers: `GET /api/cover?file=` (the song's `file` from the state or library) returns the picture inside the song file (MPD's `readpicture`), else an image such as `cover.jpg` in its folder (`albumart`), else 404. It uses an MPD connection of its own, so loading never delays the box, and answers with an `ETag` and `no-cache`: an unchanged cover comes back as 304.
 - The browser (`web/src/box.svelte.ts`) loads the cover when the song changes, takes the main colour from 32x32 pixels and sets the colours `--accent-l/-d` and `--on-l/-d` on the shell (`web/src/colour.ts`, lightness adjusted to a contrast of 4.5:1 with the text colour; purple without a usable colour). The contrast test needs no browser: `web/tests/colour.spec.ts`.
+
+## Music screen
+
+- `GET /api/library/browse?folder=` lists the folders directly in a folder (`path`, `name`, `file`) and its songs. `file` is the first song in it, in natural path order, subfolders included; the web UI takes the cover from it. Albums from `/api/library/albums` have such a `file` too.
+- `GET /api/library/search?q=` finds folders (by name), albums (by name or album artist) and songs (by title, artist, album, file name or folder), ignoring case, in one read of MPD's database. A folder and an album of the same name are separate entries. At most 100 songs; an empty query finds nothing.
+- `POST /api/play` takes `folder`, or `album` and `album_artist`, and optionally `song` (a file of it) to start from. The whole folder or album is queued. `Box.PlayMusic` keeps the resume position of the card whose music it replaces and leaves `state.card` empty: music from the web UI has no position of its own. A missing folder, album or song gives 400.
