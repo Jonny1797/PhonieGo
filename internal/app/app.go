@@ -126,8 +126,9 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	}
 	lib := library.New(cmdConn)
 	b, err := box.New(box.Config{
-		CardsFile: filepath.Join(o.DataDir, "cards.json"),
-		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
+		CardsFile:     filepath.Join(o.DataDir, "cards.json"),
+		PositionsFile: filepath.Join(o.DataDir, "positions.json"),
+		Settings:      cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: power,

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -66,6 +67,9 @@ const tickInterval = 100 * time.Millisecond
 // errorSoundTimeout ends the wait for the error sound.
 const errorSoundTimeout = 10 * time.Second
 
+// positionInterval is how often the position of the playing card is saved.
+const positionInterval = 30 * time.Second
+
 // shutdownSoundTimeout ends the wait for the shutdown sound.
 const shutdownSoundTimeout = 10 * time.Second
 
@@ -75,13 +79,15 @@ const volumeStep = 5
 // Config wires the box to the outside.
 type Config struct {
 	CardsFile string
-	MPD       *mpd.Client // for commands
-	MPDEvents *mpd.Client // dedicated to idle
-	Reader    hw.Reader
-	Buttons   hw.Buttons
-	Library   *library.Library
-	Clock     hw.Clock
-	Power     hw.Power
+	// PositionsFile holds the resume positions. Empty: none are kept.
+	PositionsFile string
+	MPD           *mpd.Client // for commands
+	MPDEvents     *mpd.Client // dedicated to idle
+	Reader        hw.Reader
+	Buttons       hw.Buttons
+	Library       *library.Library
+	Clock         hw.Clock
+	Power         hw.Power
 
 	// WaitForSound returns when the sound card can play. The box handles no
 	// events before that, but its state can already be read.
@@ -108,10 +114,16 @@ var (
 
 // Box is the state owner.
 type Box struct {
-	cfg     Config
-	cards   store.Cards
-	state   State
-	waiting *waitingCard // nil if no card waits for the library scan
+	cfg   Config
+	cards store.Cards
+	// positions are the resume positions of the cards, and the last used card.
+	positions store.Positions
+	// posSaved is the box clock's time of the last save of the position of
+	// the playing card, and posSong the song it was saved in.
+	posSaved time.Time
+	posSong  string
+	state    State
+	waiting  *waitingCard // nil if no card waits for the library scan
 	// powerOnUntil ends the time in which placed cards count as present at power-on.
 	powerOnUntil time.Time
 	// lift is a card that was removed in hold mode and may be placed again.
@@ -155,7 +167,15 @@ func New(cfg Config) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &Box{cfg: cfg, cards: cards, events: make(chan func(), 64), done: make(chan struct{}),
+	positions := store.Positions{Cards: map[string]store.Position{}}
+	if cfg.PositionsFile != "" {
+		// A broken positions file only loses the positions: the music matters more.
+		if positions, err = store.LoadPositions(cfg.PositionsFile); err != nil {
+			log.Printf("resume positions: %v", err)
+			positions = store.Positions{Cards: map[string]store.Position{}}
+		}
+	}
+	b := &Box{cfg: cfg, cards: cards, positions: positions, events: make(chan func(), 64), done: make(chan struct{}),
 		subs: map[chan []byte]struct{}{}}
 	b.state.Playback = "stop"
 	b.state.SettingsError = cfg.SettingsError
@@ -192,7 +212,7 @@ func (b *Box) Run() {
 			b.onCard(ev)
 			b.afterEvent()
 		case <-tick.C:
-			if b.lift != nil || b.errSound != nil {
+			if b.lift != nil || b.errSound != nil || b.state.Card != "" {
 				b.afterEvent()
 			}
 		case <-b.done:
@@ -491,7 +511,10 @@ func (b *Box) RunCommand(name string) error {
 		case "pause":
 			_, err = c.Do("pause", "0")
 		default:
-			_, err = c.Do("play")
+			// After power-on, play continues the last used card's music.
+			if !b.playLastCard() {
+				_, err = c.Do("play")
+			}
 		}
 	case "next":
 		pos, ok := atoi(st["song"])
@@ -532,7 +555,9 @@ func atoi(s string) (int, bool) {
 func (b *Box) shutdown() error {
 	// A card that still waits must not start its music after the shutdown.
 	b.waiting = nil
-	b.errSound = nil
+	b.endErrorSound()
+	b.savePosition()
+	b.state.Card = "" // its music is replaced by the shutdown sound
 	b.endStartup()
 	if err := store.Save(b.cfg.CardsFile, b.cards); err != nil {
 		log.Printf("shutdown: saving cards: %v", err)
@@ -595,7 +620,8 @@ func (b *Box) playWaiting() {
 		// Commands run only now: a broken card leaves the current music alone.
 		if err == nil {
 			b.runCommands(w.id, w.commands)
-			err = b.play(songs)
+			b.savePosition() // of the card whose music this replaces
+			err = b.play(songs, b.positionIn(w.id, songs))
 		}
 	}
 	if err != nil {
@@ -604,6 +630,28 @@ func (b *Box) playWaiting() {
 	}
 	b.state.Card = w.id
 	b.state.BrokenCard, b.state.UnknownCard = "", ""
+	b.positions.LastCard = w.id
+	b.writePositions()
+}
+
+// playLastCard starts the music of the card used last, as if it was placed
+// again. It returns false if there is no such card or it has no music.
+func (b *Box) playLastCard() bool {
+	id := b.positions.LastCard
+	card, ok := b.cards[id]
+	if !ok || card.Music == nil {
+		return false
+	}
+	songs, err := b.songsOf(*card.Music)
+	if err != nil || len(songs) == 0 {
+		return false
+	}
+	if err := b.play(songs, b.positionIn(id, songs)); err != nil {
+		log.Printf("last card %q: %v", id, err)
+		return false
+	}
+	b.state.Card = id
+	return true
 }
 
 // songsOf returns the songs a card's music stands for, in playing order.
@@ -623,7 +671,8 @@ func (b *Box) songsOf(m store.Music) ([]library.Song, error) {
 	}
 }
 
-func (b *Box) play(songs []library.Song) error {
+// play replaces the queue with songs and plays them, from pos if it isn't nil.
+func (b *Box) play(songs []library.Song, pos *playPosition) error {
 	c := b.cfg.MPD
 	b.errSound = nil // the queue is cleared
 	if _, err := c.Do("clear"); err != nil {
@@ -634,8 +683,79 @@ func (b *Box) play(songs []library.Song) error {
 			return err
 		}
 	}
+	if pos != nil {
+		_, err := c.Do("seek", strconv.Itoa(pos.index), strconv.FormatFloat(pos.elapsed, 'f', 3, 64))
+		if err == nil {
+			_, err = c.Do("play", strconv.Itoa(pos.index))
+			if err == nil {
+				return nil
+			}
+		}
+		log.Printf("continuing at the resume position: %v", err)
+	}
 	_, err := c.Do("play")
 	return err
+}
+
+// playPosition is a place in a queue.
+type playPosition struct {
+	index   int
+	elapsed float64
+}
+
+// positionIn finds where the card's resume position is in songs. It is nil if
+// the card has none or its song is gone, so that the music starts over.
+func (b *Box) positionIn(id string, songs []library.Song) *playPosition {
+	p, ok := b.positions.Cards[id]
+	if !ok {
+		return nil
+	}
+	for i, s := range songs {
+		if s.File == p.File {
+			return &playPosition{index: i, elapsed: p.Elapsed}
+		}
+	}
+	return nil
+}
+
+// savePosition stores where the card that started the current music is, if
+// the music plays or is paused. It saves on pause, on a song change, and every
+// positionInterval, so that a power cut loses little.
+func (b *Box) savePosition() {
+	if b.state.Card == "" || b.errSound != nil || b.state.Starting || b.state.ShuttingDown {
+		return
+	}
+	c := b.cfg.MPD
+	st, err := c.Map("status")
+	if err != nil || (st["state"] != "play" && st["state"] != "pause") {
+		return
+	}
+	cs, err := c.Map("currentsong")
+	if err != nil || cs["file"] == "" {
+		return
+	}
+	elapsed, _ := strconv.ParseFloat(st["elapsed"], 64)
+	b.positions.Cards[b.state.Card] = store.Position{File: cs["file"], Elapsed: elapsed}
+	b.posSaved, b.posSong = b.cfg.Clock.Now(), cs["Id"]
+	b.writePositions()
+}
+
+func (b *Box) writePositions() {
+	if b.cfg.PositionsFile == "" {
+		return
+	}
+	if err := store.SavePositions(b.cfg.PositionsFile, b.positions); err != nil {
+		log.Printf("saving resume positions: %v", err)
+	}
+}
+
+// forgetPosition deletes the resume position of a card.
+func (b *Box) forgetPosition(id string) {
+	if _, ok := b.positions.Cards[id]; !ok {
+		return
+	}
+	delete(b.positions.Cards, id)
+	b.writePositions()
 }
 
 // Register stores a card and saves the cards file. Call from Do.
@@ -644,13 +764,41 @@ func (b *Box) Register(id string, c store.Card) error {
 	for k, v := range b.cards {
 		next[k] = v
 	}
+	old, existed := b.cards[id]
 	next[id] = c
 	if err := store.Save(b.cfg.CardsFile, next); err != nil {
 		return err
 	}
 	b.cards = next
+	if !existed || !reflect.DeepEqual(old.Music, c.Music) {
+		// A card with other music doesn't continue the old music's position.
+		b.forgetPosition(id)
+	}
 	if b.state.Card == id {
 		// The music that plays isn't the card's music any more.
+		b.state.Card = ""
+	}
+	return nil
+}
+
+// RemoveCard unregisters a card, together with its resume position. Call from Do.
+func (b *Box) RemoveCard(id string) error {
+	next := store.Cards{}
+	for k, v := range b.cards {
+		if k != id {
+			next[k] = v
+		}
+	}
+	if err := store.Save(b.cfg.CardsFile, next); err != nil {
+		return err
+	}
+	b.cards = next
+	b.forgetPosition(id)
+	if b.positions.LastCard == id {
+		b.positions.LastCard = ""
+		b.writePositions()
+	}
+	if b.state.Card == id {
 		b.state.Card = ""
 	}
 	return nil
@@ -679,6 +827,7 @@ func (b *Box) SetCardMode(mode string) error {
 // refresh reads MPD's status and publishes the state when it changed.
 func (b *Box) refresh() {
 	if st, err := b.cfg.MPD.Map("status"); err == nil {
+		prev := b.state.Playback
 		switch st["state"] {
 		case "play", "pause":
 			b.state.Playback = st["state"]
@@ -698,7 +847,14 @@ func (b *Box) refresh() {
 			// The music goes on after the error sound: show it as playing.
 			b.state.Playback, b.state.Song = b.errSound.playback, b.errSound.song
 		} else if b.state.Playback == "stop" {
+			if prev == "play" && b.state.Card != "" && !b.state.Starting {
+				// The music played to its end: next time it starts over.
+				b.forgetPosition(b.state.Card)
+			}
 			b.state.Card = ""
+		} else if b.state.Card != "" && !b.state.Starting &&
+			(prev != b.state.Playback || st["songid"] != b.posSong || b.cfg.Clock.Now().Sub(b.posSaved) >= positionInterval) {
+			b.savePosition()
 		}
 	}
 	js, err := json.Marshal(b.state)

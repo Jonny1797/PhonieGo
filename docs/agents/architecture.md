@@ -15,3 +15,10 @@
 - Placing `state.card` again continues a pause in hold mode and toggles in tap mode, also without a lift in between.
 - Unknown cards set `unknown_card` and broken cards `broken_card` in the state. Both play `error.flac` over the music, which continues afterwards (the state shows it playing throughout).
 - Tests that lift a card and then advance the clock must wait until the state shows the lift: the reader is asynchronous.
+
+## Resume positions
+
+- `positions.json` in the data folder holds each card's position (song file and seconds) and `last_card`. A position names the song by its file, so new songs in the folder don't move it, and a deleted song means the music starts over.
+- The box saves the playing card's position when playback changes between play and pause, when the song changes, every 30 s on the box's clock, when another card replaces the music and at shutdown. Music that plays to its end deletes the position. `Register` with other music and `RemoveCard` delete it; `POST /dev/remove` exists for tests.
+- Only music started by a card has a position. Play with nothing playing starts `last_card`'s music, as if the card was placed.
+- A broken `positions.json` is logged and ignored.

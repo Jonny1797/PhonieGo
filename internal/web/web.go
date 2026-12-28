@@ -163,6 +163,13 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 				http.Error(w, err.Error(), 500)
 			}
 		})
+		mux.HandleFunc("POST /dev/remove", func(w http.ResponseWriter, r *http.Request) {
+			var err error
+			b.Do(func() { err = b.RemoveCard(r.FormValue("id")) })
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+			}
+		})
 		mux.HandleFunc("POST /dev/clock", func(w http.ResponseWriter, r *http.Request) {
 			d, err := time.ParseDuration(r.FormValue("advance"))
 			if err != nil {

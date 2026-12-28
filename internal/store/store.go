@@ -113,3 +113,55 @@ func WriteFileAtomic(path string, b []byte) error {
 	defer d.Close()
 	return d.Sync()
 }
+
+// Position is where a card's music continues.
+type Position struct {
+	// File is the song that was playing, relative to the music folder. It
+	// stays valid when the songs of the card's music change.
+	File string `json:"file"`
+	// Elapsed is the number of seconds played of File.
+	Elapsed float64 `json:"elapsed"`
+}
+
+// Positions are the resume positions of the registered cards and the card
+// that was used last.
+type Positions struct {
+	LastCard string              `json:"last_card,omitempty"`
+	Cards    map[string]Position `json:"positions"`
+}
+
+type positionsFile struct {
+	Version int `json:"version"`
+	Positions
+}
+
+// LoadPositions reads the positions file; a missing file means no positions.
+func LoadPositions(path string) (Positions, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Positions{Cards: map[string]Position{}}, nil
+	}
+	if err != nil {
+		return Positions{}, err
+	}
+	var f positionsFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return Positions{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if f.Version != formatVersion {
+		return Positions{}, fmt.Errorf("%s: unsupported format version %d", path, f.Version)
+	}
+	if f.Cards == nil {
+		f.Cards = map[string]Position{}
+	}
+	return f.Positions, nil
+}
+
+// SavePositions writes the positions atomically, see WriteFileAtomic.
+func SavePositions(path string, p Positions) error {
+	b, err := json.MarshalIndent(positionsFile{Version: formatVersion, Positions: p}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(path, b)
+}
