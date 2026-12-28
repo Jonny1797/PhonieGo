@@ -8,7 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"unicode/utf8"
 )
+
+// MaxNameLength is the number of characters a card's name may have.
+const MaxNameLength = 60
 
 const formatVersion = 1
 
@@ -24,6 +28,14 @@ type Music struct {
 type Card struct {
 	Name  string `json:"name,omitempty"`
 	Music *Music `json:"music,omitempty"`
+	// Play options of the music.
+	Shuffle bool `json:"shuffle,omitempty"`
+	// FromBeginning starts the music over, unless nothing else was played
+	// and the box wasn't restarted since.
+	FromBeginning bool `json:"from_beginning,omitempty"`
+	// Volume is set when the music starts, limited to the maximum volume.
+	// Nil leaves the volume alone.
+	Volume *int `json:"volume,omitempty"`
 	// Commands run when the card is placed, before the music starts.
 	Commands []string `json:"commands,omitempty"`
 }
@@ -33,6 +45,12 @@ var Commands = []string{"play_pause", "next", "previous", "volume_up", "volume_d
 
 // Validate says why an assignment is refused, if it is.
 func (c Card) Validate() error {
+	if utf8.RuneCountInString(c.Name) > MaxNameLength {
+		return fmt.Errorf("the name can have up to %d characters", MaxNameLength)
+	}
+	if c.Volume != nil && (*c.Volume < 0 || *c.Volume > 100) {
+		return errors.New("the volume must be between 0 and 100")
+	}
 	for _, cmd := range c.Commands {
 		if !slices.Contains(Commands, cmd) {
 			return fmt.Errorf("unknown command %q", cmd)
@@ -112,4 +130,58 @@ func WriteFileAtomic(path string, b []byte) error {
 	}
 	defer d.Close()
 	return d.Sync()
+}
+
+// Position is where a card's music continues.
+type Position struct {
+	// File is the song that was playing, relative to the music folder. It
+	// stays valid when the songs of the card's music change.
+	File string `json:"file"`
+	// Elapsed is the number of seconds played of File.
+	Elapsed float64 `json:"elapsed"`
+	// Order is the song order of a shuffled card, as files.
+	Order []string `json:"order,omitempty"`
+}
+
+// Positions are the resume positions of the registered cards and the card
+// that was used last.
+type Positions struct {
+	LastCard string              `json:"last_card,omitempty"`
+	Cards    map[string]Position `json:"positions"`
+}
+
+type positionsFile struct {
+	Version int `json:"version"`
+	Positions
+}
+
+// LoadPositions reads the positions file; a missing file means no positions.
+func LoadPositions(path string) (Positions, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Positions{Cards: map[string]Position{}}, nil
+	}
+	if err != nil {
+		return Positions{}, err
+	}
+	var f positionsFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return Positions{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if f.Version != formatVersion {
+		return Positions{}, fmt.Errorf("%s: unsupported format version %d", path, f.Version)
+	}
+	if f.Cards == nil {
+		f.Cards = map[string]Position{}
+	}
+	return f.Positions, nil
+}
+
+// SavePositions writes the positions atomically, see WriteFileAtomic.
+func SavePositions(path string, p Positions) error {
+	b, err := json.MarshalIndent(positionsFile{Version: formatVersion, Positions: p}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(path, b)
 }

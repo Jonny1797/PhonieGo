@@ -2,10 +2,17 @@
 package web
 
 import (
+	"crypto/sha256"
+	"embed"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,16 +21,34 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/library"
+	"github.com/Jonny1797/PhonieGo/internal/logbuf"
+	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/store"
 )
+
+// dist is the built web UI (see web/), which is committed so that the program
+// builds without Node.
+//
+//go:embed all:dist
+var distFS embed.FS
+
+var app = func() fs.FS {
+	f, err := fs.Sub(distFS, "dist")
+	if err != nil {
+		panic(err)
+	}
+	return f
+}()
 
 //go:embed dev.html
 var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.SimClock) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer) http.Handler {
 	mux := http.NewServeMux()
+	gate := &pinGate{b: b}
+	gate.register(mux)
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {
@@ -69,6 +94,224 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 		}
 		writeJSON(w, v, err)
 	})
+	mux.HandleFunc("GET /api/library/browse", func(w http.ResponseWriter, r *http.Request) {
+		folders, songs, err := lib.Browse(r.URL.Query().Get("folder"))
+		writeJSON(w, map[string]any{"folders": folders, "songs": songs}, err)
+	})
+	mux.HandleFunc("GET /api/library/search", func(w http.ResponseWriter, r *http.Request) {
+		v, err := lib.Search(r.URL.Query().Get("q"))
+		writeJSON(w, v, err)
+	})
+	mux.HandleFunc("POST /api/play", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := musicOf(r)
+		if !ok || m.Type == "song" {
+			http.Error(w, "folder or album is required", http.StatusBadRequest)
+			return
+		}
+		var err error
+		b.Do(func() { err = b.PlayMusic(m, r.FormValue("song")) })
+		if errors.Is(err, box.ErrNoMusic) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// impact says which cards use the music that a deletion would remove.
+	mux.HandleFunc("GET /api/library/impact", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := musicOf(r)
+		if !ok {
+			http.Error(w, "folder, album or song is required", http.StatusBadRequest)
+			return
+		}
+		var files []string
+		var cards []box.CardRef
+		var err error
+		b.Do(func() { files, cards, err = b.MusicImpact(m) })
+		writeJSON(w, map[string]any{"songs": len(files), "cards": cards}, err)
+	})
+	mux.HandleFunc("POST /api/library/delete", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := musicOf(r)
+		if !ok {
+			http.Error(w, "folder, album or song is required", http.StatusBadRequest)
+			return
+		}
+		var files []string
+		var err error
+		b.Do(func() {
+			if files, _, err = b.MusicImpact(m); err == nil {
+				err = b.ReleaseFiles(files)
+			}
+		})
+		if err == nil {
+			switch {
+			case m.Type == "folder":
+				err = rm.Folder(m.Path)
+			case len(files) == 0:
+				err = remove.ErrNotFound
+			default:
+				err = rm.Files(files)
+			}
+		}
+		switch {
+		case errors.Is(err, remove.ErrBadPath):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		case errors.Is(err, remove.ErrNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		// The library is up to date when the request returns.
+		writeJSON(w, map[string]int{"deleted": len(files)}, lib.Rescan())
+	})
+	mux.HandleFunc("GET /api/cards", func(w http.ResponseWriter, r *http.Request) {
+		var cards []box.CardInfo
+		b.Do(func() { cards = b.CardList() })
+		writeJSON(w, cards, nil)
+	})
+	// save changes a registered card; registering new cards isn't done here.
+	mux.HandleFunc("POST /api/cards/save", func(w http.ResponseWriter, r *http.Request) {
+		id := r.FormValue("id")
+		card, err := cardOf(r)
+		if err == nil {
+			err = card.Validate()
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() {
+			if !b.HasCard(id) {
+				err = box.ErrNoCard
+			} else if err = b.CheckMusic(card); err == nil {
+				err = b.Register(id, card)
+			}
+		})
+		switch {
+		case errors.Is(err, box.ErrNoCard):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		case errors.Is(err, box.ErrNoMusic):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// register registers a card that isn't known yet, with the form of save.
+	mux.HandleFunc("POST /api/cards/register", func(w http.ResponseWriter, r *http.Request) {
+		id := r.FormValue("id")
+		card, err := cardOf(r)
+		if err == nil && id == "" {
+			err = errors.New("id is required")
+		}
+		if err == nil {
+			err = card.Validate()
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() {
+			if b.HasCard(id) {
+				err = box.ErrCardKnown
+			} else if err = b.CheckMusic(card); err == nil {
+				err = b.Register(id, card)
+			}
+		})
+		switch {
+		case errors.Is(err, box.ErrCardKnown):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, box.ErrNoMusic):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// dismiss withdraws the offer to register the last unknown card.
+	mux.HandleFunc("POST /api/unknown/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.DismissUnknownCard)
+	})
+	mux.HandleFunc("POST /api/cards/remove", func(w http.ResponseWriter, r *http.Request) {
+		id := r.FormValue("id")
+		var err error
+		b.Do(func() {
+			if !b.HasCard(id) {
+				err = box.ErrNoCard
+				return
+			}
+			err = b.RemoveCard(id)
+		})
+		if errors.Is(err, box.ErrNoCard) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// assign makes the box wait for a card, which gets the assignment instead
+	// of playing. The form is that of /api/cards/save, without the id.
+	assignErr := func(w http.ResponseWriter, err error) {
+		switch {
+		case err == nil:
+		case errors.Is(err, box.ErrNotAssigning):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case errors.Is(err, box.ErrNoMusic):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		default:
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
+	}
+	mux.HandleFunc("POST /api/assign/start", func(w http.ResponseWriter, r *http.Request) {
+		card, err := cardOf(r)
+		if err == nil {
+			b.Do(func() { err = b.AssignStart(card) })
+		}
+		assignErr(w, err)
+	})
+	mux.HandleFunc("POST /api/assign/update", func(w http.ResponseWriter, r *http.Request) {
+		card, err := cardOf(r)
+		if err == nil {
+			b.Do(func() { err = b.AssignUpdate(card) })
+		}
+		assignErr(w, err)
+	})
+	mux.HandleFunc("POST /api/assign/confirm", func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		b.Do(func() { err = b.AssignConfirm() })
+		assignErr(w, err)
+	})
+	mux.HandleFunc("POST /api/assign/cancel", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.AssignCancel)
+	})
+	mux.HandleFunc("POST /api/rescan", func(w http.ResponseWriter, r *http.Request) {
+		if err := lib.Rescan(); err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("GET /api/cover", func(w http.ResponseWriter, r *http.Request) {
+		c, err := lib.Cover(r.URL.Query().Get("file"))
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		if c == nil {
+			http.NotFound(w, r)
+			return
+		}
+		// The browser asks again each time, and gets no data if the picture
+		// is the same.
+		sum := sha256.Sum256(c.Data)
+		tag := `"` + hex.EncodeToString(sum[:8]) + `"`
+		w.Header().Set("ETag", tag)
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Type", c.MIME)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Write(c.Data)
+	})
+	mux.Handle("POST /api/upload", up)
 	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.FormValue("value"))
 		if err != nil {
@@ -77,6 +320,79 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 		}
 		b.Do(func() { err = b.SetVolume(v) })
 		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/card-mode", func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		b.Do(func() { err = b.SetCardMode(r.FormValue("value")) })
+		switch {
+		case errors.Is(err, box.ErrInvalidCardMode):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, box.ErrSettingsFile):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/idle-shutdown", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.FormValue("value"))
+		if err != nil || v < 0 {
+			http.Error(w, box.ErrInvalidIdleTime.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetIdleShutdown(v) })
+		if errors.Is(err, box.ErrSettingsFile) {
+			http.Error(w, err.Error(), http.StatusConflict)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		c, err := settingsChange(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.ChangeSettings(c) })
+		switch {
+		case errors.Is(err, box.ErrInvalidSettings):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, box.ErrSettingsFile):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="phoniego.log"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(logs.Bytes())
+	})
+	mux.HandleFunc("POST /api/seek", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.ParseFloat(r.FormValue("value"), 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			http.Error(w, "value must be a number of seconds", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.Seek(v) })
+		if errors.Is(err, box.ErrInvalidSeek) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		} else if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	mux.HandleFunc("POST /api/play-song", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.FormValue("index"))
+		if err != nil {
+			http.Error(w, "index must be a number", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.PlaySong(v) })
+		if errors.Is(err, box.ErrInvalidSong) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		} else if err != nil {
 			http.Error(w, err.Error(), 500)
 		}
 	})
@@ -109,45 +425,50 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 			writeJSON(w, v, err)
 		})
 		mux.HandleFunc("POST /dev/register", func(w http.ResponseWriter, r *http.Request) {
-			id, typ := r.FormValue("id"), r.FormValue("type")
-			if id == "" {
-				http.Error(w, "id is required", http.StatusBadRequest)
-				return
-			}
-			var card store.Card
+			id := r.FormValue("id")
+			card, err := cardOf(r)
+			// Here, one field holds all commands.
+			card.Commands = nil
 			if c := r.FormValue("commands"); c != "" {
 				card.Commands = strings.Split(c, ",")
 			}
-			if typ == "" && (r.FormValue("folder") != "" || len(card.Commands) == 0) {
-				typ = "folder"
+			switch {
+			case err != nil:
+			case id == "":
+				err = errors.New("id is required")
+			case card.Music == nil && len(card.Commands) == 0:
+				err = errors.New("folder, album, song or commands is required")
+			default:
+				err = card.Validate()
 			}
-			// Without a type or folder, the card only has commands.
-			if typ != "" {
-				music := store.Music{Type: typ}
-				switch typ {
-				case "folder", "song":
-					music.Path = r.FormValue(typ)
-				case "album":
-					music.Album, music.AlbumArtist = r.FormValue("album"), r.FormValue("album_artist")
-				default:
-					http.Error(w, "unknown type", http.StatusBadRequest)
-					return
-				}
-				// Each type names its music in the field of the same name.
-				if r.FormValue(typ) == "" {
-					http.Error(w, typ+" is required", http.StatusBadRequest)
-					return
-				}
-				card.Music = &music
-			}
-			if err := card.Validate(); err != nil {
+			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			var err error
 			b.Do(func() { err = b.Register(id, card) })
 			if err != nil {
 				http.Error(w, err.Error(), 500)
+			}
+		})
+		mux.HandleFunc("POST /dev/remove", func(w http.ResponseWriter, r *http.Request) {
+			var err error
+			b.Do(func() { err = b.RemoveCard(r.FormValue("id")) })
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+			}
+		})
+		mux.HandleFunc("POST /dev/press", func(w http.ResponseWriter, r *http.Request) {
+			if buttons != nil {
+				buttons.Press(r.FormValue("name"))
+				// The box has handled it when it handles the next event.
+				b.Do(func() {})
+			}
+		})
+		mux.HandleFunc("POST /dev/release", func(w http.ResponseWriter, r *http.Request) {
+			if buttons != nil {
+				buttons.Release(r.FormValue("name"))
+				// The box has handled it when it handles the next event.
+				b.Do(func() {})
 			}
 		})
 		mux.HandleFunc("POST /dev/clock", func(w http.ResponseWriter, r *http.Request) {
@@ -157,9 +478,77 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 				return
 			}
 			clock.Advance(d)
+			// Lets the box notice that time has passed.
+			b.Do(func() {})
 		})
 	}
-	return mux
+	mux.Handle("GET /", http.FileServerFS(app))
+	// Every changing request of a client counts as use of the box.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Other websites mustn't be able to control the box through a
+		// browser in the house: browsers tell where a request comes from.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if o := r.Header.Get("Origin"); o != "" {
+				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+					http.Error(w, "request from another website", http.StatusForbidden)
+					return
+				}
+			}
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+				http.Error(w, "request from another website", http.StatusForbidden)
+				return
+			}
+		}
+		if !gate.allow(w, r) {
+			return
+		}
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/") {
+			b.UsedByAPI()
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// cardOf reads a card's assignment from a form: name, music (a folder, an
+// album or a song), play options and commands.
+func cardOf(r *http.Request) (store.Card, error) {
+	card := store.Card{
+		Name:          strings.TrimSpace(r.FormValue("name")),
+		Shuffle:       r.FormValue("shuffle") == "true",
+		FromBeginning: r.FormValue("from_beginning") == "true",
+	}
+	if err := r.ParseForm(); err != nil {
+		return card, err
+	}
+	for _, c := range r.Form["commands"] {
+		if c != "" {
+			card.Commands = append(card.Commands, c)
+		}
+	}
+	if v := r.FormValue("volume"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return card, errors.New("volume must be a number")
+		}
+		card.Volume = &n
+	}
+	if m, ok := musicOf(r); ok {
+		card.Music = &m
+	}
+	return card, nil
+}
+
+// musicOf reads the music a request names: a folder, an album or a song.
+func musicOf(r *http.Request) (store.Music, bool) {
+	switch {
+	case r.FormValue("folder") != "":
+		return store.Music{Type: "folder", Path: r.FormValue("folder")}, true
+	case r.FormValue("album") != "":
+		return store.Music{Type: "album", Album: r.FormValue("album"), AlbumArtist: r.FormValue("album_artist")}, true
+	case r.FormValue("song") != "":
+		return store.Music{Type: "song", Path: r.FormValue("song")}, true
+	}
+	return store.Music{}, false
 }
 
 func writeJSON(w http.ResponseWriter, v any, err error) {
@@ -169,4 +558,51 @@ func writeJSON(w http.ResponseWriter, v any, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
+}
+
+// settingsChange reads the settings that a request changes. Only the ones
+// that are present change; unknown fields are refused.
+func settingsChange(r *http.Request) (box.SettingsChange, error) {
+	var c box.SettingsChange
+	if err := r.ParseForm(); err != nil {
+		return c, err
+	}
+	if len(r.PostForm) == 0 {
+		return c, errors.New("no setting to change")
+	}
+	number := func(key string) (*int, error) {
+		n, err := strconv.Atoi(r.PostForm.Get(key))
+		if err != nil {
+			return nil, fmt.Errorf("%s must be a number", key)
+		}
+		return &n, nil
+	}
+	for key, vals := range r.PostForm {
+		v := vals[0]
+		var err error
+		switch key {
+		case "card_mode":
+			c.CardMode = &v
+		case "language":
+			c.Language = &v
+		case "startup_volume":
+			c.StartupVolume, err = number(key)
+		case "max_volume":
+			c.MaxVolume, err = number(key)
+		case "idle_shutdown_minutes":
+			c.IdleShutdownMinutes, err = number(key)
+		case "startup_sound":
+			on, perr := strconv.ParseBool(v)
+			if perr != nil || (v != "true" && v != "false") {
+				err = errors.New("startup_sound must be true or false")
+			}
+			c.StartupSound = &on
+		default:
+			err = fmt.Errorf("unknown setting %q", key)
+		}
+		if err != nil {
+			return c, err
+		}
+	}
+	return c, nil
 }

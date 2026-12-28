@@ -28,6 +28,10 @@ _Avoid_: Actions, card settings
 Something the box can be told to do other than play particular music, such as shutting down or starting a sleep timer.
 _Avoid_: Action, function
 
+**Assigning**:
+Choosing music in the web UI and then placing a card to give it that assignment. The box waits for the card for 60 seconds, and the card doesn't play meanwhile.
+_Avoid_: Registering (what happens to the card), pairing, linking
+
 **Broken card**:
 A registered card whose assigned music no longer exists on the box.
 _Avoid_: Invalid card, unknown card (a card that isn't registered)
@@ -51,6 +55,10 @@ _Avoid_: Chord, shortcut
 **Album**:
 Songs with the same album name and album artist in their metadata, regardless of which folders they are in. Songs without an album artist form their own album per album name, separate from albums of the same name that have one.
 _Avoid_: Using "album" for a folder
+
+**PIN**:
+An optional code of 4 to 8 digits with which an adult unlocks a browser to change cards, music, settings or shut the box down. Playback and volume never need it.
+_Avoid_: Password, lock code
 
 **Folder**:
 A directory of songs on the box, regardless of their metadata.

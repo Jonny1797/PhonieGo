@@ -11,14 +11,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/box"
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 	"github.com/Jonny1797/PhonieGo/internal/library"
+	"github.com/Jonny1797/PhonieGo/internal/logbuf"
 	"github.com/Jonny1797/PhonieGo/internal/mpd"
+	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/settings"
 	"github.com/Jonny1797/PhonieGo/internal/store"
+	"github.com/Jonny1797/PhonieGo/internal/upload"
 	"github.com/Jonny1797/PhonieGo/internal/web"
 )
 
@@ -29,6 +34,12 @@ var startupSound []byte
 
 //go:embed shutdown.flac
 var shutdownSound []byte
+
+//go:embed error.flac
+var errorSound []byte
+
+// DefaultLogBytes is how much of the log the box keeps in memory.
+const DefaultLogBytes = 256 << 10
 
 // Options configure a run.
 type Options struct {
@@ -42,9 +53,23 @@ type Options struct {
 	SPI string
 	// SoundCard is the ALSA ID of the sound card. Empty: MPD plays silently.
 	SoundCard string
+	// GPIO is the GPIO chip that the buttons are read from, such as
+	// /dev/gpiochip0. Empty: the buttons are simulated on the developer page
+	// (only with a simulated reader).
+	GPIO string
+	// UsedPins are the GPIO pins that the HAT and the card reader use, which
+	// buttons must not use: pin number to what uses it. Nil: those of the
+	// tested box.
+	UsedPins map[int]string
+	// MinFreeMB is the space on the data partition that uploads leave free,
+	// so that cards and resume positions can still be saved.
+	MinFreeMB int
 	// PowerOff is the program that switches the system off. Empty: a shutdown
 	// is only recorded.
 	PowerOff string
+	// Log keeps the end of the log for the web UI. Run adds it to the
+	// standard logger's output.
+	Log *logbuf.Buffer
 }
 
 // soundCardTimeout ends the wait for a sound card that doesn't appear.
@@ -53,6 +78,9 @@ const soundCardTimeout = 30 * time.Second
 // Run starts MPD and the web server and blocks until ctx ends.
 // ready is called with the address the web server listens on.
 func Run(ctx context.Context, o Options, ready func(addr string)) error {
+	if o.Log == nil {
+		o.Log = logbuf.New(DefaultLogBytes)
+	}
 	if err := os.MkdirAll(o.DataDir, 0o755); err != nil {
 		return err
 	}
@@ -77,7 +105,13 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return fmt.Errorf("scan music folder: %w", err)
 	}
 
-	cfg, cfgErr := settings.Load(filepath.Join(o.DataDir, "settings.json"), filepath.Join(o.DataDir, "settings.last-working.json"))
+	usedPins := o.UsedPins
+	if usedPins == nil {
+		usedPins = DefaultUsedPins()
+	}
+	settingsPath := filepath.Join(o.DataDir, "settings.json")
+	lastWorkingPath := filepath.Join(o.DataDir, "settings.last-working.json")
+	cfg, cfgErr := settings.Load(settingsPath, lastWorkingPath, usedPins)
 	if cfgErr != "" {
 		log.Printf("settings: %s", cfgErr)
 	}
@@ -90,18 +124,35 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return err
 	}
 
+	errorPath := filepath.Join(o.DataDir, "error.flac")
+	if err := store.WriteFileAtomic(errorPath, errorSound); err != nil {
+		return err
+	}
+
 	var (
-		reader    hw.Reader
-		clock     hw.Clock      = hw.SystemClock{}
-		power     hw.Power      = &hw.SimPower{}
-		simReader *hw.SimReader // nil on a real box, like simClock
-		simClock  *hw.SimClock
+		reader     hw.Reader
+		clock      hw.Clock      = hw.SystemClock{}
+		power      hw.Power      = &hw.SimPower{}
+		simReader  *hw.SimReader // nil on a real box, like simClock
+		buttons    hw.Buttons
+		simButtons *hw.SimButtons
+		simClock   *hw.SimClock
 	)
 	if o.SPI != "" {
 		reader = hw.NewMFRC522(ctx, o.SPI)
 	} else {
 		simReader, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
 		reader, clock = simReader, simClock
+	}
+	if o.GPIO != "" {
+		pins := map[string]int{}
+		for _, btn := range cfg.Buttons {
+			pins[btn.Name] = btn.Pin
+		}
+		buttons = hw.NewGPIOButtons(ctx, o.GPIO, pins)
+	} else {
+		simButtons = hw.NewSimButtons()
+		buttons = simButtons
 	}
 	if o.PowerOff != "" {
 		power = hw.ProgramPower{Program: o.PowerOff}
@@ -115,11 +166,19 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		}
 	}
 	lib := library.New(cmdConn)
+	coverConn, err := dialRetry(socket)
+	if err != nil {
+		return err
+	}
+	defer coverConn.Close()
+	lib.SetCoverConn(coverConn)
 	b, err := box.New(box.Config{
-		CardsFile: filepath.Join(o.DataDir, "cards.json"),
-		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath,
+		CardsFile:     filepath.Join(o.DataDir, "cards.json"),
+		PositionsFile: filepath.Join(o.DataDir, "positions.json"),
+		Settings:      cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
+		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
-		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: power,
+		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power,
 		WaitForSound: waitForSound,
 	})
 	if err != nil {
@@ -132,7 +191,15 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, simReader, simClock)}
+	up := &upload.Uploader{
+		MusicDir: o.MusicDir, TmpDir: filepath.Join(o.DataDir, "uploads"),
+		MinFree: uint64(o.MinFreeMB) << 20, Rescan: lib.Rescan, Begin: b.UploadStarted,
+	}
+	// Leftovers of an upload that a restart or power cut interrupted.
+	if err := up.Clean(); err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {
@@ -192,4 +259,30 @@ func dialRetry(socket string) (*mpd.Client, error) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return nil, fmt.Errorf("mpd not reachable: %w", err)
+}
+
+// DefaultUsedPins are the pins of the tested box that buttons must not use.
+func DefaultUsedPins() map[int]string {
+	return map[int]string{
+		7: "the card reader's chip select", 8: "the amplifier's enable pin", 25: "the card reader's reset",
+		9: "the card reader's SPI bus", 10: "the card reader's SPI bus", 11: "the card reader's SPI bus",
+		18: "the sound of the HAT", 19: "the sound of the HAT", 20: "the sound of the HAT", 21: "the sound of the HAT",
+	}
+}
+
+// ParseUsedPins reads "7=the chip select,8=the amplifier" into pins.
+func ParseUsedPins(s string) (map[int]string, error) {
+	m := map[int]string{}
+	for _, part := range strings.Split(s, ",") {
+		if part == "" {
+			continue
+		}
+		pin, what, ok := strings.Cut(part, "=")
+		n, err := strconv.Atoi(pin)
+		if !ok || err != nil || what == "" {
+			return nil, fmt.Errorf("%q is not PIN=WHAT", part)
+		}
+		m[n] = what
+	}
+	return m, nil
 }

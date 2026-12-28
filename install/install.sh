@@ -7,11 +7,17 @@ usage() {
     cat <<'EOF'
 Usage: install.sh [options]   (as root)
   --name NAME              box name, reachable as http://NAME.local (default: phoniego)
-  --amp-pin GPIO           enables the amplifier (default: 8)
+  --amp-pin GPIO           enables the amplifier of the tested box (default: 8)
+  --sound-card ID          ALSA ID of another sound card, see /proc/asound/cards. Without --sound-overlay
+                           the script leaves the sound setup of the system alone (USB, headphone jack)
+  --sound-overlay OVERLAY  device tree overlay of that sound card, with its parameters, such as
+                           hifiberry-dac or iqaudio-dacplus,unmute_amp. Needs --sound-card
   --reader-cs-pin GPIO     chip select of the card reader (default: 7)
   --reader-reset-pin GPIO  reset of the card reader (default: 25)
   --version TAG            release to install, such as v1.2.3 (default: the latest)
   --files FOLDER           install the release files in this folder instead of downloading them
+  --dry-run                check the options and show what would be configured, changing nothing
+Without --sound-card, the sound is that of the tested box: the MAX98357A amplifier of the Loud HAT.
 EOF
 }
 
@@ -19,7 +25,7 @@ repo=https://github.com/Jonny1797/PhonieGo
 app=/opt/phoniego
 data=/data
 label='phoniego-data'
-boot=/boot/firmware
+boot=${PHONIEGO_BOOT:-/boot/firmware} # the variable is for the tests
 config=$boot/config.txt
 root_sectors=$((8 * 1024 * 1024 * 2))     # 8 GiB in sectors of 512 bytes
 min_data_sectors=$((1 * 1024 * 1024 * 2)) # 1 GiB
@@ -28,17 +34,21 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 step() { echo "== $*"; }
 
 parse_options() {
-    name=phoniego amp=8 cs=7 reset=25 version='' files=''
+    name=phoniego amp=8 cs=7 reset=25 version='' files='' sound_card='' sound_overlay='' amp_given='' dry_run=''
     while [ $# -gt 0 ]; do
         case $1 in
             -h | --help) usage; exit 0 ;;
-            --name | --amp-pin | --reader-cs-pin | --reader-reset-pin | --version | --files)
+            --dry-run) dry_run=1; shift; continue ;;
+            --name | --amp-pin | --reader-cs-pin | --reader-reset-pin | --version | --files | \
+                --sound-card | --sound-overlay)
                 [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value" ;;
             *) usage >&2; die "unknown option $1" ;;
         esac
         case $1 in
             --name) name=$2 ;;
-            --amp-pin) amp=$2 ;;
+            --amp-pin) amp=$2 amp_given=1 ;;
+            --sound-card) sound_card=$2 ;;
+            --sound-overlay) sound_overlay=$2 ;;
             --reader-cs-pin) cs=$2 ;;
             --reader-reset-pin) reset=$2 ;;
             --version) version=$2 ;;
@@ -49,16 +59,34 @@ parse_options() {
     [[ $name =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
         die "the box name may only contain a-z, 0-9 and -, and must not start or end with -"
     [[ $version =~ ^[A-Za-z0-9.-]*$ ]] || die "$version is not a release tag"
-    local pin
-    for pin in "$amp" "$cs" "$reset"; do
+    [[ $sound_card =~ ^[A-Za-z0-9_-]*$ ]] || die "$sound_card is not an ALSA ID (letters, digits, _ and -)"
+    [[ $sound_overlay =~ ^([A-Za-z0-9_-]+(,[A-Za-z0-9_.=-]+)*)?$ ]] ||
+        die "$sound_overlay is not an overlay with parameters, such as iqaudio-dacplus,unmute_amp"
+    [ -z "$sound_overlay" ] || [ -n "$sound_card" ] ||
+        die "--sound-overlay needs --sound-card with the ALSA ID of that sound card"
+    [ -z "$sound_card" ] || [ -z "$amp_given" ] ||
+        die "--amp-pin is the amplifier of the tested box and makes no sense with --sound-card"
+
+    # Only the HAT of the tested box is known to use pins. Another sound card is
+    # the owner's business: its overlay says which pins it takes.
+    local pin pins=("$cs" "$reset")
+    [ -n "$sound_card" ] || pins+=("$amp")
+    for pin in "${pins[@]}"; do
         [[ $pin =~ ^([0-9]|1[0-9]|2[0-7])$ ]] || die "$pin is not a GPIO number (0 to 27)"
         case $pin in
             9 | 10 | 11) die "GPIO $pin is used by the card reader's SPI bus" ;;
-            18 | 19 | 20 | 21) die "GPIO $pin is used by the sound of the HAT" ;;
+            18 | 19 | 20 | 21) [ -n "$sound_card" ] || die "GPIO $pin is used by the sound of the HAT" ;;
         esac
     done
-    [ "$amp" != "$cs" ] && [ "$amp" != "$reset" ] && [ "$cs" != "$reset" ] ||
-        die "the amplifier, chip select and reset need three different pins"
+    used_pins="$cs=the chip select of the card reader,$reset=the reset of the card reader"
+    used_pins+=",9=the SPI bus of the card reader,10=the SPI bus of the card reader,11=the SPI bus of the card reader"
+    [ "$cs" != "$reset" ] || die "the chip select and reset need different pins"
+    if [ -z "$sound_card" ]; then
+        used_pins+=",$amp=the enable pin of the amplifier"
+        used_pins+=",18=the sound of the HAT,19=the sound of the HAT,20=the sound of the HAT,21=the sound of the HAT"
+        [ "$amp" != "$cs" ] && [ "$amp" != "$reset" ] ||
+            die "the amplifier, chip select and reset need three different pins"
+    fi
 }
 
 # is_blank tells whether a partition holds nothing. The exit code of blkid
@@ -68,7 +96,7 @@ is_blank() { [ -z "$(blkid -p -s TYPE -s PTTYPE -o value "$1")" ]; }
 # Everything here only looks. Nothing is changed before all checks have passed.
 check_system() {
     [ "$(id -u)" = 0 ] || die "run this as root, with sudo"
-    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f $boot/cmdline.txt ] ||
+    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f "$boot/cmdline.txt" ] ||
         die "this needs the 64-bit Raspberry Pi OS Lite"
 
     local root disk_sectors root_start root_size
@@ -86,7 +114,7 @@ check_system() {
 
     # The first boot deletes "resize" from cmdline.txt after it has grown the
     # partition, so the size of the partition is what tells.
-    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize $boot/cmdline.txt; then
+    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize "$boot/cmdline.txt"; then
         die "the SD card wasn't prepared: the system partition was or will be grown to the whole card.
 Nothing was changed. Flash the card again and delete the word \"resize\" from cmdline.txt
 on the card before its first boot. See $repo/blob/main/docs/install.md"
@@ -181,12 +209,40 @@ put() {
     mv "$3.new" "$3"
 }
 
-install_programs() {
-    mkdir -p $app
-    put 755 "$phoniego" $app/phoniego
-    put 755 "$tmp/mpd/mpd" $app/mpd
-    if ldd $app/mpd | grep 'not found'; then die "MPD misses libraries"; fi
+# link points $2 at $1 so that a power cut leaves the old or the new link.
+link() {
+    ln -sfn "$1" "$2.new"
+    mv -T "$2.new" "$2"
+}
 
+install_programs() {
+    # Each release has its own folder, so that "phoniego update" can keep the
+    # previous one. See internal/update.
+    local version rel
+    version=$(basename "$phoniego")
+    version=${version#phoniego-}
+    version=${version%_linux_arm64}
+    rel=$app/releases/$version
+    mkdir -p $app/releases
+    rm -rf "$rel.new"
+    mkdir "$rel.new"
+    install -m 755 "$phoniego" "$rel.new/phoniego"
+    install -m 755 "$tmp/mpd/mpd" "$rel.new/mpd"
+    if ldd "$rel.new/mpd" | grep 'not found'; then die "MPD misses libraries"; fi
+    sync -f "$rel.new/mpd"
+    if [ "$(readlink -f $app/current)" != "$(readlink -f "$rel")" ]; then
+        rm -rf "$rel"
+        mv "$rel.new" "$rel"
+        link "releases/$version" $app/current
+    else
+        rm -rf "$rel.new" # the same version is running: repairing doesn't replace it
+    fi
+    # Files of an installation from before releases had folders.
+    rm -f $app/phoniego $app/mpd
+    # "phoniego update" and "phoniego rollback" on the command line.
+    ln -sfn $app/current/phoniego /usr/local/bin/phoniego
+
+    local sound_id=${sound_card:-MAX98357A}
     # It starts long before the normal services: it only waits for the data
     # partition, not for the network, a login or the rest of the system.
     cat >"$tmp/phoniego.service" <<EOF
@@ -199,7 +255,7 @@ Before=shutdown.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=$app/phoniego -data $data -listen :80 -mpd $app/mpd -spi /dev/spidev0.0 -sound-card MAX98357A -power-off /usr/sbin/poweroff
+ExecStart=$app/current/phoniego -data $data -listen :80 -mpd $app/current/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card $sound_id -power-off /usr/sbin/poweroff
 Restart=on-failure
 RestartSec=1
 
@@ -211,19 +267,28 @@ EOF
     systemctl enable phoniego.service
 }
 
+# new_config puts the config.txt with our block replaced into $tmp/config.txt,
+# so that running the script again changes the pins and the sound card.
+new_config() {
+    sed '/^# PhonieGo begin$/,/^# PhonieGo end$/d' "$config" >"$tmp/config.txt"
+    {
+        echo "# PhonieGo begin"
+        echo "[all]"
+        echo "dtparam=spi=on"
+        if [ -z "$sound_card" ]; then
+            echo "dtoverlay=max98357a,sdmode-pin=$amp"
+        elif [ -n "$sound_overlay" ]; then
+            echo "dtoverlay=$sound_overlay"
+        fi
+        echo "dtoverlay=spi0-1cs,cs0_pin=$cs"
+        echo "gpio=$reset=op,dh"
+        echo "# PhonieGo end"
+    } >>"$tmp/config.txt"
+}
+
 set_hardware() {
-    # Replace our own block, so that running the script again changes the pins.
-    sed '/^# PhonieGo begin$/,/^# PhonieGo end$/d' $config >"$tmp/config.txt"
-    cat >>"$tmp/config.txt" <<EOF
-# PhonieGo begin
-[all]
-dtparam=spi=on
-dtoverlay=max98357a,sdmode-pin=$amp
-dtoverlay=spi0-1cs,cs0_pin=$cs
-gpio=$reset=op,dh
-# PhonieGo end
-EOF
-    put 644 "$tmp/config.txt" $config
+    new_config
+    put 644 "$tmp/config.txt" "$config"
 }
 
 set_name() {
@@ -237,9 +302,15 @@ set_name() {
 
 main() {
     parse_options "$@"
-    check_system
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
+    if [ -n "$dry_run" ]; then
+        [ ! -f "$config" ] || { new_config; echo "== $config"; cat "$tmp/config.txt"; }
+        echo "== sound card: ${sound_card:-MAX98357A}"
+        echo "== used pins: $used_pins"
+        return
+    fi
+    check_system
     step "Getting PhonieGo"
     fetch
     step "Setting up the partitions"

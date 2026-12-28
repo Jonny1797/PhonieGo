@@ -18,9 +18,15 @@ type Reader interface {
 	Events() <-chan CardEvent
 }
 
-// Buttons delivers the names of pressed buttons.
+// ButtonEvent says a button was pressed or released.
+type ButtonEvent struct {
+	Name    string
+	Pressed bool
+}
+
+// Buttons delivers presses and releases of the buttons.
 type Buttons interface {
-	Events() <-chan string
+	Events() <-chan ButtonEvent
 }
 
 // Clock tells the time.
@@ -42,11 +48,15 @@ func (r *SimReader) Events() <-chan CardEvent { return r.ch }
 func (r *SimReader) Place(id string)          { r.ch <- CardEvent{ID: id, Present: true} }
 func (r *SimReader) Lift(id string)           { r.ch <- CardEvent{ID: id, Present: false} }
 
-// SimButtons never presses anything by itself.
-type SimButtons struct{ ch chan string }
+// SimButtons are operated from code or the developer page. Press and Release
+// return once the box has taken the event.
+type SimButtons struct{ ch chan ButtonEvent }
 
-func NewSimButtons() *SimButtons            { return &SimButtons{ch: make(chan string)} }
-func (b *SimButtons) Events() <-chan string { return b.ch }
+func NewSimButtons() *SimButtons { return &SimButtons{ch: make(chan ButtonEvent, 16)} }
+
+func (b *SimButtons) Events() <-chan ButtonEvent { return b.ch }
+func (b *SimButtons) Press(name string)          { b.ch <- ButtonEvent{Name: name, Pressed: true} }
+func (b *SimButtons) Release(name string)        { b.ch <- ButtonEvent{Name: name} }
 
 // SimClock is a clock that only moves when told to.
 type SimClock struct {

@@ -128,7 +128,7 @@ func TestPlayAfterPowerOffDoesNotRepeatTheShutdownSound(t *testing.T) {
 func TestCommandsOnCards(t *testing.T) {
 	data, music := setup(t)
 	makeMusic(t, music, "Story/02.flac")
-	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":50,"startup_sound":false}`)
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":50,"startup_sound":false,"idle_shutdown_minutes":0}`)
 	b := start(t, data, music)
 	ev := b.events()
 	b.post("/dev/register", "id", "S", "folder", "Story")

@@ -23,10 +23,10 @@ It replaces a box running [RPi-Jukebox-RFID](https://github.com/MiczFlor/RPi-Juk
 
 | Part | Notes |
 |---|---|
-| Raspberry Pi 3A+ | 512 MB RAM. Runs from a power bank, so the battery level can't be read. |
-| [Loud Raspberry Pi HAT](https://lectronz.com/products/loud-raspberry-hat) | MAX98357A, I2S, passive speakers only. No hardware volume control documented, so volume is done in software. |
-| MFRC-522 reader | SPI, 13.56 MHz. Can detect that a card stays on the reader. |
-| Push buttons | GPIO. There are two independent boxes. The number of buttons and their pins can differ, so both are configurable. |
+| Raspberry Pi 3A+ (tested) | 512 MB RAM. Runs from a power bank, so the battery level can't be read. **Required:** a 64-bit Raspberry Pi, because PhonieGo and MPD are only built for 64-bit. **Recommended minimum:** the Zero 2 W. The first Pi, the first Zero and most Pi 2 boards don't work. |
+| Sound card with speakers | Any, with or without an overlay: the install script takes its overlay and ALSA ID. **Tested:** the [Loud Raspberry Pi HAT](https://lectronz.com/products/loud-raspberry-hat), MAX98357A, I2S, passive speakers only. No hardware volume control documented, so volume is done in software. |
+| MFRC-522 reader (tested) | SPI, 13.56 MHz. Can detect that a card stays on the reader. Only this reader is supported so far; a reader that keeps noticing the card is recommended, because hold mode needs it. |
+| Push buttons | Any number, or none. GPIO. There are two independent boxes. The number of buttons and their pins can differ, so both are configurable. |
 
 HAT pins: GPIO 18, 19, 21 for I2S, plus one pin for amplifier enable. Sources disagree on that pin: the product page says GPIO 5, the vendor's GitHub page 4 and 8. The box measured in the [boot test](boot-test.md) uses **GPIO 8**, which is also the default SPI chip select, so its reader is moved to GPIO 7: `dtoverlay=max98357a,sdmode-pin=8` and `dtoverlay=spi0-1cs,cs0_pin=7`. The reader's reset is on GPIO 25. The other box has not been checked, so the pins are options of the install script, with these as the default.
 

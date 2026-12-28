@@ -17,10 +17,13 @@ Until the web UI exists, music is copied and cards are registered over SSH. The 
 
 ## Hardware
 
-- Raspberry Pi 3A+
-- [Loud Raspberry Pi HAT](https://lectronz.com/products/loud-raspberry-hat) with passive speakers
+- A 64-bit Raspberry Pi; the Zero 2 W is the recommended minimum
+- A sound card with speakers, such as the [Loud Raspberry Pi HAT](https://lectronz.com/products/loud-raspberry-hat), another I2S card, a USB sound card or the headphone jack
 - MFRC-522 card reader, connected through SPI
+- Any number of buttons, or none
 - SD card with at least 16 GB
+
+Only a Raspberry Pi 3A+ with the Loud HAT and an MFRC-522 is tested; the rest is expected to work. See [Installing a box](docs/install.md).
 
 ## Getting started
 

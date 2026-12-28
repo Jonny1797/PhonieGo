@@ -38,19 +38,42 @@ func TestMain(m *testing.M) {
 }
 
 type state struct {
-	Playback     string `json:"playback"`
-	Card         string `json:"card"`
-	CardOnReader string `json:"card_on_reader"`
-	BrokenCard   string `json:"broken_card"`
-	Volume       int    `json:"volume"`
-	Starting     bool   `json:"starting"`
-	ShuttingDown bool   `json:"shutting_down"`
-	PowerOff     bool   `json:"power_off"`
+	Playback            string `json:"playback"`
+	Card                string `json:"card"`
+	CardOnReader        string `json:"card_on_reader"`
+	BrokenCard          string `json:"broken_card"`
+	UnknownCard         string `json:"unknown_card"`
+	CardMode            string `json:"card_mode"`
+	StartupVolume       int    `json:"startup_volume"`
+	StartupSound        bool   `json:"startup_sound"`
+	Language            string `json:"language"`
+	IdleShutdownMinutes int    `json:"idle_shutdown_minutes"`
+	Volume              int    `json:"volume"`
+	MaxVolume           int    `json:"max_volume"`
+	Starting            bool   `json:"starting"`
+	ShuttingDown        bool   `json:"shutting_down"`
+	PowerOff            bool   `json:"power_off"`
+	Scanning            bool   `json:"scanning"`
+	CardsVersion        int    `json:"cards_version"`
+	PinSet              bool   `json:"pin_set"`
+	Assign              *struct {
+		Status  string    `json:"status"`
+		Card    string    `json:"card"`
+		Current *cardInfo `json:"current"`
+	} `json:"assign"`
 
 	SettingsError string `json:"settings_error"`
 	Song          *struct {
 		File string `json:"file"`
 	} `json:"song"`
+	Elapsed   float64 `json:"elapsed"`
+	Duration  float64 `json:"duration"`
+	SongIndex int     `json:"song_index"`
+	Queue     []struct {
+		File     string  `json:"file"`
+		Title    string  `json:"title"`
+		Duration float64 `json:"duration"`
+	} `json:"queue"`
 }
 
 type box struct {

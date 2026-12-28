@@ -1,6 +1,14 @@
 # Installing a box
 
-You need a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT, an MFRC-522 card reader and an SD card with at least 16 GB. The box must reach the internet during the installation.
+## What you need
+
+- **A 64-bit Raspberry Pi.** PhonieGo and MPD are only built for 64-bit. The Zero 2 W is the recommended minimum. The first Pi, the first Zero and most Pi 2 boards don't work.
+- **A sound card with speakers:** the amplifier of the Loud Raspberry Pi HAT, another sound card, a USB sound card or a Pi's headphone jack.
+- **An MFRC-522 card reader** over SPI, the only one supported so far. A reader that keeps noticing the card is recommended, because [hold mode](../GLOSSARY.md) needs it.
+- **Buttons:** any number, or none.
+- **An SD card** with at least 16 GB. The box must reach the internet during the installation.
+
+**Tested** is only the box from the [boot test](boot-test.md): a Raspberry Pi 3A+ with the Loud HAT (MAX98357A) and an MFRC-522. Everything else is expected to work, but nobody has tried it.
 
 **Installing on a freshly flashed card erases the data of an earlier installation on it:** music, cards and settings. Copy `/data` to another computer first if you want to keep it.
 
@@ -39,10 +47,46 @@ curl -fsSL https://github.com/Jonny1797/PhonieGo/releases/download/v1.2.3-rc.1/i
 | `--amp-pin` | `8` | GPIO that enables the amplifier |
 | `--reader-cs-pin` | `7` | GPIO of the reader's chip select (SDA on many readers) |
 | `--reader-reset-pin` | `25` | GPIO of the reader's reset |
+| `--sound-card` | | ALSA ID of another sound card, see [Another sound card](#another-sound-card). Without it, the tested box's amplifier is set up. |
+| `--sound-overlay` | | Device tree overlay of that sound card, with its parameters. Needs `--sound-card`. |
 | `--version` | latest release | Release to install |
 | `--files` | | Folder with the files of a release, to use instead of downloading them |
+| `--dry-run` | | Check the options and show what would be configured, changing nothing |
 
-The default pins are those of the box measured in the [boot test](boot-test.md). Check the pins of any other box first.
+The default pins are those of the box measured in the [boot test](boot-test.md). Check the pins of any other box first. `--amp-pin` belongs to the tested box's amplifier and is refused together with `--sound-card`.
+
+### Another sound card
+
+- **A card that needs an overlay** (most I2S boards): give the overlay with its parameters and the card's ALSA ID, for example `--sound-overlay iqaudio-dacplus,unmute_amp --sound-card IQaudIODAC`. The script writes `dtoverlay=…` into `config.txt` and doesn't set up the MAX98357A.
+- **A card that already works** (USB sound card, the headphone jack): give only `--sound-card Headphones`. The script adds no sound overlay and leaves the sound setup of the system alone.
+
+Find the ALSA ID with `cat /proc/asound/cards`: it is the word in square brackets, such as `[Headphones]`. If the card needs an overlay, add it by hand to `/boot/firmware/config.txt` and reboot first, then read the list. The overlays and their parameters are described in `/boot/firmware/overlays/README`. Then run the script with the overlay and the ID.
+
+Only the pins of the tested box's HAT (GPIO 18 to 21 and the amplifier pin) are refused for the reader. For another sound card, check in its overlay which pins it takes. Running the script again with other sound options replaces the earlier setup. Use `--dry-run` to see the result first.
+
+## PIN
+
+An adult can set a PIN (4 to 8 digits) in the web UI under More. Without it, children can still play music and change the volume, but changing cards, music, settings or shutting down needs the PIN; a browser stays unlocked until it is locked again or the PIN changes.
+
+**Forgotten PIN:** connect over SSH, open `/data/settings.json`, delete the line `"pin_hash": "…"` (and a comma left over before the closing brace), save and run `sudo systemctl restart phoniego`. The box then has no PIN.
+
+## Buttons
+
+Buttons are optional. Connect each between a GPIO pin and ground, then define them in `/data/settings.json` and restart. The pins use the BCM numbering. A pin of the HAT or the card reader is refused, and the web UI shows the error naming the pin.
+
+```json
+"long_press_ms": 1000,
+"buttons": [
+  {"name": "up", "pin": 5, "short": "volume_up"},
+  {"name": "down", "pin": 6, "short": "volume_down"},
+  {"name": "play", "pin": 13, "short": "play_pause", "long": "next"}
+],
+"combinations": [
+  {"buttons": ["up", "down"], "long": "shutdown"}
+]
+```
+
+Commands are `play_pause`, `next`, `previous`, `volume_up`, `volume_down` and `shutdown`. A button that has no `long` command and is in no combination acts when pressed, and a volume button then repeats while it is held. Every other button acts when released, or when `long_press_ms` is over. Pressing a combination never runs the commands of its single buttons.
 
 After the restart, the box plays its startup sound and can be reached at `http://<box name>.local`.
 
@@ -74,6 +118,33 @@ Until the web UI can do this, cards are registered by hand:
 
 3. Run `sudo systemctl restart phoniego`.
 
+## Updating and going back
+
+Connect over SSH and run:
+
+```sh
+sudo phoniego update
+```
+
+It downloads the latest release, checks its checksums, installs PhonieGo and MPD next to the running version, restarts the box and watches that it starts and keeps running. Nothing is switched if a download is incomplete or a checksum is wrong. If the new version doesn't start properly, the previous one runs again by itself, and the command says so and fails.
+
+To go back by hand, for example to undo an update you don't like:
+
+```sh
+sudo phoniego rollback
+```
+
+Running it again returns to the newer version. Only the current and the previous version are kept.
+
+| Option of `update` | Meaning |
+|---|---|
+| `--version v1.2.3` | Install this release instead of the latest (also to install a pre-release) |
+| `--os-updates` | Also run `apt-get update` and `apt-get upgrade`. **This can't be undone, not even by `rollback`.** Without it, the operating system isn't touched. |
+
+Music, cards, settings and resume positions are never touched by either command. If the system partition is read-only, the commands make it writable for the time they need and put it back.
+
+A power cut during an update leaves the old or the new version, never half of one: files are written into a folder of their own and switched with one rename. Leftovers are cleaned up by the next update. After an update on a box that was installed before this feature existed, run the install script once more.
+
 ## Running the script again
 
 This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards.
@@ -82,7 +153,7 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 
 | Path | Content |
 |---|---|
-| `/opt/phoniego` | PhonieGo and MPD |
+| `/opt/phoniego` | `releases/<version>` with PhonieGo and MPD of each kept version, `current` and `previous` link to two of them |
 | `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
 | `/etc/systemd/system/phoniego.service` | starts PhonieGo, which starts MPD |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
@@ -92,7 +163,7 @@ The script also turns off cloud-init, which would otherwise set the name from Ra
 ## If something doesn't work
 
 - **Log:** `journalctl -u phoniego -b`
-- **No sound:** `cat /proc/asound/cards` must list `MAX98357A`. If not, check `--amp-pin`.
+- **No sound:** `cat /proc/asound/cards` must list the sound card you installed with: `MAX98357A` for the tested box, otherwise the ALSA ID you gave with `--sound-card`. If not, check the overlay (or `--amp-pin` for the tested box). A sound card that is listed under another ID needs the script run again with that ID.
 - **Cards aren't read:** the log says `the reader does not answer` if the wiring or pins are wrong. It says `no such file or directory` if SPI is off.
 
 ## Trying a local build
