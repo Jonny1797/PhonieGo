@@ -36,7 +36,19 @@ type Options struct {
 	MusicDir string
 	Listen   string
 	MPDBin   string
+
+	// SPI is the card reader's device. Empty: the reader and the clock are
+	// simulated and operated on the developer page.
+	SPI string
+	// SoundCard is the ALSA ID of the sound card. Empty: MPD plays silently.
+	SoundCard string
+	// PowerOff is the program that switches the system off. Empty: a shutdown
+	// is only recorded.
+	PowerOff string
 }
+
+// soundCardTimeout ends the wait for a sound card that doesn't appear.
+const soundCardTimeout = 30 * time.Second
 
 // Run starts MPD and the web server and blocks until ctx ends.
 // ready is called with the address the web server listens on.
@@ -78,14 +90,37 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return err
 	}
 
-	reader := hw.NewSimReader()
-	clock := hw.NewSimClock(time.Now())
+	var (
+		reader    hw.Reader
+		clock     hw.Clock      = hw.SystemClock{}
+		power     hw.Power      = &hw.SimPower{}
+		simReader *hw.SimReader // nil on a real box, like simClock
+		simClock  *hw.SimClock
+	)
+	if o.SPI != "" {
+		reader = hw.NewMFRC522(ctx, o.SPI)
+	} else {
+		simReader, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
+		reader, clock = simReader, simClock
+	}
+	if o.PowerOff != "" {
+		power = hw.ProgramPower{Program: o.PowerOff}
+	}
+	waitForSound := func() {
+		if o.SoundCard == "" {
+			return
+		}
+		if err := hw.WaitForSoundCard(ctx, o.SoundCard, soundCardTimeout); err != nil {
+			log.Print(err)
+		}
+	}
 	lib := library.New(cmdConn)
 	b, err := box.New(box.Config{
 		CardsFile: filepath.Join(o.DataDir, "cards.json"),
 		Settings:  cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath,
 		MPD: cmdConn, MPDEvents: evConn,
-		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: &hw.SimPower{},
+		Library: lib, Reader: reader, Buttons: hw.NewSimButtons(), Clock: clock, Power: power,
+		WaitForSound: waitForSound,
 	})
 	if err != nil {
 		return err
@@ -97,7 +132,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, reader, clock)}
+	srv := &http.Server{Handler: web.Handler(b, lib, simReader, simClock)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {
@@ -112,19 +147,28 @@ func startMPD(ctx context.Context, o Options, socket string) (*exec.Cmd, error) 
 		return nil, err
 	}
 	os.Remove(socket)
+	output := `type "null"
+	name "silent"`
+	if o.SoundCard != "" {
+		output = `type "alsa"
+	name "box"
+	device ` + mpd.Quote("plughw:CARD="+o.SoundCard)
+	}
 	// MPD listens on a unix socket only: no TCP port is configured. It gets no
 	// state_file: after a power cut it would resume the old music by itself.
-	conf := fmt.Sprintf(`music_directory %s
+	// The timeout (20 days, in seconds) keeps MPD from dropping our connection
+	// after its usual minute without a command.
+	conf := fmt.Sprintf(`connection_timeout "1728000"
+music_directory %s
 db_file %s
 pid_file %s
 bind_to_address %s
 audio_output {
-	type "null"
-	name "silent"
+	%s
 	mixer_type "software"
 }
 `, mpd.Quote(o.MusicDir), mpd.Quote(filepath.Join(dbDir, "database")),
-		mpd.Quote(filepath.Join(dbDir, "pid")), mpd.Quote(socket))
+		mpd.Quote(filepath.Join(dbDir, "pid")), mpd.Quote(socket), output)
 	confPath := filepath.Join(dbDir, "mpd.conf")
 	if err := os.WriteFile(confPath, []byte(conf), 0o644); err != nil {
 		return nil, err

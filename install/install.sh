@@ -1,0 +1,260 @@
+#!/bin/bash
+# Installs PhonieGo on a freshly flashed Raspberry Pi OS Lite (64-bit). See docs/install.md.
+# It asks nothing. Running it again repairs or changes an installation and keeps the data.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: install.sh [options]   (as root)
+  --name NAME              box name, reachable as http://NAME.local (default: phoniego)
+  --amp-pin GPIO           enables the amplifier (default: 8)
+  --reader-cs-pin GPIO     chip select of the card reader (default: 7)
+  --reader-reset-pin GPIO  reset of the card reader (default: 25)
+  --version TAG            release to install, such as v1.2.3 (default: the latest)
+  --files FOLDER           install the release files in this folder instead of downloading them
+EOF
+}
+
+repo=https://github.com/Jonny1797/PhonieGo
+app=/opt/phoniego
+data=/data
+label='phoniego-data'
+boot=/boot/firmware
+config=$boot/config.txt
+root_sectors=$((8 * 1024 * 1024 * 2))     # 8 GiB in sectors of 512 bytes
+min_data_sectors=$((1 * 1024 * 1024 * 2)) # 1 GiB
+
+die() { echo "install.sh: $*" >&2; exit 1; }
+step() { echo "== $*"; }
+
+parse_options() {
+    name=phoniego amp=8 cs=7 reset=25 version='' files=''
+    while [ $# -gt 0 ]; do
+        case $1 in
+            -h | --help) usage; exit 0 ;;
+            --name | --amp-pin | --reader-cs-pin | --reader-reset-pin | --version | --files)
+                [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value" ;;
+            *) usage >&2; die "unknown option $1" ;;
+        esac
+        case $1 in
+            --name) name=$2 ;;
+            --amp-pin) amp=$2 ;;
+            --reader-cs-pin) cs=$2 ;;
+            --reader-reset-pin) reset=$2 ;;
+            --version) version=$2 ;;
+            --files) files=$2 ;;
+        esac
+        shift 2
+    done
+    [[ $name =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
+        die "the box name may only contain a-z, 0-9 and -, and must not start or end with -"
+    [[ $version =~ ^[A-Za-z0-9.-]*$ ]] || die "$version is not a release tag"
+    local pin
+    for pin in "$amp" "$cs" "$reset"; do
+        [[ $pin =~ ^([0-9]|1[0-9]|2[0-7])$ ]] || die "$pin is not a GPIO number (0 to 27)"
+        case $pin in
+            9 | 10 | 11) die "GPIO $pin is used by the card reader's SPI bus" ;;
+            18 | 19 | 20 | 21) die "GPIO $pin is used by the sound of the HAT" ;;
+        esac
+    done
+    [ "$amp" != "$cs" ] && [ "$amp" != "$reset" ] && [ "$cs" != "$reset" ] ||
+        die "the amplifier, chip select and reset need three different pins"
+}
+
+# is_blank tells whether a partition holds nothing. The exit code of blkid
+# doesn't tell: it also succeeds for a blank partition.
+is_blank() { [ -z "$(blkid -p -s TYPE -s PTTYPE -o value "$1")" ]; }
+
+# Everything here only looks. Nothing is changed before all checks have passed.
+check_system() {
+    [ "$(id -u)" = 0 ] || die "run this as root, with sudo"
+    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f $boot/cmdline.txt ] ||
+        die "this needs the 64-bit Raspberry Pi OS Lite"
+
+    local root disk_sectors root_start root_size
+    root=$(basename "$(findmnt -no SOURCE /)")
+    disk=$(lsblk -no PKNAME "/dev/$root")
+    [ -n "$disk" ] && [ "$(cat "/sys/class/block/$root/partition")" = 2 ] ||
+        die "unexpected partitions: the system isn't on the second one"
+    root_part=/dev/$root
+    data_part=/dev/${root%2}3
+    root_start=$(cat "/sys/class/block/$root/start")
+    root_size=$(cat "/sys/class/block/$root/size")
+    disk_sectors=$(cat "/sys/class/block/$disk/size")
+    data_start=$((root_start + root_sectors))
+    disk=/dev/$disk
+
+    # The first boot deletes "resize" from cmdline.txt after it has grown the
+    # partition, so the size of the partition is what tells.
+    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize $boot/cmdline.txt; then
+        die "the SD card wasn't prepared: the system partition was or will be grown to the whole card.
+Nothing was changed. Flash the card again and delete the word \"resize\" from cmdline.txt
+on the card before its first boot. See $repo/blob/main/docs/install.md"
+    fi
+    if [ -b "$data_part" ]; then
+        # Made by an earlier run, maybe one that was interrupted before formatting.
+        local found
+        found=$(blkid -p -s LABEL -o value "$data_part" || true)
+        [ "$found" = $label ] ||
+            { [ "$(cat "/sys/class/block/${data_part#/dev/}/start")" = "$data_start" ] && is_blank "$data_part"; } ||
+            die "$data_part exists but isn't a PhonieGo data partition"
+    elif [ $((disk_sectors - data_start)) -lt $min_data_sectors ]; then
+        die "the SD card is too small: it needs 8 GiB for the system and at least 1 GiB for the data"
+    fi
+}
+
+# fetch puts the release files into $tmp and checks them.
+fetch() {
+    local url sum file
+    if [ -n "$files" ]; then
+        cp "$files"/* "$tmp/"
+    else
+        url=$repo/releases/latest/download
+        [ -z "$version" ] || url=$repo/releases/download/$version
+        curl -fsSL --retry 3 -o "$tmp/SHA256SUMS" "$url/SHA256SUMS" ||
+            die "can't download the release ${version:-(latest)} from $repo"
+    fi
+    [ -f "$tmp/SHA256SUMS" ] || die "SHA256SUMS is missing"
+    while read -r sum file; do
+        file=${file#\*}
+        case $file in
+            */*) continue ;;
+            phoniego-*_linux_arm64) phoniego=$tmp/$file ;;
+            mpd-*_linux_arm64.tar.xz) mpd=$tmp/$file ;;
+            *) continue ;;
+        esac
+        [ -n "$files" ] || curl -fsSL --retry 3 -o "$tmp/$file" "$url/$file" || die "can't download $file"
+        echo "$sum  $tmp/$file" | sha256sum -c --quiet - || die "$file is damaged"
+    done <"$tmp/SHA256SUMS"
+    [ -n "${phoniego:-}" ] && [ -n "${mpd:-}" ] || die "the release has no PhonieGo or no MPD for this system"
+    mkdir "$tmp/mpd"
+    tar xJf "$mpd" -C "$tmp/mpd" --no-same-owner
+}
+
+make_partitions() {
+    # The kernel keeps using the disk meanwhile, so it is told separately, by partx.
+    echo ",$root_sectors" | sfdisk --quiet --force --no-reread --no-tell-kernel -N 2 "$disk"
+    if [ ! -b "$data_part" ]; then
+        # The start is given: sfdisk would choose the gap before the first partition.
+        # Wiping removes a data partition from before the card was flashed again.
+        echo "$data_start,,L" | sfdisk --quiet --force --no-reread --no-tell-kernel \
+            --wipe-partitions always --append "$disk"
+    fi
+    partx --update "$disk"
+    udevadm settle
+    resize2fs "$root_part"
+    ! is_blank "$data_part" || mkfs.ext4 -q -F -m 0 -L $label "$data_part"
+    udevadm settle
+
+    # nofail: with a broken data partition the box can still be reached over SSH.
+    sed -i "\\|^[^#[:space:]]*[[:space:]]*${data}[[:space:]]|d" /etc/fstab
+    echo "PARTUUID=$(blkid -p -s PART_ENTRY_UUID -o value "$data_part")  $data  ext4  defaults,noatime,nofail  0  2" >>/etc/fstab
+    mkdir -p $data
+    systemctl daemon-reload
+    mountpoint -q $data || mount $data
+    # The owner copies music over SSH.
+    install -d -o "${SUDO_USER:-root}" -g "$(id -gn "${SUDO_USER:-root}")" $data/music
+}
+
+install_packages() {
+    # On the first boot, cloud-init may still be installing packages.
+    ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null || true
+    export DEBIAN_FRONTEND=noninteractive
+    # Finishes an earlier run that was interrupted here.
+    dpkg --configure -a
+    # A fresh system may be updating its package lists by itself right now.
+    local try
+    for try in 1 2 3 4 5 6; do
+        ! apt-get update || break
+        [ "$try" -lt 6 ] || die "can't update the package lists"
+        sleep 10
+    done
+    local packages
+    mapfile -t packages <"$tmp/mpd/runtime-packages.txt"
+    apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon
+}
+
+# put installs a file so that a power cut leaves the old or the new one.
+put() {
+    install -m "$1" "$2" "$3.new"
+    sync "$3.new"
+    mv "$3.new" "$3"
+}
+
+install_programs() {
+    mkdir -p $app
+    put 755 "$phoniego" $app/phoniego
+    put 755 "$tmp/mpd/mpd" $app/mpd
+    if ldd $app/mpd | grep 'not found'; then die "MPD misses libraries"; fi
+
+    # It starts long before the normal services: it only waits for the data
+    # partition, not for the network, a login or the rest of the system.
+    cat >"$tmp/phoniego.service" <<EOF
+[Unit]
+Description=PhonieGo
+DefaultDependencies=no
+RequiresMountsFor=$data
+Conflicts=shutdown.target
+Before=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=$app/phoniego -data $data -listen :80 -mpd $app/mpd -spi /dev/spidev0.0 -sound-card MAX98357A -power-off /usr/sbin/poweroff
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=sysinit.target
+EOF
+    put 644 "$tmp/phoniego.service" /etc/systemd/system/phoniego.service
+    systemctl daemon-reload
+    systemctl enable phoniego.service
+}
+
+set_hardware() {
+    # Replace our own block, so that running the script again changes the pins.
+    sed '/^# PhonieGo begin$/,/^# PhonieGo end$/d' $config >"$tmp/config.txt"
+    cat >>"$tmp/config.txt" <<EOF
+# PhonieGo begin
+[all]
+dtparam=spi=on
+dtoverlay=max98357a,sdmode-pin=$amp
+dtoverlay=spi0-1cs,cs0_pin=$cs
+gpio=$reset=op,dh
+# PhonieGo end
+EOF
+    put 644 "$tmp/config.txt" $config
+}
+
+set_name() {
+    # cloud-init would set the name from the SD card again at every boot.
+    [ ! -d /etc/cloud ] || touch /etc/cloud/cloud-init.disabled
+    sed '/^127\.0\.1\.1[[:space:]]/d' /etc/hosts >"$tmp/hosts"
+    printf '127.0.1.1\t%s\n' "$name" >>"$tmp/hosts"
+    put 644 "$tmp/hosts" /etc/hosts
+    hostnamectl set-hostname "$name"
+}
+
+main() {
+    parse_options "$@"
+    check_system
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    step "Getting PhonieGo"
+    fetch
+    step "Setting up the partitions"
+    make_partitions
+    step "Installing packages"
+    install_packages
+    step "Installing PhonieGo"
+    install_programs
+    set_hardware
+    set_name
+    sync
+    step "Done. Restart with: sudo reboot"
+    echo "   Then open http://$name.local"
+}
+
+# In a function and without input, so that "curl | bash" neither runs half a
+# script nor lets a program swallow the rest of it.
+main "$@" </dev/null

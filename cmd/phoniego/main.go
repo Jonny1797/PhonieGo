@@ -1,5 +1,5 @@
-// Command phoniego runs the box. For now it always uses a simulated reader
-// and a silent MPD (laptop mode).
+// Command phoniego runs the box. Without the hardware flags it uses a simulated
+// reader and a silent MPD (laptop mode). The install script sets them on a box.
 package main
 
 import (
@@ -20,6 +20,9 @@ func main() {
 	music := flag.String("music", "", "music folder (default: <data>/music)")
 	listen := flag.String("listen", "127.0.0.1:8080", "address of the web server")
 	mpdBin := flag.String("mpd", "mpd", "MPD binary")
+	spi := flag.String("spi", "", "SPI device of the MFRC-522 card reader (default: simulated reader)")
+	soundCard := flag.String("sound-card", "", "ALSA ID of the sound card (default: no sound)")
+	powerOff := flag.String("power-off", "", "program that switches the system off (default: none)")
 	flag.Parse()
 	if *music == "" {
 		*music = filepath.Join(*data, "music")
@@ -36,8 +39,15 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin},
-		func(addr string) { fmt.Printf("listening on http://%s (developer page: /dev)\n", addr) })
+	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
+		SPI: *spi, SoundCard: *soundCard, PowerOff: *powerOff},
+		func(addr string) {
+			note := ""
+			if *spi == "" {
+				note = " (developer page: /dev)"
+			}
+			fmt.Printf("listening on http://%s%s\n", addr, note)
+		})
 	if err != nil {
 		log.Fatal(err)
 	}
