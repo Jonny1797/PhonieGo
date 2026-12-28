@@ -91,6 +91,8 @@ func TestPowerCutLosesAtMostAboutThirtySeconds(t *testing.T) {
 	b.post("/dev/place", "id", "A")
 	waitFor(t, ev, "A playing", isPlayingCard("A"))
 	mpdStatus(t, data, "seekcur 10")
+	// MPD reports the new position only when its decoder has seeked.
+	waitUntil(t, "the seek", func() bool { return elapsedOf(t, data) >= 10 })
 	advance(b, "31s")
 	mpdStatus(t, data, "seekcur 15") // after the save: lost in the power cut
 	crash(t, b)

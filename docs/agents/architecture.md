@@ -22,3 +22,10 @@
 - The box saves the playing card's position when playback changes between play and pause, when the song changes, every 30 s on the box's clock, when another card replaces the music and at shutdown. Music that plays to its end deletes the position. `Register` with other music and `RemoveCard` delete it; `POST /dev/remove` exists for tests.
 - Only music started by a card has a position. Play with nothing playing starts `last_card`'s music, as if the card was placed.
 - A broken `positions.json` is logged and ignored.
+
+## Play options
+
+- A card in `cards.json` has `shuffle`, `from_beginning` and `volume` (0-100, absent leaves the volume alone). `POST /dev/register` takes them as form fields.
+- A shuffled card's position also holds `order`, the files in playing order. New songs go to a random place after the current song, gone songs drop out. Music that finished, or a song that is gone, shuffles anew. `Register` resets the position when the music or `shuffle` changes.
+- `from_beginning` ignores the position unless that card's music was the last one started since the program started (`lastStarted`). A brief lift is handled by the placed-again shortcut, which never reaches this.
+- The card volume is set after the commands and before the music starts, through `SetVolume` (so limited to the maximum). The placed-again shortcut doesn't touch it.

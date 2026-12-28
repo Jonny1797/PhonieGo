@@ -24,6 +24,14 @@ type Music struct {
 type Card struct {
 	Name  string `json:"name,omitempty"`
 	Music *Music `json:"music,omitempty"`
+	// Play options of the music.
+	Shuffle bool `json:"shuffle,omitempty"`
+	// FromBeginning starts the music over, unless nothing else was played
+	// and the box wasn't restarted since.
+	FromBeginning bool `json:"from_beginning,omitempty"`
+	// Volume is set when the music starts, limited to the maximum volume.
+	// Nil leaves the volume alone.
+	Volume *int `json:"volume,omitempty"`
 	// Commands run when the card is placed, before the music starts.
 	Commands []string `json:"commands,omitempty"`
 }
@@ -33,6 +41,9 @@ var Commands = []string{"play_pause", "next", "previous", "volume_up", "volume_d
 
 // Validate says why an assignment is refused, if it is.
 func (c Card) Validate() error {
+	if c.Volume != nil && (*c.Volume < 0 || *c.Volume > 100) {
+		return errors.New("the volume must be between 0 and 100")
+	}
 	for _, cmd := range c.Commands {
 		if !slices.Contains(Commands, cmd) {
 			return fmt.Errorf("unknown command %q", cmd)
@@ -121,6 +132,8 @@ type Position struct {
 	File string `json:"file"`
 	// Elapsed is the number of seconds played of File.
 	Elapsed float64 `json:"elapsed"`
+	// Order is the song order of a shuffled card, as files.
+	Order []string `json:"order,omitempty"`
 }
 
 // Positions are the resume positions of the registered cards and the card

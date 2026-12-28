@@ -131,6 +131,16 @@ func Handler(b *box.Box, lib *library.Library, reader *hw.SimReader, clock *hw.S
 			if c := r.FormValue("commands"); c != "" {
 				card.Commands = strings.Split(c, ",")
 			}
+			card.Shuffle = r.FormValue("shuffle") == "true"
+			card.FromBeginning = r.FormValue("from_beginning") == "true"
+			if v := r.FormValue("volume"); v != "" {
+				n, err := strconv.Atoi(v)
+				if err != nil {
+					http.Error(w, "volume must be a number", http.StatusBadRequest)
+					return
+				}
+				card.Volume = &n
+			}
 			if typ == "" && (r.FormValue("folder") != "" || len(card.Commands) == 0) {
 				typ = "folder"
 			}

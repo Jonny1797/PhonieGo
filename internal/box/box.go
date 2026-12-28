@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -130,9 +132,16 @@ type Box struct {
 	lift *pendingLift
 	// errSound is set while the error sound plays over the music.
 	errSound *errorSound
+	// queue is the files of the music a card started, in playing order.
+	queue []string
+	// lastStarted is the card whose music was started last since the start of
+	// the program, and so the only card a "from the beginning" card continues.
+	lastStarted string
 
 	events chan func()
-	done   chan struct{}
+	// finished are the Do calls whose event has been handled completely.
+	finished []chan struct{}
+	done     chan struct{}
 
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
@@ -156,9 +165,8 @@ type errorSound struct {
 
 // waitingCard is a placed card whose music starts when the library scan ends.
 type waitingCard struct {
-	id       string
-	music    store.Music
-	commands []string
+	id   string
+	card store.Card
 }
 
 // New creates a box. Call Run to start handling events.
@@ -184,11 +192,12 @@ func New(cfg Config) (*Box, error) {
 	return b, nil
 }
 
-// Do runs fn on the event goroutine and waits for it.
+// Do runs fn on the event goroutine and waits for it, and for the box to
+// react to what fn changed (saving positions, publishing the state).
 func (b *Box) Do(fn func()) {
 	fin := make(chan struct{})
 	select {
-	case b.events <- func() { fn(); close(fin) }:
+	case b.events <- func() { fn(); b.finished = append(b.finished, fin) }:
 		<-fin
 	case <-b.done:
 	}
@@ -227,6 +236,10 @@ func (b *Box) afterEvent() {
 	b.finishStartup()
 	b.playWaiting()
 	b.refresh()
+	for _, fin := range b.finished {
+		close(fin)
+	}
+	b.finished = b.finished[:0]
 }
 
 // Close stops Run.
@@ -347,7 +360,7 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	if ev.ID == b.state.Card && !b.state.Starting && b.placedAgain() {
 		return
 	}
-	b.waiting = &waitingCard{id: ev.ID, music: *card.Music, commands: card.Commands}
+	b.waiting = &waitingCard{id: ev.ID, card: card}
 }
 
 // placedAgain handles the card that started the current music being placed
@@ -610,7 +623,7 @@ func (b *Box) playWaiting() {
 	b.waiting = nil
 	if err == nil {
 		var songs []library.Song
-		songs, err = b.songsOf(w.music)
+		songs, err = b.songsOf(*w.card.Music)
 		if err == nil && len(songs) == 0 {
 			log.Printf("card %q: its music no longer exists", w.id)
 			b.state.BrokenCard = w.id
@@ -619,9 +632,8 @@ func (b *Box) playWaiting() {
 		}
 		// Commands run only now: a broken card leaves the current music alone.
 		if err == nil {
-			b.runCommands(w.id, w.commands)
-			b.savePosition() // of the card whose music this replaces
-			err = b.play(songs, b.positionIn(w.id, songs))
+			b.runCommands(w.id, w.card.Commands)
+			err = b.startMusic(w.id, w.card, songs)
 		}
 	}
 	if err != nil {
@@ -646,12 +658,92 @@ func (b *Box) playLastCard() bool {
 	if err != nil || len(songs) == 0 {
 		return false
 	}
-	if err := b.play(songs, b.positionIn(id, songs)); err != nil {
+	if err := b.startMusic(id, card, songs); err != nil {
 		log.Printf("last card %q: %v", id, err)
 		return false
 	}
 	b.state.Card = id
 	return true
+}
+
+// startMusic plays the card's songs with its play options: the volume is set
+// first, then the music starts where the card's resume position is.
+func (b *Box) startMusic(id string, card store.Card, songs []library.Song) error {
+	b.savePosition() // of the card whose music this replaces
+	resume := !card.FromBeginning || b.lastStarted == id
+	songs, pos := b.arrange(id, card.Shuffle, songs, resume)
+	if card.Volume != nil {
+		if err := b.SetVolume(*card.Volume); err != nil {
+			log.Printf("card %q: volume: %v", id, err)
+		}
+	}
+	if err := b.play(songs, pos); err != nil {
+		return err
+	}
+	b.lastStarted = id
+	return nil
+}
+
+// arrange puts songs in the order they play and finds the resume position in
+// it. The position is nil if the music starts over: the card has none, it
+// shouldn't resume or its song is gone.
+func (b *Box) arrange(id string, shuffle bool, songs []library.Song, resume bool) ([]library.Song, *playPosition) {
+	p, ok := b.positions.Cards[id]
+	if !ok || !resume {
+		if shuffle {
+			songs = shuffled(songs)
+		}
+		return songs, nil
+	}
+	if shuffle {
+		songs = continueOrder(p.Order, p.File, songs)
+	}
+	for i, s := range songs {
+		if s.File == p.File {
+			return songs, &playPosition{index: i, elapsed: p.Elapsed}
+		}
+	}
+	if shuffle {
+		songs = shuffled(songs)
+	}
+	return songs, nil
+}
+
+func shuffled(songs []library.Song) []library.Song {
+	out := slices.Clone(songs)
+	rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+	return out
+}
+
+// continueOrder returns songs in the saved order, without the songs that are
+// gone. Songs that are new go at a random place after the current song.
+func continueOrder(order []string, current string, songs []library.Song) []library.Song {
+	byFile := map[string]library.Song{}
+	for _, s := range songs {
+		byFile[s.File] = s
+	}
+	var out []library.Song
+	seen := map[string]bool{}
+	for _, f := range order {
+		if s, ok := byFile[f]; ok && !seen[f] {
+			out = append(out, s)
+			seen[f] = true
+		}
+	}
+	cur := slices.IndexFunc(out, func(s library.Song) bool { return s.File == current })
+	for _, s := range songs {
+		if seen[s.File] {
+			continue
+		}
+		at := len(out)
+		if cur >= 0 {
+			at = cur + 1 + rand.IntN(len(out)-cur)
+		} else if len(out) > 0 {
+			at = rand.IntN(len(out) + 1)
+		}
+		out = slices.Insert(out, at, s)
+	}
+	return out
 }
 
 // songsOf returns the songs a card's music stands for, in playing order.
@@ -678,18 +770,19 @@ func (b *Box) play(songs []library.Song, pos *playPosition) error {
 	if _, err := c.Do("clear"); err != nil {
 		return err
 	}
+	b.queue = b.queue[:0]
 	for _, s := range songs {
 		if _, err := c.Do("add", s.File); err != nil {
 			return err
 		}
+		b.queue = append(b.queue, s.File)
 	}
 	if pos != nil {
+		// Seek starts playing from a stopped queue. A play command after it
+		// can restart the song from its beginning.
 		_, err := c.Do("seek", strconv.Itoa(pos.index), strconv.FormatFloat(pos.elapsed, 'f', 3, 64))
 		if err == nil {
-			_, err = c.Do("play", strconv.Itoa(pos.index))
-			if err == nil {
-				return nil
-			}
+			return nil
 		}
 		log.Printf("continuing at the resume position: %v", err)
 	}
@@ -701,21 +794,6 @@ func (b *Box) play(songs []library.Song, pos *playPosition) error {
 type playPosition struct {
 	index   int
 	elapsed float64
-}
-
-// positionIn finds where the card's resume position is in songs. It is nil if
-// the card has none or its song is gone, so that the music starts over.
-func (b *Box) positionIn(id string, songs []library.Song) *playPosition {
-	p, ok := b.positions.Cards[id]
-	if !ok {
-		return nil
-	}
-	for i, s := range songs {
-		if s.File == p.File {
-			return &playPosition{index: i, elapsed: p.Elapsed}
-		}
-	}
-	return nil
 }
 
 // savePosition stores where the card that started the current music is, if
@@ -735,7 +813,11 @@ func (b *Box) savePosition() {
 		return
 	}
 	elapsed, _ := strconv.ParseFloat(st["elapsed"], 64)
-	b.positions.Cards[b.state.Card] = store.Position{File: cs["file"], Elapsed: elapsed}
+	pos := store.Position{File: cs["file"], Elapsed: elapsed}
+	if b.cards[b.state.Card].Shuffle {
+		pos.Order = slices.Clone(b.queue)
+	}
+	b.positions.Cards[b.state.Card] = pos
 	b.posSaved, b.posSong = b.cfg.Clock.Now(), cs["Id"]
 	b.writePositions()
 }
@@ -770,8 +852,9 @@ func (b *Box) Register(id string, c store.Card) error {
 		return err
 	}
 	b.cards = next
-	if !existed || !reflect.DeepEqual(old.Music, c.Music) {
-		// A card with other music doesn't continue the old music's position.
+	if !existed || !reflect.DeepEqual(old.Music, c.Music) || old.Shuffle != c.Shuffle {
+		// A card with other music or another song order doesn't continue the
+		// old position.
 		b.forgetPosition(id)
 	}
 	if b.state.Card == id {
