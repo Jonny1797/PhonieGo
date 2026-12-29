@@ -60,8 +60,11 @@ type Manager struct {
 	Claim func() (done func(), ok bool)
 
 	starting sync.Mutex // one request starts the updater at a time
-	mu       sync.Mutex // guards last
+	mu       sync.Mutex // guards last and previous
 	last     Progress
+	// previous is the version to go back to, as last read while nothing ran:
+	// a run switches the links. Nil before the first read.
+	previous *string
 }
 
 // Checker looks for a release that is newer than the running version.
@@ -99,10 +102,11 @@ func (m *Manager) read() Progress {
 		}
 	}
 	// While a run switches the links, the one read before stays.
-	if p.Operation == nil {
-		m.Previous, _ = target(m.Dir, "previous")
+	if p.Operation == nil || m.previous == nil {
+		v, _ := target(m.Dir, "previous")
+		m.previous = &v
 	}
-	p.Previous = m.Previous
+	p.Previous = *m.previous
 	return p
 }
 
@@ -182,9 +186,6 @@ func (m *Manager) Rollback() error {
 
 // start runs "phoniego command" outside the service.
 func (m *Manager) start(command string, args ...string) error {
-	if !m.Available {
-		return ErrUnavailable
-	}
 	m.starting.Lock()
 	defer m.starting.Unlock()
 	busy, err := locked(m.StatusDir)
@@ -237,11 +238,7 @@ func (m *Manager) Dismiss() error {
 	if err != nil || s == nil || s.Result == "" {
 		return err
 	}
-	path := filepath.Join(m.StatusDir, dismissedFile)
-	if err := os.WriteFile(path+".new", []byte(id), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(path+".new", path); err != nil {
+	if err := writeReplacing(filepath.Join(m.StatusDir, dismissedFile), []byte(id)); err != nil {
 		return err
 	}
 	m.refresh()

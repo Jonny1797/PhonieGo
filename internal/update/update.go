@@ -214,14 +214,7 @@ func target(dir, link string) (string, error) {
 
 // download fetches the checksums and the files into tmp and verifies them.
 func (c *Config) download(tmp string) (version, binary, mpdArchive string, err error) {
-	base := strings.TrimSuffix(c.BaseURL, "/")
-	if strings.HasSuffix(base, "/releases") {
-		if c.Version == "" {
-			base += "/latest/download"
-		} else {
-			base += "/download/" + c.Version
-		}
-	}
+	base := filesURL(c.BaseURL, c.Version)
 	c.say("Downloading the release from %s", base)
 	c.phase(PhaseDownloading)
 	_, err = fetch(base+"/SHA256SUMS", filepath.Join(tmp, "SHA256SUMS"))

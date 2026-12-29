@@ -145,15 +145,21 @@ func lock(dir string) (*os.File, error) {
 	return f, nil
 }
 
+// writeReplacing replaces the file at path in one step, so that a reader never
+// sees half of it.
+func writeReplacing(path string, b []byte) error {
+	if err := os.WriteFile(path+".new", b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
 // record writes the status file. It is for watching only: that it can't be
 // written never stops an update.
 func (c *Config) record() {
 	b, err := json.Marshal(c.status)
 	if err == nil {
-		path := filepath.Join(c.StatusDir, StatusFile)
-		if err = os.WriteFile(path+".new", b, 0o644); err == nil {
-			err = os.Rename(path+".new", path)
-		}
+		err = writeReplacing(filepath.Join(c.StatusDir, StatusFile), b)
 	}
 	if err != nil {
 		c.say("Can't write the status: %v", err)

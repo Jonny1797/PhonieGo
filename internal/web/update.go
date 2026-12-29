@@ -15,7 +15,7 @@ func registerUpdate(mux *http.ServeMux, software *update.Manager) {
 	// cards, buttons and playback never wait for it.
 	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		if !checker.Available {
-			writeError(w, http.StatusConflict, "update_unavailable", 0)
+			updateError(w, update.ErrUnavailable)
 			return
 		}
 		writeJSON(w, checker.Check(r.Context()), nil)

@@ -27,7 +27,6 @@ type Installed struct {
 	Dir       string // the program folder
 	Exe       string // the running program, links resolved
 	Version   string // the running version
-	Previous  string // the version to go back to
 }
 
 // Installation says how the program at exe is installed. Available is false
@@ -38,8 +37,7 @@ func Installation(exe string) Installed {
 		releases := filepath.Dir(filepath.Dir(exe))
 		dir := filepath.Dir(releases)
 		if _, err := target(dir, "current"); err == nil && filepath.Base(releases) == "releases" {
-			previous, _ := target(dir, "previous")
-			return Installed{Available: true, Dir: dir, Exe: exe, Version: filepath.Base(filepath.Dir(exe)), Previous: previous}
+			return Installed{Available: true, Dir: dir, Exe: exe, Version: filepath.Base(filepath.Dir(exe))}
 		}
 	}
 	return Installed{}
@@ -71,18 +69,10 @@ type Answer struct {
 // Check asks for the latest finished release and offers it if it is newer
 // than the running version, or if that one isn't a version at all.
 func (c *Checker) Check(ctx context.Context) Answer {
-	base := c.Base
-	if base == "" {
-		base = DefaultBase
-	}
-	base = strings.TrimSuffix(base, "/")
-	latest := base
-	if strings.HasSuffix(base, "/releases") {
-		latest += "/latest/download"
-	}
+	base := strings.TrimSuffix(cmp.Or(c.Base, DefaultBase), "/")
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latest+"/SHA256SUMS", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, filesURL(base, "")+"/SHA256SUMS", nil)
 	if err != nil {
 		log.Printf("check for updates: %v", err)
 		return Answer{Status: CheckFailed}
@@ -123,6 +113,19 @@ func (c *Checker) Check(ctx context.Context) Answer {
 		return Answer{Status: UpToDate}
 	}
 	return Answer{Status: Newer, Version: version, NotesURL: base + "/tag/" + version}
+}
+
+// filesURL returns where the files of the release version are, the latest one
+// if version is empty. A base that isn't GitHub's holds the files itself.
+func filesURL(base, version string) string {
+	base = strings.TrimSuffix(base, "/")
+	switch {
+	case !strings.HasSuffix(base, "/releases"):
+		return base
+	case version == "":
+		return base + "/latest/download"
+	}
+	return base + "/download/" + version
 }
 
 // versionOf returns the version in the name of a release's PhonieGo.
