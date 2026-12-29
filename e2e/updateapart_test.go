@@ -57,6 +57,29 @@ func TestInstallingIsRefusedDuringAnUpload(t *testing.T) {
 	b.waitResult("failed")
 }
 
+func TestGoingBackIsRefusedDuringAnUpload(t *testing.T) {
+	site := newReleaseSite(t)
+	b := webBox(t, site)
+	updateOverSSH(t, b)
+	br := newBrowser(t)
+
+	u := startSlowUpload(t, b.client(), b.data, "Slow", "a.flac")
+	http.DefaultClient.CloseIdleConnections()
+	code, body := br.post(b.client(), "/api/update/rollback")
+	if code != http.StatusConflict || !strings.Contains(body, "upload_running") {
+		t.Fatalf("going back during an upload: %d %s", code, body)
+	}
+	if b.link("current") != "releases/v2" {
+		t.Fatalf("current = %q", b.link("current"))
+	}
+	if r := u.finish(t); r.Status != 200 {
+		t.Fatalf("upload: %+v", r)
+	}
+	// The upload is over, so the box goes back.
+	goBack(t, br, b)
+	b.waitBack("rolled_back", "v1")
+}
+
 func TestUploadingIsRefusedDuringAnUpdate(t *testing.T) {
 	site := newReleaseSite(t)
 	site.publish("v2.0.0", newRelease(t, "v2.0.0", nil))

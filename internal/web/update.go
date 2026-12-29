@@ -23,6 +23,9 @@ func registerUpdate(mux *http.ServeMux, software *update.Manager) {
 	mux.HandleFunc("POST /api/update/install", func(w http.ResponseWriter, r *http.Request) {
 		updateError(w, software.Install(r.FormValue("version")))
 	})
+	mux.HandleFunc("POST /api/update/rollback", func(w http.ResponseWriter, r *http.Request) {
+		updateError(w, software.Rollback())
+	})
 	mux.HandleFunc("POST /api/update/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		updateError(w, software.Dismiss())
 	})
@@ -40,6 +43,8 @@ func updateError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "upload_running", 0)
 	case errors.Is(err, update.ErrInvalidVersion):
 		writeError(w, http.StatusBadRequest, "invalid_version", 0)
+	case errors.Is(err, update.ErrNoPrevious):
+		writeError(w, http.StatusConflict, "no_previous_version", 0)
 	default:
 		log.Printf("update: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed", 0)

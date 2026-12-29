@@ -171,6 +171,9 @@ func (c *Config) rollback() error {
 	}
 	defer restoreRO()
 	c.say("Going back to %s", prev)
+	// Nothing to download: without a pause the restart would come before the
+	// running program has told its web pages, or answered the one that asked.
+	time.Sleep(2 * watchInterval)
 	// The two swap places, so that going back again returns to this version.
 	if err := c.switchTo(prev, cur); err != nil {
 		return err

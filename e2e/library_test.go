@@ -138,7 +138,8 @@ func TestSongCardPlaysThatSong(t *testing.T) {
 
 func TestCardWithMissingMusicIsBroken(t *testing.T) {
 	data, music := t.TempDir(), t.TempDir()
-	makeTagged(t, music, "Here/1.flac")
+	// Long enough to still play when the other card is placed.
+	makeMusic(t, music, "Here/1.flac")
 	b := start(t, data, music)
 	playCard(t, b, "OK", "folder", "Here")
 	ev := b.events()
@@ -158,7 +159,8 @@ func TestCardWithMissingMusicIsBroken(t *testing.T) {
 
 func TestBrokenCardDoesNotRunItsCommands(t *testing.T) {
 	data, music := t.TempDir(), t.TempDir()
-	makeTagged(t, music, "Here/1.flac")
+	// Long enough to still play when the other card is placed.
+	makeMusic(t, music, "Here/1.flac")
 	b := start(t, data, music)
 	playCard(t, b, "OK", "folder", "Here")
 	ev := b.events()

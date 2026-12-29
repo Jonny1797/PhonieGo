@@ -34,6 +34,7 @@ var (
 	ErrUnavailable    = errors.New("updating is unavailable here")
 	ErrRunning        = errors.New("an update or rollback is running")
 	ErrInvalidVersion = errors.New("not a version that can be installed")
+	ErrNoPrevious     = errors.New("there is no previous version to go back to")
 	ErrUploading      = errors.New("an upload is running")
 )
 
@@ -164,6 +165,19 @@ func (m *Manager) Install(version string) error {
 		args = append(args, "-url", m.ReleaseURL)
 	}
 	return m.start(OpUpdate, args...)
+}
+
+// Rollback starts going back to the previous version. It returns once the
+// updater has recorded its run.
+func (m *Manager) Rollback() error {
+	if !m.Available {
+		return ErrUnavailable
+	}
+	// The updater would only record a failed run.
+	if _, err := target(m.Dir, "previous"); err != nil {
+		return ErrNoPrevious
+	}
+	return m.start(OpRollback)
 }
 
 // start runs "phoniego command" outside the service.
