@@ -29,6 +29,7 @@ func main() {
 	mpdBin := flag.String("mpd", "mpd", "MPD binary")
 	spi := flag.String("spi", "", "SPI device of the MFRC-522 card reader (default: simulated reader)")
 	soundCard := flag.String("sound-card", "", "ALSA ID of the sound card (default: no sound)")
+	soundRoot := flag.String("sound-root", "/", "folder that holds the /proc and /dev of the sound card (for tests)")
 	gpio := flag.String("gpio", "", "GPIO chip of the buttons, such as /dev/gpiochip0 (default: simulated buttons)")
 	usedPins := flag.String("used-pins", "", "GPIO pins that buttons must not use, as PIN=WHAT,PIN=WHAT (default: those of the tested box)")
 	powerOff := flag.String("power-off", "", "program that switches the system off (default: none)")
@@ -68,7 +69,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err = app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
-		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff, MinFreeMB: *minFree, Log: logs,
+		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, SoundRoot: *soundRoot,
+		// Not a flag: the service of a newer version must also start an older program.
+		StartedFile: os.Getenv("PHONIEGO_STARTED_FILE"),
+		PowerOff:    *powerOff, MinFreeMB: *minFree, Log: logs,
 		Program: exe, ReleaseURL: *releaseURL, StatusDir: *statusDir, SystemdRun: *systemdRun},
 		func(addr string) {
 			note := ""

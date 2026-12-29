@@ -14,6 +14,8 @@ Usage: install.sh [options]   (as root)
                            hifiberry-dac or iqaudio-dacplus,unmute_amp. Needs --sound-card
   --reader-cs-pin GPIO     chip select of the card reader (default: 7)
   --reader-reset-pin GPIO  reset of the card reader (default: 25)
+  --hardware-on            leave HDMI, onboard audio, Bluetooth and camera detection on. The box then starts more
+                           slowly. They also stay on with --sound-card without --sound-overlay
   --version TAG            release to install, such as v1.2.3 (default: the latest)
   --files FOLDER           install the release files in this folder instead of downloading them
   --dry-run                check the options and show what would be configured, changing nothing
@@ -25,8 +27,18 @@ repo=https://github.com/Jonny1797/PhonieGo
 app=/opt/phoniego
 data=/data
 label='phoniego-data'
+started_file=/run/phoniego-started # exists once the startup sound plays
 boot=${PHONIEGO_BOOT:-/boot/firmware} # the variable is for the tests
 config=$boot/config.txt
+cmdline=$boot/cmdline.txt
+off_mark='#PhonieGo off# ' # before the lines of config.txt that we turn off
+
+# What the boot test found to delay the startup sound, see docs/boot-test.md.
+trim_generators=(cloud-init-generator rpi-swap-generator zram-generator
+    systemd-hibernate-resume-generator systemd-gpt-auto-generator systemd-sysv-generator systemd-debug-generator
+    systemd-cryptsetup-generator systemd-veritysetup-generator systemd-integritysetup-generator)
+trim_services=(NetworkManager-wait-online keyboard-setup console-setup e2scrub_reap bluetooth
+    rpi-eeprom-update udisks2 systemd-pstore)
 root_sectors=$((8 * 1024 * 1024 * 2))     # 8 GiB in sectors of 512 bytes
 min_data_sectors=$((1 * 1024 * 1024 * 2)) # 1 GiB
 
@@ -34,11 +46,12 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 step() { echo "== $*"; }
 
 parse_options() {
-    name=phoniego amp=8 cs=7 reset=25 version='' files='' sound_card='' sound_overlay='' amp_given='' dry_run=''
+    name=phoniego amp=8 cs=7 reset=25 version='' files='' sound_card='' sound_overlay='' amp_given='' dry_run='' hardware_off=1
     while [ $# -gt 0 ]; do
         case $1 in
             -h | --help) usage; exit 0 ;;
             --dry-run) dry_run=1; shift; continue ;;
+            --hardware-on) hardware_off=''; shift; continue ;;
             --name | --amp-pin | --reader-cs-pin | --reader-reset-pin | --version | --files | \
                 --sound-card | --sound-overlay)
                 [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value" ;;
@@ -66,6 +79,9 @@ parse_options() {
         die "--sound-overlay needs --sound-card with the ALSA ID of that sound card"
     [ -z "$sound_card" ] || [ -z "$amp_given" ] ||
         die "--amp-pin is the amplifier of the tested box and makes no sense with --sound-card"
+
+    # A sound card without an overlay may be the onboard audio or HDMI.
+    [ -z "$sound_card" ] || [ -n "$sound_overlay" ] || hardware_off=''
 
     # Only the HAT of the tested box is known to use pins. Another sound card is
     # the owner's business: its overlay says which pins it takes.
@@ -96,7 +112,7 @@ is_blank() { [ -z "$(blkid -p -s TYPE -s PTTYPE -o value "$1")" ]; }
 # Everything here only looks. Nothing is changed before all checks have passed.
 check_system() {
     [ "$(id -u)" = 0 ] || die "run this as root, with sudo"
-    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f "$boot/cmdline.txt" ] ||
+    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f "$cmdline" ] ||
         die "this needs the 64-bit Raspberry Pi OS Lite"
 
     local root disk_sectors root_start root_size
@@ -114,7 +130,7 @@ check_system() {
 
     # The first boot deletes "resize" from cmdline.txt after it has grown the
     # partition, so the size of the partition is what tells.
-    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize "$boot/cmdline.txt"; then
+    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize "$cmdline"; then
         die "the SD card wasn't prepared: the system partition was or will be grown to the whole card.
 Nothing was changed. Flash the card again and delete the word \"resize\" from cmdline.txt
 on the card before its first boot. See $repo/blob/main/docs/install.md"
@@ -174,12 +190,8 @@ make_partitions() {
     ! is_blank "$data_part" || mkfs.ext4 -q -F -m 0 -L $label "$data_part"
     udevadm settle
 
-    # nofail: with a broken data partition the box can still be reached over SSH.
-    sed -i "\\|^[^#[:space:]]*[[:space:]]*${data}[[:space:]]|d" /etc/fstab
-    echo "PARTUUID=$(blkid -p -s PART_ENTRY_UUID -o value "$data_part")  $data  ext4  defaults,noatime,nofail  0  2" >>/etc/fstab
     mkdir -p $data
-    systemctl daemon-reload
-    mountpoint -q $data || mount $data
+    mountpoint -q $data || mount -t ext4 -o noatime "$data_part" $data
     # The owner copies music over SSH.
     install -d -o "${SUDO_USER:-root}" -g "$(id -gn "${SUDO_USER:-root}")" $data/music
 }
@@ -215,6 +227,50 @@ link() {
     mv -T "$2.new" "$2"
 }
 
+# new_service puts the service into $tmp/phoniego.service.
+#
+# It starts long before the normal services: it doesn't wait for the network, a
+# login or the rest of the system. It also mounts the data partition itself,
+# because systemd does that only once udev has reported the partition, which
+# takes seconds; the kernel knows it from the start. After=data.mount doesn't
+# delay the start: it makes systemd stop the program before it unmounts.
+new_service() {
+    local sound_id=${sound_card:-MAX98357A}
+    # fsck: 0 and 1 mean that the partition is fine or was repaired.
+    local mount_data="mountpoint -q $data || { { fsck.ext4 -p $data_part || [ \$\$? = 1 ]; } && mount -t ext4 -o noatime $data_part $data; }"
+    cat >"$tmp/phoniego.service" <<EOF
+[Unit]
+Description=PhonieGo
+DefaultDependencies=no
+After=data.mount
+Conflicts=shutdown.target
+Before=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment=PHONIEGO_STARTED_FILE=$started_file
+ExecStartPre=/bin/sh -c '$mount_data'
+# Repairing the partition may take long.
+TimeoutStartSec=infinity
+ExecStart=$app/current/phoniego -data $data -listen :80 -mpd $app/current/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card $sound_id -power-off /usr/sbin/poweroff
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=sysinit.target
+EOF
+}
+
+# new_wait puts a setting for systemd-udev-trigger.service into $tmp/wait.conf.
+# That service loads the drivers of all hardware, such as Wi-Fi and video, which
+# would slow down the startup sound. If PhonieGo fails, it waits for 10 s.
+new_wait() {
+    cat >"$tmp/wait.conf" <<EOF
+[Service]
+ExecStartPre=-/usr/bin/timeout 10 /bin/sh -c 'until [ -e $started_file ]; do sleep 0.1; done'
+EOF
+}
+
 install_programs() {
     # Each release has its own folder, so that "phoniego update" can keep the
     # previous one. See internal/update.
@@ -242,35 +298,25 @@ install_programs() {
     # "phoniego update" and "phoniego rollback" on the command line.
     ln -sfn $app/current/phoniego /usr/local/bin/phoniego
 
-    local sound_id=${sound_card:-MAX98357A}
-    # It starts long before the normal services: it only waits for the data
-    # partition, not for the network, a login or the rest of the system.
-    cat >"$tmp/phoniego.service" <<EOF
-[Unit]
-Description=PhonieGo
-DefaultDependencies=no
-RequiresMountsFor=$data
-Conflicts=shutdown.target
-Before=shutdown.target
-StartLimitIntervalSec=0
-
-[Service]
-ExecStart=$app/current/phoniego -data $data -listen :80 -mpd $app/current/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card $sound_id -power-off /usr/sbin/poweroff
-Restart=on-failure
-RestartSec=1
-
-[Install]
-WantedBy=sysinit.target
-EOF
+    new_service
     put 644 "$tmp/phoniego.service" /etc/systemd/system/phoniego.service
+    # Older versions of this script let systemd mount the data partition. Only
+    # now, because the old service relied on it.
+    sed "\\|^[^#[:space:]]*[[:space:]]*${data}[[:space:]]|d" /etc/fstab >"$tmp/fstab"
+    put 644 "$tmp/fstab" /etc/fstab
     systemctl daemon-reload
     systemctl enable phoniego.service
 }
 
 # new_config puts the config.txt with our block replaced into $tmp/config.txt,
-# so that running the script again changes the pins and the sound card.
+# so that running the script again changes the pins and the sound card. Lines
+# that an earlier run turned off are restored first.
 new_config() {
-    sed '/^# PhonieGo begin$/,/^# PhonieGo end$/d' "$config" >"$tmp/config.txt"
+    local unwanted='auto_initramfs=1'
+    [ -z "$hardware_off" ] ||
+        unwanted+='|dtparam=audio=on|camera_auto_detect=1|display_auto_detect=1|dtoverlay=vc4-kms-v3d|max_framebuffers=2'
+    sed -E -e '/^# PhonieGo begin$/,/^# PhonieGo end$/d' -e "s/^$off_mark//" -e "s/^($unwanted)\$/$off_mark\1/" \
+        "$config" >"$tmp/config.txt"
     {
         echo "# PhonieGo begin"
         echo "[all]"
@@ -282,13 +328,60 @@ new_config() {
         fi
         echo "dtoverlay=spi0-1cs,cs0_pin=$cs"
         echo "gpio=$reset=op,dh"
+        [ -z "$hardware_off" ] || printf '%s\n' dtoverlay=disable-bt disable_splash=1 boot_delay=0
         echo "# PhonieGo end"
     } >>"$tmp/config.txt"
 }
 
+# new_cmdline puts the kernel's options into $tmp/cmdline.txt: no messages on
+# the slow serial console, and few on the screen.
+new_cmdline() {
+    local word words=()
+    for word in $(<"$cmdline"); do
+        case $word in
+            console=serial0,* | quiet | loglevel=*) ;;
+            *) words+=("$word") ;;
+        esac
+    done
+    echo "${words[*]} quiet loglevel=3" >"$tmp/cmdline.txt"
+}
+
+# new_modules puts the drivers that are loaded early into $tmp/modules.conf.
+# Otherwise they come only when udev finds the hardware.
+new_modules() {
+    {
+        [ -n "$sound_card" ] || printf '%s\n' snd_soc_bcm2835_i2s snd_soc_max98357a snd_soc_simple_card
+        printf '%s\n' spi_bcm2835 spidev
+    } >"$tmp/modules.conf"
+}
+
 set_hardware() {
     new_config
+    new_cmdline
+    new_modules
+    put 644 "$tmp/modules.conf" /etc/modules-load.d/phoniego.conf
+    put 644 "$tmp/cmdline.txt" "$cmdline"
     put 644 "$tmp/config.txt" "$config"
+}
+
+trim_boot() {
+    local unit wait_dir=/etc/systemd/system/systemd-udev-trigger.service.d
+    # Another sound card may need the drivers that would wait.
+    if [ -z "$sound_card" ]; then
+        new_wait
+        mkdir -p $wait_dir
+        put 644 "$tmp/wait.conf" $wait_dir/phoniego.conf
+    else
+        rm -f $wait_dir/phoniego.conf
+    fi
+    mkdir -p /etc/systemd/system-generators
+    for unit in "${trim_generators[@]}"; do
+        ln -sfn /dev/null "/etc/systemd/system-generators/$unit"
+    done
+    for unit in "${trim_services[@]}"; do
+        # Not every system has all of them.
+        ! systemctl cat "$unit.service" >/dev/null 2>&1 || systemctl disable --quiet "$unit.service"
+    done
 }
 
 set_name() {
@@ -306,6 +399,17 @@ main() {
     trap 'rm -rf "$tmp"' EXIT
     if [ -n "$dry_run" ]; then
         [ ! -f "$config" ] || { new_config; echo "== $config"; cat "$tmp/config.txt"; }
+        [ ! -f "$cmdline" ] || { new_cmdline; echo "== $cmdline"; cat "$tmp/cmdline.txt"; }
+        new_modules
+        echo "== drivers loaded early"
+        cat "$tmp/modules.conf"
+        echo "== systemd generators turned off: ${trim_generators[*]}"
+        echo "== services turned off: ${trim_services[*]}"
+        data_part=/dev/mmcblk0p3 # what it is on an SD card
+        new_service
+        echo "== phoniego.service"
+        cat "$tmp/phoniego.service"
+        [ -n "$sound_card" ] || { new_wait; echo "== systemd-udev-trigger.service"; cat "$tmp/wait.conf"; }
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return
@@ -321,6 +425,7 @@ main() {
     install_programs
     set_hardware
     set_name
+    trim_boot
     sync
     step "Done. Restart with: sudo reboot"
     echo "   Then open http://$name.local"
