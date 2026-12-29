@@ -25,7 +25,7 @@ PhonieGo does fewer things than [Phoniebox 3](https://github.com/MiczFlor/RPi-Ju
 
 | | PhonieGo | Phoniebox 3 |
 |---|---|---|
-| Kernel start to startup sound | 6.5 s | about 20 s, after tuning (version 3.6.0) |
+| Kernel start to startup sound¹ | 6.5 s | about 20 s, after tuning (version 3.6.0) |
 | Shutdown by card, button, web UI or when idle | yes | yes |
 | Resume position per card | yes | [not yet](https://github.com/MiczFlor/RPi-Jukebox-RFID/blob/future3/main/documentation/developers/status.md) |
 | Upload music in the web UI | yes | [not yet](https://github.com/MiczFlor/RPi-Jukebox-RFID/issues/2138) |
@@ -36,7 +36,9 @@ PhonieGo does fewer things than [Phoniebox 3](https://github.com/MiczFlor/RPi-Ju
 | Card readers | MFRC-522 | several, also over USB |
 | Raspberry Pi | 64-bit models | all models |
 
-The start times are our own measurements, not a test under identical conditions. We haven't compared how reliably the two shut down.
+¹ Measured on our hardware: a Raspberry Pi 3A+ with the [Loud Raspberry Pi HAT](https://lectronz.com/products/loud-raspberry-hat) and an MFRC-522 card reader, running Raspberry Pi OS. These are our own measurements, not a test under identical conditions, and other hardware may start faster or slower.
+
+We haven't compared how reliably the two shut down.
 
 ## Web UI
 
