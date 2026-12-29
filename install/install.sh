@@ -355,6 +355,46 @@ RuntimeMaxUse=16M
 EOF
 }
 
+# new_wifi puts a service that brings an offline box back into its Wi-Fi into
+# $tmp/wifi.service, and the timer that runs it into $tmp/wifi.timer.
+#
+# After a few failed attempts, such as while the router starts, NetworkManager
+# asks for a new password and never tries that login again. The read-only
+# system makes this more likely, because NetworkManager forgets at every start
+# which logins have worked. Logins that don't connect by themselves are left
+# alone. A failed attempt isn't an error: the timer tries again.
+new_wifi() {
+    cat >"$tmp/wifi.service" <<'EOF'
+[Unit]
+Description=Bring PhonieGo back into its Wi-Fi
+
+[Service]
+Type=oneshot
+Environment=LC_ALL=C
+ExecStart=/bin/sh -c 'nmcli -g TYPE,STATE device | grep -qx wifi:disconnected || exit 0; nmcli -g UUID,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show | grep :802-11-wireless:yes: | sort -t : -k 4,4nr | while IFS=: read -r uuid rest; do nmcli -w 45 connection up uuid "$$uuid" </dev/null && break; done; exit 0'
+EOF
+    cat >"$tmp/wifi.timer" <<'EOF'
+[Unit]
+Description=Bring PhonieGo back into its Wi-Fi
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=60
+AccuracySec=10
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+keep_wifi() {
+    new_wifi
+    put 644 "$tmp/wifi.service" /etc/systemd/system/phoniego-wifi.service
+    put 644 "$tmp/wifi.timer" /etc/systemd/system/phoniego-wifi.timer
+    systemctl daemon-reload
+    systemctl enable phoniego-wifi.timer
+}
+
 # prepare_read_only changes what couldn't work on a read-only system. The
 # system becomes read-only with the next start, through fstab.
 prepare_read_only() {
@@ -482,6 +522,11 @@ main() {
         echo "== phoniego.service"
         cat "$tmp/phoniego.service"
         [ -n "$sound_card" ] || { new_wait; echo "== systemd-udev-trigger.service"; cat "$tmp/wait.conf"; }
+        new_wifi
+        echo "== phoniego-wifi.service"
+        cat "$tmp/wifi.service"
+        echo "== phoniego-wifi.timer"
+        cat "$tmp/wifi.timer"
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return
@@ -499,6 +544,7 @@ main() {
     set_hardware
     set_name
     trim_boot
+    keep_wifi
     prepare_read_only
     sync
     step "Done. Restart with: sudo reboot"

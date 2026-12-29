@@ -419,3 +419,61 @@ func TestInstallTurnsOffJobsThatWriteToTheSystem(t *testing.T) {
 		}
 	}
 }
+
+// reconnectWifi runs the command that brings an offline box back into its
+// Wi-Fi, with NetworkManager in the given state and three saved logins. Those
+// in range can be joined. It returns the logins it tried, in their order.
+func reconnectWifi(t *testing.T, state, inRange string) []string {
+	t.Helper()
+	_, unit, ok := strings.Cut(dryRunCmdline(t, stockConfig, stockCmdline), "== phoniego-wifi.service\n")
+	if !ok {
+		t.Fatal("nothing brings the box back into its Wi-Fi")
+	}
+	_, rest, _ := strings.Cut(unit, "ExecStart=/bin/sh -c '")
+	command, _, ok := strings.Cut(rest, "'\n")
+	if !ok {
+		t.Fatalf("the service has no command:\n%s", unit)
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	writeFile(t, filepath.Join(dir, "nmcli"), `#!/bin/sh
+case "$*" in
+*" device") printf '%s\n' "wifi:`+state+`" wifi-p2p:disconnected loopback:unmanaged ;;
+*"connection show") printf '%s\n' home:802-11-wireless:yes:0 cable:802-3-ethernet:yes:99 \
+    hotspot:802-11-wireless:no:50 phone:802-11-wireless:yes:10 ;;
+*"connection up uuid "*)
+    for uuid; do :; done
+    echo "$uuid" >>`+log+`
+    case " `+inRange+` " in *" $uuid "*) exit 0 ;; esac
+    exit 4 ;;
+*) echo "unexpected: nmcli $*" >&2; exit 2 ;;
+esac
+`, 0o755)
+	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(command, "$$", "$")) // as systemd does
+	cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH")}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("a box without its Wi-Fi would have a failed service: %v\n%s", err, out)
+	}
+	tried, _ := os.ReadFile(log)
+	return strings.Fields(string(tried))
+}
+
+// NetworkManager gives up on a saved login after a few failed attempts.
+func TestAnOfflineBoxGoesBackIntoItsWifi(t *testing.T) {
+	for name, c := range map[string]struct {
+		state, inRange, tried string
+	}{
+		"offline, both in range":         {"disconnected", "home phone", "phone"},
+		"offline, one in range":          {"disconnected", "home", "phone home"},
+		"offline, none in range":         {"disconnected", "", "phone home"},
+		"connected":                      {"connected", "home phone", ""},
+		"NetworkManager is still trying": {"connecting (configuring)", "home phone", ""},
+		"Wi-Fi turned off":               {"unavailable", "home phone", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tried := strings.Join(reconnectWifi(t, c.state, c.inRange), " "); tried != c.tried {
+				t.Errorf("tried %q, want %q", tried, c.tried)
+			}
+		})
+	}
+}

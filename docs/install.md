@@ -177,7 +177,11 @@ sudo mount -o remount,ro /
 sudo nmcli connection reload
 ```
 
+**If the network is hidden**, add `wifi.hidden yes` before the `|`. Without it, the box may not find the network.
+
 The box keeps the old network and prefers the new one from the next start on, if it is in range. To switch at once, run `sudo nmcli connection up new-wifi`, which ends the SSH connection. Use another `con-name` and file name for each further network. To remove one, delete its file the same way.
+
+If the box loses its Wi-Fi, it tries the saved networks again about every minute, starting with the preferred one. So it also comes back if the router starts later than the box.
 
 Don't use `nmcli device wifi connect` or `nmtui`: NetworkManager still sees a read-only system after the first command, and can't save the login.
 
@@ -192,6 +196,7 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 | `/opt/phoniego` | `releases/<version>` with PhonieGo and MPD of each kept version, `current` and `previous` link to two of them |
 | `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
 | `/etc/systemd/system/phoniego.service` | mounts the data partition and starts PhonieGo, which starts MPD. The partition isn't in `/etc/fstab`, because [that is slower](boot-time.md#data-partition) |
+| `/etc/systemd/system/phoniego-wifi.timer` | brings the box back into a saved Wi-Fi if it is offline. NetworkManager alone gives up after a few failed attempts. |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
 | `/etc/fstab` | mounts the system and the boot partition read-only, and `/var/log`, `/var/tmp` and `/var/lib/NetworkManager` in memory |
 | `/etc/systemd/journald.conf.d/phoniego.conf` | keeps the system log in memory, at most 16 MB |
