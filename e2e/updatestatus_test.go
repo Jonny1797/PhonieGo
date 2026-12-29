@@ -163,7 +163,7 @@ func TestTheStatusShowsOperationVersionsAndPhaseOfARun(t *testing.T) {
 	b.block("v1") // apt, then the restart after going back
 	b.block("v2") // the restart of the new version
 	url, open := gatedRelease(t, newRelease(t, "v2", brokenProgram()))
-	u := b.start("update", "-url", url, "-os-updates", "-health-wait", "2s")
+	u := b.start("update", "-url", url, "-os-updates")
 	want := update.Status{Operation: "update", From: "v1", To: "v2", Phase: "downloading", Running: true}
 	b.waitRecorded(want)
 	first, err := os.Open(filepath.Join(b.status, update.StatusFile))
@@ -261,7 +261,7 @@ func TestTheStatusRecordsHowARunEnded(t *testing.T) {
 	check([]string{"update", "-url", v2.srv.URL}, update.Status{Operation: "update", From: "v2", To: "v2", Result: "already_running"})
 	check([]string{"rollback"}, update.Status{Operation: "rollback", From: "v2", To: "v1", Result: "rolled_back"})
 	writeFile(t, filepath.Join(b.root, "releases/v2/phoniego"), string(brokenProgram()), 0o755)
-	check([]string{"rollback", "-health-wait", "2s"}, update.Status{Operation: "rollback", From: "v1", To: "v2", Result: "start_failed"})
+	check([]string{"rollback"}, update.Status{Operation: "rollback", From: "v1", To: "v2", Result: "start_failed"})
 }
 
 func TestAKilledUpdaterCountsAsFailedAndLeavesTheLockFree(t *testing.T) {
