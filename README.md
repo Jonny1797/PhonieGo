@@ -4,16 +4,26 @@ A music box for home use: place an NFC card on it and music plays. A few buttons
 
 ![Design of a box: a purple cube with four coloured buttons on top, a music note on the front and a speaker on the side](docs/images/box.jpg)
 
+*Picture by [MisterMirko](https://github.com/MisterMirko)*
+
 PhonieGo is a new program for boxes like the [Phoniebox](https://github.com/MiczFlor/RPi-Jukebox-RFID). It aims to start fast, with the startup sound within 7 seconds of kernel start, and to have a web UI that is good to use on a phone.
+
+## Web UI
+
+The web UI is made for phones, in English and German, with a light and a dark mode.
+
+| Player | Music | Cards |
+|---|---|---|
+| ![Player screen: a large cover, the song title, a progress bar, playback buttons and the volume](docs/images/web-ui-player.png) | ![Music screen: search, buttons to add music and rescan, and folders shown as covers](docs/images/web-ui-music.png) | ![Cards screen in dark mode: the registered cards with their names and covers](docs/images/web-ui-cards.png) |
 
 ## Status
 
 PhonieGo is in early development, and there are only [pre-releases](https://github.com/Jonny1797/PhonieGo/releases) so far.
 
-- **Works:** cards that play a folder, an album or a song, cards that run commands such as shutting down, the startup sound, and a maximum volume
-- **Not built yet:** buttons, the web UI, and resuming where a card left off
+- **Works:** cards that play a folder, an album or a song, cards that run commands such as shutting down, resuming where a card left off, buttons, the startup sound, a maximum volume, and the web UI for playing, uploading music, registering cards and changing settings
+- **Not built yet:** setting up Wi-Fi in the web UI, a sleep timer, and syncing music from a server
 
-Until the web UI exists, music is copied and cards are registered over SSH. The [open issues](https://github.com/Jonny1797/PhonieGo/issues) show what comes next.
+The [open issues](https://github.com/Jonny1797/PhonieGo/issues) show what comes next.
 
 ## Hardware
 
