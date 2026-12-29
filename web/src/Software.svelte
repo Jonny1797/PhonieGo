@@ -12,7 +12,7 @@
   /** What waits to be confirmed. */
   let confirming = $state<'' | 'install' | 'back'>('')
   let starting = $state(false)
-  let problem = $state<'' | 'software.alreadyRunning' | 'software.installFailed' | 'software.goBackFailed'>('')
+  let problem = $state<'' | 'software.alreadyRunning' | 'software.uploadRunning' | 'software.installFailed' | 'software.goBackFailed'>('')
 
   const running = $derived(!!update.operation)
   const offered = $derived(answer?.status === 'available' ? answer.version! : '')
@@ -44,7 +44,11 @@
       const r = await fetch(path, { method: 'POST', body: new URLSearchParams(params) })
       if (r.ok) answer = null
       // 403: the PIN wasn't entered.
-      else if (r.status !== 403) problem = r.status === 409 ? 'software.alreadyRunning' : failed
+      else if (r.status !== 403) {
+        const { error } = await r.json().catch(() => ({}))
+        problem = error === 'upload_running' ? 'software.uploadRunning'
+          : error === 'update_running' ? 'software.alreadyRunning' : failed
+      }
     } catch {
       problem = failed
     }

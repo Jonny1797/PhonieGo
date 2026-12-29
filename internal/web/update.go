@@ -39,6 +39,8 @@ func updateError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "update_unavailable", 0)
 	case errors.Is(err, update.ErrRunning):
 		writeError(w, http.StatusConflict, "update_running", 0)
+	case errors.Is(err, update.ErrUploading):
+		writeError(w, http.StatusConflict, "upload_running", 0)
 	case errors.Is(err, update.ErrInvalidVersion):
 		writeError(w, http.StatusBadRequest, "invalid_version", 0)
 	case errors.Is(err, update.ErrNoPrevious):
