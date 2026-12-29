@@ -126,7 +126,7 @@
 - Next to the lock: `output.log`, everything the last run printed (its error too), and `status.json`, replaced by a rename: `operation` (`update`, `rollback`), `from`, `to` (empty until known), `request` (the web UI's ID of the run, absent over SSH), `phase` (`downloading`, `installing`, `restarting`, `going_back`; empty when done) and `result` (empty while running): `updated` (only after the `-stable` check), `already_running`, `rolled_back`, `no_connection`, `damaged_download`, `start_failed` (the old version runs again) or `failed`.
 - Before each restart the updater waits 1 s, so that the running program (which looks every 500 ms) can tell the web pages the phase, and answer the request that started the run.
 - Read them with `update.ReadStatus`: it adds `Running` (the lock is held) and turns a run without a result whose lock is free (the updater was killed) into `failed`.
-- Tests are in `e2e/update_test.go` and `e2e/updatestatus_test.go`: a fake `systemctl` script starts the program of `current`; the release is a small HTTP server. The flags `-systemctl`, `-health-url`, `-health-wait`, `-stable`, `-apt`, `-mount`, `-proc-mounts` exist for them. **Not run on a real box.**
+- Tests are in `e2e/update_test.go` and `e2e/updatestatus_test.go`: a fake `systemctl` script starts the program of `current`; the release is a small HTTP server. The flags `-systemctl`, `-health-url`, `-health-wait`, `-stable`, `-apt`, `-mount`, `-proc-mounts` exist for them. Checked on a real box, except for `--os-updates`.
 
 ## Checking for updates
 
@@ -143,7 +143,7 @@
 - Dismissing writes the run's ID (the status file's modification time) to `dismissed` in the status folder. The status file is only ever written by the updater.
 - `GET /api/log` appends the last 256 KiB of the updater's `output.log`.
 - Web: `UpdateNote.svelte` shows phase and result on every screen; a lost connection reads as the restart only if the last known phase is `restarting` or `going_back`. `box.svelte.ts` reloads the page once the version changed and the run is over. A version from before updating pushes no `update`: the page keeps the last one and reloads only after 10 s of unbroken connection, longer than the updater's check.
-- Tests are in `e2e/install_web_test.go`, `e2e/rollback_web_test.go` and `web/tests/install.spec.ts` (and `restart.spec.ts`, with a server in front of the box for older versions and lost connections). **Not run on a real box.**
+- Tests are in `e2e/install_web_test.go`, `e2e/rollback_web_test.go` and `web/tests/install.spec.ts` (and `restart.spec.ts`, with a server in front of the box for older versions and lost connections). Checked on a real box with releases from a local server; the download from GitHub is still open (#55).
 
 ## Updates, uploads and idle shutdown
 
