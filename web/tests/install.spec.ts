@@ -108,6 +108,8 @@ test('an update is confirmed, followed and reported after the restart', async ({
   held = new Promise((ok) => (open = ok))
   await page.goto(url + '/#/settings')
   await page.evaluate(() => ((window as any).loadedBefore = true))
+  // Nothing to go back to yet.
+  await expect(software(page, t).getByRole('button', { name: t('software.goBack', { version: '' }).trim() })).toHaveCount(0)
   await install(page, t, 'v1.3.0')
   const progress = page.getByRole('status').filter({ hasText: t('software.updatingTo', { version: 'v1.3.0' }) })
   await expect(progress).toContainText(t('software.phase.downloading'))
@@ -156,4 +158,44 @@ test('a failed update is reported until it is dismissed', async ({ page, context
   // And another try is offered.
   await software(page, t).getByRole('button', { name: t('software.check') }).click()
   await expect(software(page, t).getByRole('button', { name: t('software.install', { version: 'v1.4.0' }) })).toBeVisible()
+})
+
+/** Goes back to version and confirms it. */
+async function goBack(page: Page, t: ReturnType<typeof words>, version: string) {
+  await software(page, t).getByRole('button', { name: t('software.goBack', { version }) }).click()
+  const sheet = page.getByRole('alertdialog')
+  await expect(sheet).toContainText(t('software.goBackQuestion', { version }))
+  await expect(sheet).toContainText(t('software.installWarning'))
+  await expectFits(page)
+  await sheet.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'test-results/go-back-confirm.png' })
+  await sheet.getByRole('button', { name: t('software.goBackConfirm'), exact: true }).click()
+}
+
+// Follows the tests above: v1.3.0 runs, and v1.2.0 came before it.
+test('going back is confirmed, followed and reported, also when it fails', async ({ page, locale }) => {
+  const t = words(locale)
+  await page.goto(url + '/#/settings')
+  await page.evaluate(() => ((window as any).loadedBefore = true))
+  await goBack(page, t, 'v1.2.0')
+  const progress = page.getByRole('status').filter({ hasText: t('software.goingBackTo', { version: 'v1.2.0' }) })
+  await expect(progress).toBeVisible()
+  await expect(page.getByText(t('software.reconnecting'))).toBeVisible({ timeout: 20_000 })
+
+  const result = page.getByRole('region', { name: t('software.back.resultTitle') })
+  await expect(result).toContainText(t('software.back.rolled_back', { version: 'v1.2.0' }), { timeout: 30_000 })
+  await expect(software(page, t)).toContainText(t('software.version', { version: 'v1.2.0' }))
+  await expect.poll(() => page.evaluate(() => (window as any).loadedBefore)).toBeUndefined()
+  await expectFits(page)
+  await page.screenshot({ path: 'test-results/go-back-done.png' })
+  await result.getByRole('button', { name: t('software.dismiss') }).click()
+  await expect(result).toBeHidden()
+
+  // The newer version doesn't start any more.
+  script(join(dir, 'app/releases/v1.3.0/phoniego'), '#!/bin/sh\nexit 1\n')
+  await goBack(page, t, 'v1.3.0')
+  await expect(result).toContainText(t('software.back.start_failed', { to: 'v1.3.0', version: 'v1.2.0' }), { timeout: 45_000 })
+  await expectFits(page)
+  await result.getByRole('button', { name: t('software.dismiss') }).click()
+  await expect(result).toBeHidden()
 })

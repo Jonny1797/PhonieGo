@@ -263,6 +263,7 @@ func TestOtherWebsitesCantCheckOrInstall(t *testing.T) {
 		{"/api/update/check", "Origin", "http://evil.example"}, {"/api/update/check", "Sec-Fetch-Site", "cross-site"},
 		{"/api/update/install", "Origin", "http://evil.example"}, {"/api/update/install", "Sec-Fetch-Site", "cross-site"},
 		{"/api/update/dismiss", "Sec-Fetch-Site", "cross-site"},
+		{"/api/update/rollback", "Origin", "http://evil.example"}, {"/api/update/rollback", "Sec-Fetch-Site", "cross-site"},
 	} {
 		path, header, value := c[0], c[1], c[2]
 		req, _ := http.NewRequest("POST", b.base+path, strings.NewReader("version=v1.3.0"))

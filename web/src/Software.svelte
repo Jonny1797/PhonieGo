@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The box's software: which version runs, and whether there is a newer one.
+  // The box's software: which version runs, whether there is a newer one, and
+  // going back to the previous one.
   import { box } from './box.svelte'
   import { t } from './i18n'
 
@@ -8,10 +9,10 @@
   const update = $derived(box.state.update)
   let checking = $state(false)
   let answer = $state<Answer | null>(null)
-  /** The version whose installation waits to be confirmed. */
-  let confirming = $state('')
+  /** What waits to be confirmed. */
+  let confirming = $state<'' | 'install' | 'back'>('')
   let starting = $state(false)
-  let problem = $state<'' | 'software.alreadyRunning' | 'software.installFailed'>('')
+  let problem = $state<'' | 'software.alreadyRunning' | 'software.installFailed' | 'software.goBackFailed'>('')
 
   const running = $derived(!!update.operation)
   const offered = $derived(answer?.status === 'available' ? answer.version! : '')
@@ -21,6 +22,7 @@
   async function check() {
     checking = true
     answer = null
+    confirming = ''
     problem = ''
     try {
       const r = await fetch('api/update/check', { method: 'POST' })
@@ -33,21 +35,33 @@
     checking = false
   }
 
-  async function install(version: string) {
+  /** Starts an update or going back. What runs then comes with the state. */
+  async function start(path: string, params: Record<string, string>, failed: 'software.installFailed' | 'software.goBackFailed') {
     confirming = ''
     starting = true
     problem = ''
     try {
-      const r = await fetch('api/update/install', { method: 'POST', body: new URLSearchParams({ version }) })
+      const r = await fetch(path, { method: 'POST', body: new URLSearchParams(params) })
       if (r.ok) answer = null
       // 403: the PIN wasn't entered.
-      else if (r.status !== 403) problem = r.status === 409 ? 'software.alreadyRunning' : 'software.installFailed'
+      else if (r.status !== 403) problem = r.status === 409 ? 'software.alreadyRunning' : failed
     } catch {
-      problem = 'software.installFailed'
+      problem = failed
     }
     starting = false
   }
 </script>
+
+{#snippet confirm(label: string, question: string, yes: string, run: () => void)}
+  <div class="sheet" role="alertdialog" aria-label={label}>
+    <p><strong>{question}</strong></p>
+    <p>{t('software.installWarning')}</p>
+    <div class="actions">
+      <button type="button" class="btn" onclick={() => (confirming = '')}>{t('settings.cancel')}</button>
+      <button type="button" class="btn danger" onclick={run}>{yes}</button>
+    </div>
+  </div>
+{/snippet}
 
 <section class="field software" aria-labelledby="software-title">
   <span id="software-title">{t('software.title')}</span>
@@ -70,17 +84,19 @@
       {/if}
     </div>
     {#if offered && !running}
-      {#if confirming === offered}
-        <div class="sheet" role="alertdialog" aria-label={t('software.install', { version: offered })}>
-          <p><strong>{t('software.installQuestion', { version: offered })}</strong></p>
-          <p>{t('software.installWarning')}</p>
-          <div class="actions">
-            <button type="button" class="btn" onclick={() => (confirming = '')}>{t('settings.cancel')}</button>
-            <button type="button" class="btn danger" onclick={() => install(offered)}>{t('software.installConfirm')}</button>
-          </div>
-        </div>
+      {#if confirming === 'install'}
+        {@render confirm(t('software.install', { version: offered }), t('software.installQuestion', { version: offered }),
+          t('software.installConfirm'), () => start('api/update/install', { version: offered }, 'software.installFailed'))}
       {:else}
-        <button type="button" class="btn" disabled={starting} onclick={() => (confirming = offered)}>{t('software.install', { version: offered })}</button>
+        <button type="button" class="btn" disabled={starting} onclick={() => (confirming = 'install')}>{t('software.install', { version: offered })}</button>
+      {/if}
+    {/if}
+    {#if update.previous && !running}
+      {#if confirming === 'back'}
+        {@render confirm(t('software.goBack', { version: update.previous }), t('software.goBackQuestion', { version: update.previous }),
+          t('software.goBackConfirm'), () => start('api/update/rollback', {}, 'software.goBackFailed'))}
+      {:else}
+        <button type="button" class="btn" disabled={starting} onclick={() => (confirming = 'back')}>{t('software.goBack', { version: update.previous })}</button>
       {/if}
     {/if}
     {#if problem}<p class="problem" role="alert">{t(problem)}</p>{/if}
