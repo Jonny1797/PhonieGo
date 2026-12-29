@@ -31,6 +31,7 @@ started_file=/run/phoniego-started # exists once the startup sound plays
 boot=${PHONIEGO_BOOT:-/boot/firmware} # the variable is for the tests
 config=$boot/config.txt
 cmdline=$boot/cmdline.txt
+fstab=${PHONIEGO_FSTAB:-/etc/fstab} # for the tests too
 off_mark='#PhonieGo off# ' # before the lines of config.txt that we turn off
 
 # What the boot test found to delay the startup sound, see docs/boot-test.md.
@@ -39,6 +40,8 @@ trim_generators=(cloud-init-generator rpi-swap-generator zram-generator
     systemd-cryptsetup-generator systemd-veritysetup-generator systemd-integritysetup-generator)
 trim_services=(NetworkManager-wait-online keyboard-setup console-setup e2scrub_reap bluetooth
     rpi-eeprom-update udisks2 systemd-pstore)
+# Jobs that write to the system, which is read-only.
+off_timers=(apt-daily apt-daily-upgrade dpkg-db-backup logrotate man-db)
 root_sectors=$((8 * 1024 * 1024 * 2))     # 8 GiB in sectors of 512 bytes
 min_data_sectors=$((1 * 1024 * 1024 * 2)) # 1 GiB
 
@@ -175,6 +178,13 @@ fetch() {
     tar xJf "$mpd" -C "$tmp/mpd" --no-same-owner
 }
 
+# make_writable lets a box be installed again whose system is read-only. It
+# stays writable until the restart that every installation ends with.
+make_writable() {
+    mount -o remount,rw /
+    ! mountpoint -q "$boot" || mount -o remount,rw "$boot"
+}
+
 make_partitions() {
     # The kernel keeps using the disk meanwhile, so it is told separately, by partx.
     echo ",$root_sectors" | sfdisk --quiet --force --no-reread --no-tell-kernel -N 2 "$disk"
@@ -200,6 +210,10 @@ install_packages() {
     # On the first boot, cloud-init may still be installing packages.
     ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null || true
     export DEBIAN_FRONTEND=noninteractive
+    # On a read-only system, /var/tmp is in memory and too small to build an initramfs.
+    export TMPDIR=/var/cache/phoniego-apt
+    rm -rf $TMPDIR
+    install -d -m 1777 $TMPDIR
     # Finishes an earlier run that was interrupted here.
     dpkg --configure -a
     # A fresh system may be updating its package lists by itself right now.
@@ -212,6 +226,8 @@ install_packages() {
     local packages
     mapfile -t packages <"$tmp/mpd/runtime-packages.txt"
     apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon
+    rm -rf $TMPDIR
+    unset TMPDIR
 }
 
 # put installs a file so that a power cut leaves the old or the new one.
@@ -300,12 +316,103 @@ install_programs() {
 
     new_service
     put 644 "$tmp/phoniego.service" /etc/systemd/system/phoniego.service
-    # Older versions of this script let systemd mount the data partition. Only
-    # now, because the old service relied on it.
-    sed "\\|^[^#[:space:]]*[[:space:]]*${data}[[:space:]]|d" /etc/fstab >"$tmp/fstab"
-    put 644 "$tmp/fstab" /etc/fstab
     systemctl daemon-reload
     systemctl enable phoniego.service
+}
+
+# new_fstab puts the fstab with a read-only system into $tmp/fstab. The kernel
+# mounts the system partition read-only, and systemd then applies these options.
+#
+# Temporary files of the system live in memory. /tmp already does. NetworkManager
+# keeps its leases in its folder; the Wi-Fi logins are elsewhere, in /etc.
+new_fstab() {
+    # Older versions of this script let systemd mount the data partition.
+    awk -v data=$data '
+        /^# PhonieGo begin$/, /^# PhonieGo end$/ { next }
+        /^[[:space:]]*#/ { print; next }
+        $2 == data { next }
+        $2 == "/" || $2 == "/boot/firmware" {
+            n = split($4, option, ",")
+            $4 = "ro"
+            for (i = 1; i <= n; i++) if (option[i] !~ /^(defaults|rw|ro)$/) $4 = $4 "," option[i]
+        }
+        { print }' "$fstab" >"$tmp/fstab"
+    cat >>"$tmp/fstab" <<EOF
+# PhonieGo begin
+tmpfs /var/log tmpfs nosuid,nodev,mode=755,size=16M 0 0
+tmpfs /var/tmp tmpfs nosuid,nodev,mode=1777,size=64M 0 0
+tmpfs /var/lib/NetworkManager tmpfs nosuid,nodev,mode=700,size=4M 0 0
+# PhonieGo end
+EOF
+}
+
+# new_journal puts the settings of the system log into $tmp/journal.conf.
+new_journal() {
+    cat >"$tmp/journal.conf" <<EOF
+[Journal]
+Storage=volatile
+RuntimeMaxUse=16M
+EOF
+}
+
+# new_wifi puts a service that brings an offline box back into its Wi-Fi into
+# $tmp/wifi.service, and the timer that runs it into $tmp/wifi.timer.
+#
+# After a few failed attempts, such as while the router starts, NetworkManager
+# asks for a new password and never tries that login again. The read-only
+# system makes this more likely, because NetworkManager forgets at every start
+# which logins have worked. Logins that don't connect by themselves are left
+# alone. A failed attempt isn't an error: the timer tries again.
+new_wifi() {
+    cat >"$tmp/wifi.service" <<'EOF'
+[Unit]
+Description=Bring PhonieGo back into its Wi-Fi
+
+[Service]
+Type=oneshot
+Environment=LC_ALL=C
+ExecStart=/bin/sh -c 'nmcli -g TYPE,STATE device | grep -qx wifi:disconnected || exit 0; nmcli -g UUID,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show | grep :802-11-wireless:yes: | sort -t : -k 4,4nr | while IFS=: read -r uuid rest; do nmcli -w 45 connection up uuid "$$uuid" </dev/null && break; done; exit 0'
+EOF
+    cat >"$tmp/wifi.timer" <<'EOF'
+[Unit]
+Description=Bring PhonieGo back into its Wi-Fi
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=60
+AccuracySec=10
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+keep_wifi() {
+    new_wifi
+    put 644 "$tmp/wifi.service" /etc/systemd/system/phoniego-wifi.service
+    put 644 "$tmp/wifi.timer" /etc/systemd/system/phoniego-wifi.timer
+    systemctl daemon-reload
+    systemctl enable phoniego-wifi.timer
+}
+
+# prepare_read_only changes what couldn't work on a read-only system. The
+# system becomes read-only with the next start, through fstab.
+prepare_read_only() {
+    local timer
+    new_journal
+    mkdir -p /etc/systemd/journald.conf.d
+    put 644 "$tmp/journal.conf" /etc/systemd/journald.conf.d/phoniego.conf
+    for timer in "${off_timers[@]}"; do
+        ! systemctl cat "$timer.timer" >/dev/null 2>&1 || systemctl disable --quiet "$timer.timer"
+    done
+    # NetworkManager writes the DNS servers of the current network here. It
+    # leaves a link to its own file alone.
+    [ ! -e /run/NetworkManager/resolv.conf ] || link /run/NetworkManager/resolv.conf /etc/resolv.conf
+    # Last, so that an interrupted installation doesn't leave a box that is
+    # read-only but not prepared for it.
+    new_fstab
+    put 644 "$tmp/fstab" "$fstab"
+    systemctl daemon-reload
 }
 
 # new_config puts the config.txt with our block replaced into $tmp/config.txt,
@@ -405,11 +512,21 @@ main() {
         cat "$tmp/modules.conf"
         echo "== systemd generators turned off: ${trim_generators[*]}"
         echo "== services turned off: ${trim_services[*]}"
+        echo "== timers turned off: ${off_timers[*]}"
+        [ ! -f "$fstab" ] || { new_fstab; echo "== $fstab"; cat "$tmp/fstab"; }
+        new_journal
+        echo "== system log"
+        cat "$tmp/journal.conf"
         data_part=/dev/mmcblk0p3 # what it is on an SD card
         new_service
         echo "== phoniego.service"
         cat "$tmp/phoniego.service"
         [ -n "$sound_card" ] || { new_wait; echo "== systemd-udev-trigger.service"; cat "$tmp/wait.conf"; }
+        new_wifi
+        echo "== phoniego-wifi.service"
+        cat "$tmp/wifi.service"
+        echo "== phoniego-wifi.timer"
+        cat "$tmp/wifi.timer"
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return
@@ -418,6 +535,7 @@ main() {
     step "Getting PhonieGo"
     fetch
     step "Setting up the partitions"
+    make_writable
     make_partitions
     step "Installing packages"
     install_packages
@@ -426,6 +544,8 @@ main() {
     set_hardware
     set_name
     trim_boot
+    keep_wifi
+    prepare_read_only
     sync
     step "Done. Restart with: sudo reboot"
     echo "   Then open http://$name.local"

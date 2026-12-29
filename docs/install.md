@@ -61,7 +61,7 @@ The default pins are those of the box measured in the [boot test](boot-test.md).
 - **A card that needs an overlay** (most I2S boards): give the overlay with its parameters and the card's ALSA ID, for example `--sound-overlay iqaudio-dacplus,unmute_amp --sound-card IQaudIODAC`. The script writes `dtoverlay=…` into `config.txt` and doesn't set up the MAX98357A.
 - **A card that already works** (USB sound card, the headphone jack): give only `--sound-card Headphones`. The script adds no sound overlay and leaves the sound setup of the system alone.
 
-Find the ALSA ID with `cat /proc/asound/cards`: it is the word in square brackets, such as `[Headphones]`. If the card needs an overlay, add it by hand to `/boot/firmware/config.txt` and reboot first, then read the list. The overlays and their parameters are described in `/boot/firmware/overlays/README`. Then run the script with the overlay and the ID.
+Find the ALSA ID with `cat /proc/asound/cards`: it is the word in square brackets, such as `[Headphones]`. If the card needs an overlay, add it by hand to `/boot/firmware/config.txt` and reboot first, then read the list. On an installed box, [make the boot partition writable](#the-read-only-system) for that. The overlays and their parameters are described in `/boot/firmware/overlays/README`. Then run the script with the overlay and the ID.
 
 Only the pins of the tested box's HAT (GPIO 18 to 21 and the amplifier pin) are refused for the reader. For another sound card, check in its overlay which pins it takes. Running the script again with other sound options replaces the earlier setup. Use `--dry-run` to see the result first.
 
@@ -158,13 +158,52 @@ Only one of the two runs at a time: a second one says so and changes nothing.
 | `--version v1.2.3` | Install this release instead of the latest (also to install a pre-release) |
 | `--os-updates` | Also run `apt-get update` and `apt-get upgrade`. **This can't be undone, not even by `rollback`.** Without it, the operating system isn't touched. |
 
-Music, cards, settings and resume positions are never touched by either command. If the system partition is read-only, the commands make it writable for the time they need and put it back.
+Music, cards, settings and resume positions are never touched by either command. Both make the [read-only system](#the-read-only-system) writable for the time they need. If it can't be made read-only again, they say so: restart the box then. This is likely after `--os-updates`, because programs still run with files that were replaced.
 
-A power cut during an update leaves the old or the new version, never half of one: files are written into a folder of their own and switched with one rename. Leftovers are cleaned up by the next update. After an update on a box that was installed before this feature existed, run the install script once more.
+A power cut or a lost connection during an update leaves the old or the new version, never half of one: files are written into a folder of their own and switched with one rename. Leftovers are cleaned up by the next update, and the system is read-only again after a restart. After an update on a box that was installed before this feature existed, run the install script once more.
+
+## The read-only system
+
+After the installation, the system partition and the boot partition are mounted read-only, so that a power cut can't damage them. PhonieGo only writes to `/data`. The system keeps its log and temporary files in memory: they are gone after a restart. This includes your home folder's shell history, which isn't saved.
+
+A box that was installed before this existed needs the [script run again](#running-the-script-again), because `phoniego update` doesn't change the system.
+
+To change something in the system by hand, make it writable first and read-only again afterwards:
+
+```sh
+sudo mount -o remount,rw /
+# ... change something ...
+sudo sync
+sudo mount -o remount,ro /
+```
+
+If the last command says `mount point is busy`, restart the box: `sudo reboot`. A restart always makes the system read-only again. The boot partition is separate: use `/boot/firmware` instead of `/`. For OS updates, use `sudo phoniego update --os-updates`, which takes care of both. If they were interrupted and apt then asks for `dpkg --configure -a`, [run the install script again](#running-the-script-again): it does that with enough space.
+
+### Changing the Wi-Fi
+
+Add the new network while the box is still in the old one. Replace `NAME` and `PASSWORD`:
+
+```sh
+sudo mount -o remount,rw /
+nmcli --offline connection add type wifi ifname wlan0 con-name new-wifi ssid 'NAME' \
+  wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'PASSWORD' connection.autoconnect-priority 10 |
+  sudo install -m 600 /dev/stdin /etc/NetworkManager/system-connections/new-wifi.nmconnection
+sudo sync
+sudo mount -o remount,ro /
+sudo nmcli connection reload
+```
+
+**If the network is hidden**, add `wifi.hidden yes` before the `|`. Without it, the box may not find the network.
+
+The box keeps the old network and prefers the new one from the next start on, if it is in range. To switch at once, run `sudo nmcli connection up new-wifi`, which ends the SSH connection. Use another `con-name` and file name for each further network. To remove one, delete its file the same way.
+
+If the box loses its Wi-Fi, it tries the saved networks again about every minute, starting with the preferred one. So it also comes back if the router starts later than the box.
+
+Don't use `nmcli device wifi connect` or `nmtui`: NetworkManager still sees a read-only system after the first command, and can't save the login.
 
 ## Running the script again
 
-This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards.
+This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards, also if the script failed: the system stays writable until then.
 
 ## What is where
 
@@ -173,9 +212,14 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 | `/opt/phoniego` | `releases/<version>` with PhonieGo and MPD of each kept version, `current` and `previous` link to two of them |
 | `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
 | `/etc/systemd/system/phoniego.service` | mounts the data partition and starts PhonieGo, which starts MPD. The partition isn't in `/etc/fstab`, because [that is slower](boot-time.md#data-partition) |
+| `/etc/systemd/system/phoniego-wifi.timer` | brings the box back into a saved Wi-Fi if it is offline. NetworkManager alone gives up after a few failed attempts. |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
+| `/etc/fstab` | mounts the system and the boot partition read-only, and `/var/log`, `/var/tmp` and `/var/lib/NetworkManager` in memory |
+| `/etc/systemd/journald.conf.d/phoniego.conf` | keeps the system log in memory, at most 16 MB |
 
 The script also makes the box [start faster](boot-time.md): it changes `/boot/firmware/cmdline.txt`, puts `#PhonieGo off#` before lines of `config.txt`, loads drivers through `/etc/modules-load.d/phoniego.conf`, and turns off swap, HDMI, onboard audio, Bluetooth, camera detection, and some systemd generators and services that a box doesn't need. With the tested box's amplifier, the drivers of other hardware, such as Wi-Fi, load only once the startup sound plays, so the web UI can be reached a little later.
+
+It turns off the timers that would write to the read-only system, such as `apt-daily` and `logrotate`, and makes `/etc/resolv.conf` a link to NetworkManager's file in memory.
 
 The script also turns off cloud-init, which would otherwise set the name from Raspberry Pi Imager again. Changes to the Imager's files on the SD card therefore have no effect after the installation.
 

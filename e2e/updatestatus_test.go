@@ -309,3 +309,28 @@ func TestTheNextRunMakesTheSystemReadOnlyAgainAfterAKilledUpdater(t *testing.T) 
 		t.Errorf("mount calls after another run = %q", got)
 	}
 }
+
+func TestTheNextRunAlsoPutsTheBootPartitionBackAfterAKilledUpdater(t *testing.T) {
+	b := installedBox(t)
+	writeFile(t, b.proc, readOnlyMounts, 0o644)
+	b.hold(b.apt)
+	b.block("v1")
+	r := newRelease(t, "v2", nil)
+	u := b.start("update", "-url", r.srv.URL, "-os-updates")
+	const writable = "-o remount,rw /\n-o remount,rw /boot/firmware\n"
+	for end := time.Now().Add(10 * time.Second); b.log("mount.log") != writable; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("mount calls = %q", b.log("mount.log"))
+		}
+	}
+	if err := u.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	u.wait(t)
+	writeFile(t, b.proc, strings.ReplaceAll(readOnlyMounts, " ro,", " rw,"), 0o644)
+
+	b.run("rollback") // even a run that has nothing to do
+	if got, want := b.log("mount.log"), writable+"-o remount,ro /boot/firmware\n-o remount,ro /\n"; got != want {
+		t.Errorf("mount calls = %q, want %q", got, want)
+	}
+}

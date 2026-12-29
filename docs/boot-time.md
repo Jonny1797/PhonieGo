@@ -59,4 +59,6 @@ What the steps brought:
 
 Most of the remaining time passes before the program runs: 2.8 s in the kernel, about 1.7 s until systemd starts the service, and about 0.9 s for checking and mounting the data partition.
 
-Not covered: other boxes and SD cards, and what the read-only system will change.
+**With the read-only system**, which mounts three more folders in memory, the same box still starts within the 7 s: on 2026-12-29, the median of five cold boots was 6.30 s and the worst 6.33 s. The library was smaller, with 88 files (279 MB), so the two results can't be compared exactly. 132 of 414 MB of memory were used, with 282 MB available. After a power cut, the data partition is repaired first: three such starts took 6.64 s, 7.03 s and 7.72 s.
+
+Not covered: other boxes and SD cards.

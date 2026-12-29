@@ -216,7 +216,7 @@ func (c *Config) run(op string, do func() error) error {
 	c.Out = io.MultiWriter(out, c.Out)
 
 	err = do()
-	c.restoreReadOnly()
+	c.restoreReadOnly(bootDir, "/")
 	var re resultError
 	switch {
 	case errors.As(err, &re):

@@ -568,3 +568,88 @@ func TestAWritableSystemIsLeftAlone(t *testing.T) {
 		t.Errorf("mount calls = %q", got)
 	}
 }
+
+// readOnlyMounts are the mounts of a box with a read-only system.
+const readOnlyMounts = "/dev/mmcblk0p2 / ext4 ro,noatime 0 0\n" +
+	"/dev/mmcblk0p1 /boot/firmware vfat ro,relatime,errors=remount-ro 0 0\n" +
+	"/dev/mmcblk0p3 /data ext4 rw,noatime 0 0\n"
+
+func TestTheSystemIsReadOnlyAgainAfterEveryEnd(t *testing.T) {
+	const once = "-o remount,rw /\n-o remount,ro /\n"
+	for name, c := range map[string]struct {
+		program []byte // of the new version, nil: the real one
+		url     string // instead of the release's
+		back    bool   // also goes back by hand
+		ok      bool
+		mounts  string
+	}{
+		"going back by hand":              {back: true, ok: true, mounts: once + once},
+		"returning from a broken version": {program: brokenProgram(), mounts: once},
+		"no connection":                   {url: "http://127.0.0.1:1", mounts: once},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := installedBox(t)
+			writeFile(t, b.proc, readOnlyMounts, 0o644)
+			url := c.url
+			if url == "" {
+				url = newRelease(t, "v2", c.program).srv.URL
+			}
+			out, err := b.run("update", "-url", url)
+			if err == nil && c.back {
+				out, err = b.run("rollback")
+			}
+			if (err == nil) != c.ok {
+				t.Fatalf("err=%v\n%s", err, out)
+			}
+			if got := b.log("mount.log"); got != c.mounts {
+				t.Errorf("mount calls = %q, want %q", got, c.mounts)
+			}
+		})
+	}
+}
+
+// A new kernel goes to the boot partition, and building its initramfs needs
+// more space than the temporary folders in memory have.
+func TestOSUpdatesCanWriteTheBootPartitionAndLargeTemporaryFiles(t *testing.T) {
+	b := installedBox(t)
+	writeFile(t, b.proc, readOnlyMounts, 0o644)
+	dir := filepath.Dir(b.root)
+	// apt writes to the log of mount too, which shows the order.
+	writeFile(t, b.apt, "#!/bin/sh\necho apt >>"+dir+"/mount.log\ntouch \"$TMPDIR/x\" && echo \"$TMPDIR\" >>"+dir+"/tmpdirs\n", 0o755)
+	r := newRelease(t, "v2", nil)
+	if out, err := b.run("update", "-url", r.srv.URL, "-os-updates"); err != nil {
+		t.Fatal(err, out)
+	}
+	const apt = "-o remount,rw /boot/firmware\napt\n-o remount,ro /boot/firmware\n"
+	want := "-o remount,rw /\n" + apt + apt + "-o remount,ro /\n"
+	if got := b.log("mount.log"); got != want {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+	for _, d := range strings.Fields(b.log("tmpdirs")) {
+		if !strings.HasPrefix(d, b.root+"/") {
+			t.Errorf("temporary files of apt are in %s, not on the system partition", d)
+		}
+	}
+	if b.log("tmpdirs") == "" {
+		t.Error("apt has no usable temporary folder")
+	}
+	if entries, _ := os.ReadDir(b.root); len(entries) != 3 { // releases, current, previous
+		t.Errorf("leftovers in the program folder: %v", entries)
+	}
+}
+
+// Programs that still run with files the OS updates replaced keep the system
+// from becoming read-only.
+func TestUpdateSaysIfTheSystemStaysWritable(t *testing.T) {
+	b := installedBox(t)
+	writeFile(t, b.proc, readOnlyMounts, 0o644)
+	writeFile(t, b.mount, "#!/bin/sh\ncase $2 in remount,ro) echo 'mount point is busy' >&2; exit 32;; esac\n", 0o755)
+	r := newRelease(t, "v2", nil)
+	out, err := b.run("update", "-url", r.srv.URL)
+	if err != nil {
+		t.Fatalf("the update itself worked: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "mount point is busy") || !strings.Contains(out, "sudo reboot") {
+		t.Errorf("the output doesn't say that the system is still writable and what to do:\n%s", out)
+	}
+}

@@ -24,7 +24,8 @@ func dryRunIn(t *testing.T, boot, config string, args ...string) (string, bool) 
 		writeFile(t, filepath.Join(boot, "config.txt"), config, 0o644)
 	}
 	cmd := exec.Command("bash", append([]string{"../install/install.sh", "--dry-run"}, args...)...)
-	cmd.Env = append(os.Environ(), "PHONIEGO_BOOT="+boot)
+	// Without the file, the script leaves it out.
+	cmd.Env = append(os.Environ(), "PHONIEGO_BOOT="+boot, "PHONIEGO_FSTAB="+filepath.Join(boot, "fstab"))
 	out, err := cmd.CombinedOutput()
 	return string(out), err == nil
 }
@@ -315,5 +316,164 @@ func TestTheServiceMountsTheDataPartitionItself(t *testing.T) {
 	// Waiting for systemd to find the partition took seconds.
 	if out := dryRunCmdline(t, stockConfig, stockCmdline); strings.Contains(out, "RequiresMountsFor") {
 		t.Errorf("the service still waits for systemd's mount:\n%s", out)
+	}
+}
+
+// stockFstab is that of a fresh Raspberry Pi OS.
+const stockFstab = `proc            /proc           proc    defaults          0       0
+PARTUUID=22d631a0-01  /boot/firmware  vfat    defaults          0       2
+PARTUUID=22d631a0-02  /               ext4    defaults,noatime  0       1
+`
+
+// dryRunFstab returns the fstab that the script makes from the given one.
+func dryRunFstab(t *testing.T, fstab string) string {
+	t.Helper()
+	boot := t.TempDir()
+	path := filepath.Join(boot, "fstab")
+	writeFile(t, path, fstab, 0o644)
+	out, ok := dryRunIn(t, boot, stockConfig)
+	if !ok {
+		t.Fatal(out)
+	}
+	_, rest, ok := strings.Cut(out, "== "+path+"\n")
+	if !ok {
+		t.Fatalf("no fstab in the output:\n%s", out)
+	}
+	body, _, _ := strings.Cut(rest, "\n== ")
+	return body + "\n"
+}
+
+// mountOptions returns the type and the options of each mount point in an fstab.
+func mountOptions(t *testing.T, fstab string) map[string][2]string {
+	t.Helper()
+	mounts := map[string][2]string{}
+	for _, line := range strings.Split(fstab, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if len(f) != 6 {
+			t.Fatalf("not a valid line: %q", line)
+		}
+		if _, twice := mounts[f[1]]; twice {
+			t.Errorf("%s is mounted twice:\n%s", f[1], fstab)
+		}
+		mounts[f[1]] = [2]string{f[2], f[3]}
+	}
+	return mounts
+}
+
+func TestTheInstalledSystemIsReadOnly(t *testing.T) {
+	mounts := mountOptions(t, dryRunFstab(t, stockFstab))
+	for dir, want := range map[string][2]string{
+		"/":              {"ext4", "ro,noatime"},
+		"/boot/firmware": {"vfat", "ro"},
+		"/proc":          {"proc", "defaults"},
+	} {
+		if mounts[dir] != want {
+			t.Errorf("%s = %v, want %v", dir, mounts[dir], want)
+		}
+	}
+	// What the system writes while it runs. Each needs a limit, because the
+	// box has little memory.
+	for _, dir := range []string{"/var/log", "/var/tmp", "/var/lib/NetworkManager"} {
+		if m := mounts[dir]; m[0] != "tmpfs" || !strings.Contains(m[1], "size=") {
+			t.Errorf("%s = %v, want it in memory with a size limit", dir, m)
+		}
+	}
+}
+
+func TestInstallAgainKeepsTheReadOnlySystem(t *testing.T) {
+	first := dryRunFstab(t, stockFstab)
+	if again := dryRunFstab(t, first); again != first {
+		t.Errorf("a second run changes the result:\n%s\ninstead of\n%s", again, first)
+	}
+	// From a version that let systemd mount the data partition, with an entry of the owner's.
+	old := stockFstab + "LABEL=phoniego-data /data ext4 defaults,noatime 0 2\n# mine\nLABEL=stick /mnt vfat rw,nofail 0 0\n"
+	fstab := dryRunFstab(t, old)
+	mounts := mountOptions(t, fstab)
+	if _, ok := mounts["/data"]; ok {
+		t.Errorf("systemd still mounts the data partition:\n%s", fstab)
+	}
+	if !strings.Contains(fstab, "\n# mine\nLABEL=stick /mnt vfat rw,nofail 0 0\n") {
+		t.Errorf("the owner's entry changed:\n%s", fstab)
+	}
+	// Someone made the system writable for good.
+	if m := mountOptions(t, dryRunFstab(t, strings.Replace(stockFstab, "defaults,noatime", "noatime,rw", 1)))["/"]; m[1] != "ro,noatime" {
+		t.Errorf("/ has the options %q", m[1])
+	}
+}
+
+func TestTheSystemLogStaysInMemoryWithALimit(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	if !strings.Contains(out, "\n[Journal]\nStorage=volatile\nRuntimeMaxUse=16M\n") {
+		t.Errorf("no limit for the system log in memory:\n%s", out)
+	}
+}
+
+func TestInstallTurnsOffJobsThatWriteToTheSystem(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	for _, timer := range []string{"apt-daily", "apt-daily-upgrade", "dpkg-db-backup", "logrotate", "man-db"} {
+		if !strings.Contains(out, timer) {
+			t.Errorf("%s still runs on the read-only system:\n%s", timer, out)
+		}
+	}
+}
+
+// reconnectWifi runs the command that brings an offline box back into its
+// Wi-Fi, with NetworkManager in the given state and three saved logins. Those
+// in range can be joined. It returns the logins it tried, in their order.
+func reconnectWifi(t *testing.T, state, inRange string) []string {
+	t.Helper()
+	_, unit, ok := strings.Cut(dryRunCmdline(t, stockConfig, stockCmdline), "== phoniego-wifi.service\n")
+	if !ok {
+		t.Fatal("nothing brings the box back into its Wi-Fi")
+	}
+	_, rest, _ := strings.Cut(unit, "ExecStart=/bin/sh -c '")
+	command, _, ok := strings.Cut(rest, "'\n")
+	if !ok {
+		t.Fatalf("the service has no command:\n%s", unit)
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	writeFile(t, filepath.Join(dir, "nmcli"), `#!/bin/sh
+case "$*" in
+*" device") printf '%s\n' "wifi:`+state+`" wifi-p2p:disconnected loopback:unmanaged ;;
+*"connection show") printf '%s\n' home:802-11-wireless:yes:0 cable:802-3-ethernet:yes:99 \
+    hotspot:802-11-wireless:no:50 phone:802-11-wireless:yes:10 ;;
+*"connection up uuid "*)
+    for uuid; do :; done
+    echo "$uuid" >>`+log+`
+    case " `+inRange+` " in *" $uuid "*) exit 0 ;; esac
+    exit 4 ;;
+*) echo "unexpected: nmcli $*" >&2; exit 2 ;;
+esac
+`, 0o755)
+	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(command, "$$", "$")) // as systemd does
+	cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH")}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("a box without its Wi-Fi would have a failed service: %v\n%s", err, out)
+	}
+	tried, _ := os.ReadFile(log)
+	return strings.Fields(string(tried))
+}
+
+// NetworkManager gives up on a saved login after a few failed attempts.
+func TestAnOfflineBoxGoesBackIntoItsWifi(t *testing.T) {
+	for name, c := range map[string]struct {
+		state, inRange, tried string
+	}{
+		"offline, both in range":         {"disconnected", "home phone", "phone"},
+		"offline, one in range":          {"disconnected", "home", "phone home"},
+		"offline, none in range":         {"disconnected", "", "phone home"},
+		"connected":                      {"connected", "home phone", ""},
+		"NetworkManager is still trying": {"connecting (configuring)", "home phone", ""},
+		"Wi-Fi turned off":               {"unavailable", "home phone", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tried := strings.Join(reconnectWifi(t, c.state, c.inRange), " "); tried != c.tried {
+				t.Errorf("tried %q, want %q", tried, c.tried)
+			}
+		})
 	}
 }
