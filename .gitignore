@@ -1,0 +1,6 @@
+# Claude Code: local worktrees and personal settings
+/.claude/worktrees/
+/.claude/settings.local.json
+
+# Build output of the boot-test branch
+/boot-test/out/
