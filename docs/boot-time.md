@@ -59,4 +59,4 @@ What the steps brought:
 
 Most of the remaining time passes before the program runs: 2.8 s in the kernel, about 1.7 s until systemd starts the service, and about 0.9 s for checking and mounting the data partition.
 
-Not covered: other boxes and SD cards, and what the read-only system will change.
+Not covered: other boxes and SD cards, and the read-only system, which came later and mounts three more folders in memory.

@@ -142,13 +142,48 @@ Running it again returns to the newer version. Only the current and the previous
 | `--version v1.2.3` | Install this release instead of the latest (also to install a pre-release) |
 | `--os-updates` | Also run `apt-get update` and `apt-get upgrade`. **This can't be undone, not even by `rollback`.** Without it, the operating system isn't touched. |
 
-Music, cards, settings and resume positions are never touched by either command. If the system partition is read-only, the commands make it writable for the time they need and put it back.
+Music, cards, settings and resume positions are never touched by either command. Both make the [read-only system](#the-read-only-system) writable for the time they need. If it can't be made read-only again, they say so: restart the box then. This is likely after `--os-updates`, because programs still run with files that were replaced.
 
-A power cut during an update leaves the old or the new version, never half of one: files are written into a folder of their own and switched with one rename. Leftovers are cleaned up by the next update. After an update on a box that was installed before this feature existed, run the install script once more.
+A power cut or a lost connection during an update leaves the old or the new version, never half of one: files are written into a folder of their own and switched with one rename. Leftovers are cleaned up by the next update, and the system is read-only again after a restart. After an update on a box that was installed before this feature existed, run the install script once more.
+
+## The read-only system
+
+After the installation, the system partition and the boot partition are mounted read-only, so that a power cut can't damage them. PhonieGo only writes to `/data`. The system keeps its log and temporary files in memory: they are gone after a restart. This includes your home folder's shell history, which isn't saved.
+
+A box that was installed before this existed needs the [script run again](#running-the-script-again), because `phoniego update` doesn't change the system.
+
+To change something in the system by hand, make it writable first and read-only again afterwards:
+
+```sh
+sudo mount -o remount,rw /
+# ... change something ...
+sudo sync
+sudo mount -o remount,ro /
+```
+
+If the last command says `mount point is busy`, restart the box: `sudo reboot`. A restart always makes the system read-only again. The boot partition is separate: use `/boot/firmware` instead of `/`. For OS updates, use `sudo phoniego update --os-updates`, which takes care of both.
+
+### Changing the Wi-Fi
+
+Add the new network while the box is still in the old one. Replace `NAME` and `PASSWORD`:
+
+```sh
+sudo mount -o remount,rw /
+nmcli --offline connection add type wifi ifname wlan0 con-name new-wifi ssid 'NAME' \
+  wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'PASSWORD' connection.autoconnect-priority 10 |
+  sudo install -m 600 /dev/stdin /etc/NetworkManager/system-connections/new-wifi.nmconnection
+sudo sync
+sudo mount -o remount,ro /
+sudo nmcli connection reload
+```
+
+The box keeps the old network and prefers the new one from the next start on, if it is in range. To switch at once, run `sudo nmcli connection up new-wifi`, which ends the SSH connection. Use another `con-name` and file name for each further network. To remove one, delete its file the same way.
+
+Don't use `nmcli device wifi connect` or `nmtui`: NetworkManager still sees a read-only system after the first command, and can't save the login.
 
 ## Running the script again
 
-This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards.
+This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards, also if the script failed: the system stays writable until then.
 
 ## What is where
 
@@ -158,8 +193,12 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 | `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
 | `/etc/systemd/system/phoniego.service` | mounts the data partition and starts PhonieGo, which starts MPD. The partition isn't in `/etc/fstab`, because [that is slower](boot-time.md#data-partition) |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
+| `/etc/fstab` | mounts the system and the boot partition read-only, and `/var/log`, `/var/tmp` and `/var/lib/NetworkManager` in memory |
+| `/etc/systemd/journald.conf.d/phoniego.conf` | keeps the system log in memory, at most 16 MB |
 
 The script also makes the box [start faster](boot-time.md): it changes `/boot/firmware/cmdline.txt`, puts `#PhonieGo off#` before lines of `config.txt`, loads drivers through `/etc/modules-load.d/phoniego.conf`, and turns off swap, HDMI, onboard audio, Bluetooth, camera detection, and some systemd generators and services that a box doesn't need. With the tested box's amplifier, the drivers of other hardware, such as Wi-Fi, load only once the startup sound plays, so the web UI can be reached a little later.
+
+It turns off the timers that would write to the read-only system, such as `apt-daily` and `logrotate`, and makes `/etc/resolv.conf` a link to NetworkManager's file in memory.
 
 The script also turns off cloud-init, which would otherwise set the name from Raspberry Pi Imager again. Changes to the Imager's files on the SD card therefore have no effect after the installation.
 
