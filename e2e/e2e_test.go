@@ -63,11 +63,11 @@ type state struct {
 	} `json:"assign"`
 
 	Update *struct {
-		Available bool   `json:"available"`
-		Version   string `json:"version"`
-		Previous  string `json:"previous"`
-		Operation any    `json:"operation"`
-		Result    any    `json:"result"`
+		Available bool       `json:"available"`
+		Version   string     `json:"version"`
+		Previous  string     `json:"previous"`
+		Operation *updateRun `json:"operation"`
+		Result    *updateRun `json:"result"`
 	} `json:"update"`
 
 	SettingsError string `json:"settings_error"`
@@ -82,6 +82,15 @@ type state struct {
 		Title    string  `json:"title"`
 		Duration float64 `json:"duration"`
 	} `json:"queue"`
+}
+
+// updateRun is a running or finished update or going back.
+type updateRun struct {
+	Operation string `json:"operation"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Phase     string `json:"phase"`
+	Result    string `json:"result"`
 }
 
 type box struct {

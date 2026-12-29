@@ -17,7 +17,8 @@ const unlockCookie = "phoniego_unlock"
 
 // protectedPaths are the requests that need an unlocked browser when a PIN is
 // set: assigning, editing and removing cards, upload, deletion, settings and
-// shutdown, and checking for updates. Playback, volume, browsing and search never need it.
+// shutdown, and checking for and installing updates. Playback, volume, browsing
+// and search never need it.
 var protectedPaths = map[string]bool{
 	"POST /api/cards/save":     true,
 	"POST /api/cards/register": true,
@@ -36,6 +37,7 @@ var protectedPaths = map[string]bool{
 	"POST /api/pin/set":        true,
 	"POST /api/pin/remove":     true,
 	"POST /api/update/check":   true,
+	"POST /api/update/install": true,
 }
 
 // pinGate checks the PIN on the box's behalf.

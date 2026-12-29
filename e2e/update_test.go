@@ -84,11 +84,12 @@ alive() { s=$(ps -o stat= -p "$(cat $pid 2>/dev/null)" 2>/dev/null) && [ "${s:0:
 case $1 in
 restart)
   if alive; then
-    kill $(cat $pid)
+    # Like systemd, which ends everything that belongs to the service.
+    kill -- -$(cat $pid)
     while alive; do sleep 0.05; done
   fi
   readlink `+b.root+`/current >>`+dir+`/restarts
-  setsid `+b.root+`/current/phoniego -data `+b.data+` -listen 127.0.0.1:`+fmt.Sprint(b.port)+` -mpd `+b.root+`/current/mpd >/dev/null 2>&1 </dev/null &
+  setsid `+b.root+`/current/phoniego -data `+b.data+` -listen 127.0.0.1:`+fmt.Sprint(b.port)+` -mpd `+b.root+`/current/mpd $(cat `+dir+`/flags 2>/dev/null) >/dev/null 2>&1 </dev/null &
   echo $! >$pid
   ;;
 is-active) alive ;;
@@ -98,7 +99,7 @@ esac
 	writeFile(t, b.mount, "#!/bin/sh\necho \"$@\" >>"+dir+"/mount.log\n", 0o755)
 	t.Cleanup(func() {
 		if pid, err := os.ReadFile(filepath.Join(dir, "pid")); err == nil {
-			exec.Command("kill", strings.TrimSpace(string(pid))).Run()
+			exec.Command("kill", "--", "-"+strings.TrimSpace(string(pid))).Run()
 		}
 	})
 	if out, err := exec.Command(b.systemd, "restart", "phoniego").CombinedOutput(); err != nil {

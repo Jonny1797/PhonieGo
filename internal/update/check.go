@@ -21,19 +21,28 @@ const checkTimeout = 15 * time.Second
 // maxSums is far more than a list of checksums needs.
 const maxSums = 64 << 10
 
-// Installation says which versions the program at exe is installed with. ok is
-// false for a program that doesn't run from a version folder of a program
-// folder, such as on a laptop: updating isn't available there.
-func Installation(exe string) (version, previous string, ok bool) {
+// Installed says how the running program is installed.
+type Installed struct {
+	Available bool   // the program is installed, so it can be updated
+	Dir       string // the program folder
+	Exe       string // the running program, links resolved
+	Version   string // the running version
+	Previous  string // the version to go back to
+}
+
+// Installation says how the program at exe is installed. Available is false
+// for a program that doesn't run from a version folder of a program folder,
+// such as on a laptop: updating isn't available there.
+func Installation(exe string) Installed {
 	if exe, err := filepath.EvalSymlinks(exe); err == nil {
 		releases := filepath.Dir(filepath.Dir(exe))
 		dir := filepath.Dir(releases)
 		if _, err := target(dir, "current"); err == nil && filepath.Base(releases) == "releases" {
-			previous, _ = target(dir, "previous")
-			return filepath.Base(filepath.Dir(exe)), previous, true
+			previous, _ := target(dir, "previous")
+			return Installed{Available: true, Dir: dir, Exe: exe, Version: filepath.Base(filepath.Dir(exe)), Previous: previous}
 		}
 	}
-	return "", "", false
+	return Installed{}
 }
 
 // Checker looks for a newer release. It changes nothing.

@@ -7,6 +7,7 @@
   import Settings from './Settings.svelte'
   import Bar from './Bar.svelte'
   import PinSheet from './PinSheet.svelte'
+  import UpdateNote from './UpdateNote.svelte'
   import { pin } from './pin.svelte'
 
   const screens = ['player', 'music', 'cards', 'settings'] as const
@@ -43,7 +44,7 @@
       <button class="btn" onclick={box.dismissUnknown}>{t('offer.dismiss')}</button>
     </div>
   {/if}
-  {#if !box.connected}<div class="offline" role="status">{t('offline')}</div>{/if}
+  <UpdateNote />
   <main>
     {#if screen === 'player'}
       <Player />

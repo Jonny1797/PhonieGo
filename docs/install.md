@@ -120,6 +120,16 @@ Until the web UI can do this, cards are registered by hand:
 
 ## Updating and going back
 
+### In the web UI
+
+Under **More**, **Software** shows the version the box runs. **Check for updates** asks GitHub for the latest release; the box never asks by itself. If there is a newer one, **Install version …** installs it after a confirmation. The music then stops and the box restarts.
+
+Every open page shows the progress, and you can close it or lock the phone meanwhile. After the restart the page says which version runs, or what went wrong: no connection, a damaged download, or a new version that didn't start, in which case the previous one runs again by itself. The message stays until you dismiss it or the box is switched off. The log download contains the details. With a PIN set, installing needs it.
+
+**A box whose version is older than this feature** needs one last update over SSH (below). The install script doesn't have to run again for it.
+
+### Over SSH
+
 Connect over SSH and run:
 
 ```sh

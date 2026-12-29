@@ -101,6 +101,7 @@ var protectedRequests = []struct{ method, path string }{
 	{"POST", "/api/pin/set"},
 	{"POST", "/api/pin/remove"},
 	{"POST", "/api/update/check"},
+	{"POST", "/api/update/install"},
 	{"POST", "/api/command?name=shutdown"},
 }
 

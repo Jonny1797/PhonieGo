@@ -12,6 +12,17 @@ export interface Song {
   duration: number
 }
 
+/** A running or finished update or going back. */
+export interface UpdateRun {
+  operation: 'update' | 'rollback'
+  from?: string
+  /** The version to switch to, once known. */
+  to?: string
+  /** Empty when the run has ended, or has only just started. */
+  phase?: '' | 'downloading' | 'installing' | 'restarting' | 'going_back'
+  result?: 'updated' | 'already_running' | 'rolled_back' | 'no_connection' | 'damaged_download' | 'start_failed' | 'failed'
+}
+
 export interface State {
   playback: 'play' | 'pause' | 'stop'
   volume: number
@@ -33,7 +44,7 @@ export interface State {
   pin_set?: boolean
   cards_version: number
   /** The box's software: the running version and the one to go back to. */
-  update: { available: boolean; version: string; previous: string; operation: unknown; result: unknown }
+  update: { available: boolean; version: string; previous: string; operation: UpdateRun | null; result: UpdateRun | null }
   /** The last placed card that isn't registered: the offer to register it. */
   unknown_card: string
   /** Set while a card is being assigned from the music screen. */
@@ -53,6 +64,8 @@ class Box {
   /** The elapsed seconds of the song now: counts on between two states. */
   elapsed = $state(0)
   private receivedAt = 0
+  /** The version of the box that this page came from. */
+  private version = ''
   /** The cover of the current song as an object URL, or null if it has none. */
   cover = $state<string | null>(null)
   /** The colours of the player, from the cover. */
@@ -64,6 +77,7 @@ class Box {
     es.addEventListener('state', (e) => {
       this.state = { ...empty, ...JSON.parse((e as MessageEvent).data) }
       this.receivedAt = performance.now()
+      this.reloadAfterUpdate()
       this.elapsed = this.state.elapsed
       useLanguage(this.state.language)
       this.loadCover(this.state.song?.file ?? null)
@@ -77,6 +91,17 @@ class Box {
         this.elapsed = this.state.duration ? Math.min(now, this.state.duration) : now
       }
     }, 250)
+  }
+
+  /**
+   * Loads the page of the new version after an update or going back. It waits
+   * for the end of the run: a version that stops again would leave the browser
+   * with its own error page, which never reconnects.
+   */
+  private reloadAfterUpdate() {
+    const { version, operation } = this.state.update
+    this.version ||= version
+    if (version !== this.version && !operation) location.reload()
   }
 
   /**
@@ -139,6 +164,7 @@ class Box {
     }
   }
   dismissUnknown = () => this.post('api/unknown/dismiss', {})
+  dismissUpdate = () => this.post('api/update/dismiss', {})
   /** Plays a folder or album (and from a song of it) of the music screen. */
   play = (params: Record<string, string>) => this.post('api/play', params)
 }

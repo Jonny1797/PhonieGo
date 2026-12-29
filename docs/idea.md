@@ -154,7 +154,7 @@ Children use the cards and buttons, adults use the web UI.
 
 - Read-only system partition (8 GB), and a writable data partition on the rest of the SD card, see [ADR 0002](adr/0002-read-only-system-with-separate-data-partition.md). PhonieGo only ever writes to the data partition.
 - Installation: flash Raspberry Pi OS Lite with Wi-Fi and SSH set in Raspberry Pi Imager, delete the word `resize` from `cmdline.txt`, boot, and run one install script. The script is not interactive, so that it can also build an SD card image later.
-- Updates are one command over SSH, `phoniego update`: it downloads and checks the latest GitHub release, makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. If the new version doesn't start properly, it goes back to the previous one. Going back by hand is a separate command. OS updates can't be undone.
+- Updates are one command over SSH, `phoniego update`: it downloads and checks the latest GitHub release, makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. The web UI can check for a new release and install it the same way, without the OS updates. If the new version doesn't start properly, it goes back to the previous one. Going back by hand is a separate command. OS updates can't be undone.
 - If the settings file is invalid after a hand edit, the box starts with the last working settings and shows the error in the web UI. The edited file is kept.
 - Logs are kept in memory only. The web UI can download the current log.
 - Wi-Fi can be set up in the web UI, see [Wi-Fi setup and hotspot](#wi-fi-setup-and-hotspot). Until this exists, Wi-Fi is changed over SSH.
@@ -172,7 +172,6 @@ Children use the cards and buttons, adults use the web UI.
 - [WebDAV sync](#webdav-sync)
 - Controlling the box from [Home Assistant](#home-assistant)
 - Web radio and podcasts
-- Updates from the web UI
 - Our own ready-to-flash SD card image
 - USB card readers that act like a keyboard, see [#33](https://github.com/Jonny1797/PhonieGo/issues/33)
 
