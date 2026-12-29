@@ -18,8 +18,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       # The key is the content of mpd-build/, so an unchanged MPD is found in an earlier release.
@@ -42,7 +42,7 @@ jobs:
         run: mpd-build/build.sh "${{ steps.reuse.outputs.key }}" dist
       - name: Prove MPD's formats and run PhonieGo with it
         run: mpd-build/prove.sh dist/mpd-*_linux_arm64.tar.xz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mpd
           path: dist/
@@ -57,11 +57,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: mpd
           path: dist
