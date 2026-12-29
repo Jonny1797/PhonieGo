@@ -156,7 +156,7 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 |---|---|
 | `/opt/phoniego` | `releases/<version>` with PhonieGo and MPD of each kept version, `current` and `previous` link to two of them |
 | `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
-| `/etc/systemd/system/phoniego.service` | starts PhonieGo, which starts MPD |
+| `/etc/systemd/system/phoniego.service` | mounts the data partition and starts PhonieGo, which starts MPD. The partition isn't in `/etc/fstab`, because [that is slower](boot-time.md#data-partition) |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
 
 The script also makes the box [start faster](boot-time.md): it changes `/boot/firmware/cmdline.txt`, puts `#PhonieGo off#` before lines of `config.txt`, loads drivers through `/etc/modules-load.d/phoniego.conf`, and turns off swap, some systemd generators and services that a box doesn't need, Bluetooth's among them.

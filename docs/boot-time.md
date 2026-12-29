@@ -24,6 +24,10 @@ startup sound playing 5.22 s after kernel start (program 4.83, MPD 5.14, sound c
 
 Turning off HDMI, onboard audio, Bluetooth and camera detection made booting slower in the boot test, so it is off by default. To measure it on the final system, run the install script with `--hardware-off` in addition to your other options, restart, and measure. Running it again without the option undoes this. (The Bluetooth service stays off either way.)
 
+## Data partition
+
+`phoniego.service` checks and mounts the data partition itself. With an entry in `/etc/fstab`, systemd waits until udev has reported the partition. On 2026-12-29, in one boot with the other trims, that took 3.7 s after the kernel had handed over, then 0.4 s for the check and 0.8 s for mounting. If the partition can't be repaired, PhonieGo doesn't start, but the box can still be reached over SSH.
+
 ## Results
 
 **Not measured yet with the trims.**

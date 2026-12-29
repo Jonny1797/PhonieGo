@@ -189,12 +189,8 @@ make_partitions() {
     ! is_blank "$data_part" || mkfs.ext4 -q -F -m 0 -L $label "$data_part"
     udevadm settle
 
-    # nofail: with a broken data partition the box can still be reached over SSH.
-    sed -i "\\|^[^#[:space:]]*[[:space:]]*${data}[[:space:]]|d" /etc/fstab
-    echo "PARTUUID=$(blkid -p -s PART_ENTRY_UUID -o value "$data_part")  $data  ext4  defaults,noatime,nofail  0  2" >>/etc/fstab
     mkdir -p $data
-    systemctl daemon-reload
-    mountpoint -q $data || mount $data
+    mountpoint -q $data || mount -t ext4 -o noatime "$data_part" $data
     # The owner copies music over SSH.
     install -d -o "${SUDO_USER:-root}" -g "$(id -gn "${SUDO_USER:-root}")" $data/music
 }
@@ -230,6 +226,39 @@ link() {
     mv -T "$2.new" "$2"
 }
 
+# new_service puts the service into $tmp/phoniego.service.
+#
+# It starts long before the normal services: it doesn't wait for the network, a
+# login or the rest of the system. It also mounts the data partition itself,
+# because systemd does that only once udev has reported the partition, which
+# takes seconds; the kernel knows it from the start. After=data.mount doesn't
+# delay the start: it makes systemd stop the program before it unmounts.
+new_service() {
+    local sound_id=${sound_card:-MAX98357A}
+    # fsck: 0 and 1 mean that the partition is fine or was repaired.
+    local mount_data="mountpoint -q $data || { { fsck.ext4 -p $data_part || [ \$\$? = 1 ]; } && mount -t ext4 -o noatime $data_part $data; }"
+    cat >"$tmp/phoniego.service" <<EOF
+[Unit]
+Description=PhonieGo
+DefaultDependencies=no
+After=data.mount
+Conflicts=shutdown.target
+Before=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStartPre=/bin/sh -c '$mount_data'
+# Repairing the partition may take long.
+TimeoutStartSec=infinity
+ExecStart=$app/current/phoniego -data $data -listen :80 -mpd $app/current/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card $sound_id -power-off /usr/sbin/poweroff
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=sysinit.target
+EOF
+}
+
 install_programs() {
     # Each release has its own folder, so that "phoniego update" can keep the
     # previous one. See internal/update.
@@ -257,27 +286,12 @@ install_programs() {
     # "phoniego update" and "phoniego rollback" on the command line.
     ln -sfn $app/current/phoniego /usr/local/bin/phoniego
 
-    local sound_id=${sound_card:-MAX98357A}
-    # It starts long before the normal services: it only waits for the data
-    # partition, not for the network, a login or the rest of the system.
-    cat >"$tmp/phoniego.service" <<EOF
-[Unit]
-Description=PhonieGo
-DefaultDependencies=no
-RequiresMountsFor=$data
-Conflicts=shutdown.target
-Before=shutdown.target
-StartLimitIntervalSec=0
-
-[Service]
-ExecStart=$app/current/phoniego -data $data -listen :80 -mpd $app/current/mpd -spi /dev/spidev0.0 -gpio /dev/gpiochip0 -used-pins '$used_pins' -sound-card $sound_id -power-off /usr/sbin/poweroff
-Restart=on-failure
-RestartSec=1
-
-[Install]
-WantedBy=sysinit.target
-EOF
+    new_service
     put 644 "$tmp/phoniego.service" /etc/systemd/system/phoniego.service
+    # Older versions of this script let systemd mount the data partition. Only
+    # now, because the old service relied on it.
+    sed "\\|^[^#[:space:]]*[[:space:]]*${data}[[:space:]]|d" /etc/fstab >"$tmp/fstab"
+    put 644 "$tmp/fstab" /etc/fstab
     systemctl daemon-reload
     systemctl enable phoniego.service
 }
@@ -371,6 +385,10 @@ main() {
         cat "$tmp/modules.conf"
         echo "== systemd generators turned off: ${trim_generators[*]}"
         echo "== services turned off: ${trim_services[*]}"
+        data_part=/dev/mmcblk0p3 # what it is on an SD card
+        new_service
+        echo "== phoniego.service"
+        cat "$tmp/phoniego.service"
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return

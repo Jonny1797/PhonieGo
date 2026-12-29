@@ -214,3 +214,54 @@ func TestInstallKeepsTheOnboardSoundItIsToldToUse(t *testing.T) {
 		t.Errorf("turning off the sound card in use should be refused:\n%s", out)
 	}
 }
+
+// mountData runs the command that the service mounts the data partition with,
+// on a system where the check of the partition ends with the given exit code.
+// It returns the commands that ran, and whether it succeeded.
+func mountData(t *testing.T, mounted bool, checkExit string) (string, bool) {
+	t.Helper()
+	_, rest, ok := strings.Cut(dryRunCmdline(t, stockConfig, stockCmdline), "ExecStartPre=/bin/sh -c '")
+	command, _, end := strings.Cut(rest, "'\n")
+	if !ok || !end {
+		t.Fatal("the service has no command that mounts the data partition")
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	mountpoint := "exit 1"
+	if mounted {
+		mountpoint = "exit 0"
+	}
+	writeFile(t, filepath.Join(dir, "mountpoint"), "#!/bin/sh\n"+mountpoint+"\n", 0o755)
+	writeFile(t, filepath.Join(dir, "fsck.ext4"), "#!/bin/sh\necho check \"$@\" >>"+log+"\nexit "+checkExit+"\n", 0o755)
+	writeFile(t, filepath.Join(dir, "mount"), "#!/bin/sh\necho mount \"$@\" >>"+log+"\n", 0o755)
+	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(command, "$$", "$")) // as systemd does
+	cmd.Env = []string{"PATH=" + dir}
+	err := cmd.Run()
+	ran, _ := os.ReadFile(log)
+	return string(ran), err == nil
+}
+
+func TestTheServiceMountsTheDataPartitionItself(t *testing.T) {
+	const check, mount = "check -p /dev/mmcblk0p3\n", "mount -t ext4 -o noatime /dev/mmcblk0p3 /data\n"
+	for name, c := range map[string]struct {
+		mounted   bool
+		checkExit string
+		ran       string
+		ok        bool
+	}{
+		"clean":                {false, "0", check + mount, true},
+		"errors were repaired": {false, "1", check + mount, true},
+		"cannot be repaired":   {false, "4", check, false},
+		"already mounted":      {true, "0", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if ran, ok := mountData(t, c.mounted, c.checkExit); ran != c.ran || ok != c.ok {
+				t.Errorf("ok=%v, ran:\n%s", ok, ran)
+			}
+		})
+	}
+	// Waiting for systemd to find the partition took seconds.
+	if out := dryRunCmdline(t, stockConfig, stockCmdline); strings.Contains(out, "RequiresMountsFor") {
+		t.Errorf("the service still waits for systemd's mount:\n%s", out)
+	}
+}
