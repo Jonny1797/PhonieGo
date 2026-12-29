@@ -34,7 +34,12 @@ func main() {
 	powerOff := flag.String("power-off", "", "program that switches the system off (default: none)")
 	minFree := flag.Int("min-free-mb", 200, "space in MB that uploads leave free on the data partition")
 	logBytes := flag.Int("log-bytes", app.DefaultLogBytes, "size of the log that is kept in memory for download")
+	releaseURL := flag.String("release-url", "", "where checking for updates looks (default: the GitHub releases)")
 	flag.Parse()
+	exe, err := os.Executable()
+	if err != nil {
+		log.Printf("updating is unavailable: %v", err)
+	}
 	logs := logbuf.New(*logBytes)
 	log.SetOutput(io.MultiWriter(os.Stderr, logs))
 	if *music == "" {
@@ -59,8 +64,9 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
-		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff, MinFreeMB: *minFree, Log: logs},
+	err = app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
+		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff, MinFreeMB: *minFree, Log: logs,
+		Program: exe, ReleaseURL: *releaseURL},
 		func(addr string) {
 			note := ""
 			if *spi == "" {

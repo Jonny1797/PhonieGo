@@ -32,6 +32,8 @@ export interface State {
   settings_error?: string
   pin_set?: boolean
   cards_version: number
+  /** The box's software: the running version and the one to go back to. */
+  update: { available: boolean; version: string; previous: string; operation: unknown; result: unknown }
   /** The last placed card that isn't registered: the offer to register it. */
   unknown_card: string
   /** Set while a card is being assigned from the music screen. */
@@ -40,6 +42,7 @@ export interface State {
 
 const empty: State = {
   playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null,
+  update: { available: false, version: '', previous: '', operation: null, result: null },
 }
 
 class Box {

@@ -152,5 +152,16 @@
   "settings.pinLock": "Lock this browser",
   "settings.pinChanged": "Changing the PIN locks all other browsers.",
   "settings.pinInvalid": "A PIN has 4 to 8 digits.",
-  "settings.pinForgot": "Forgotten? Remove the line \"pin_hash\" from settings.json over SSH and restart the box."
+  "settings.pinForgot": "Forgotten? Remove the line \"pin_hash\" from settings.json over SSH and restart the box.",
+  "software.title": "Software",
+  "software.unavailable": "Updating is not available here.",
+  "software.version": "This box runs version {version}.",
+  "software.previous": "Previous version: {version}",
+  "software.check": "Check for updates",
+  "software.checking": "Checking…",
+  "software.available": "Version {version} is available.",
+  "software.notes": "Release notes",
+  "software.upToDate": "The box is up to date.",
+  "software.noConnection": "The box can't reach the internet. Check its Wi-Fi.",
+  "software.failed": "The check did not work. Try again later."
 }

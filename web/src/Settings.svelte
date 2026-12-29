@@ -2,6 +2,7 @@
   import { box } from './box.svelte'
   import { t } from './i18n'
   import { pin } from './pin.svelte'
+  import Software from './Software.svelte'
 
   const s = $derived(box.state)
   const locked = $derived(!!s.settings_error)
@@ -134,6 +135,8 @@
   </form>
 
   {#if failed}<p class="problem" role="alert">{t('settings.failed')}</p>{/if}
+
+  <Software />
 
   <div class="field">
     <button type="button" class="btn" onclick={downloadLog}>{t('settings.log')}</button>

@@ -152,5 +152,16 @@
   "settings.pinLock": "Diesen Browser sperren",
   "settings.pinChanged": "Eine neue PIN sperrt alle anderen Browser.",
   "settings.pinInvalid": "Eine PIN hat 4 bis 8 Ziffern.",
-  "settings.pinForgot": "Vergessen? Entferne per SSH die Zeile „pin_hash“ aus settings.json und starte die Box neu."
+  "settings.pinForgot": "Vergessen? Entferne per SSH die Zeile „pin_hash“ aus settings.json und starte die Box neu.",
+  "software.title": "Software",
+  "software.unavailable": "Aktualisieren ist hier nicht möglich.",
+  "software.version": "Auf dieser Box läuft Version {version}.",
+  "software.previous": "Vorherige Version: {version}",
+  "software.check": "Nach Updates suchen",
+  "software.checking": "Suche läuft…",
+  "software.available": "Version {version} ist verfügbar.",
+  "software.notes": "Versionshinweise",
+  "software.upToDate": "Die Box ist auf dem neuesten Stand.",
+  "software.noConnection": "Die Box erreicht das Internet nicht. Prüfe ihr WLAN.",
+  "software.failed": "Die Suche hat nicht geklappt. Versuche es später noch einmal."
 }

@@ -62,6 +62,14 @@ type state struct {
 		Current *cardInfo `json:"current"`
 	} `json:"assign"`
 
+	Update *struct {
+		Available bool   `json:"available"`
+		Version   string `json:"version"`
+		Previous  string `json:"previous"`
+		Operation any    `json:"operation"`
+		Result    any    `json:"result"`
+	} `json:"update"`
+
 	SettingsError string `json:"settings_error"`
 	Song          *struct {
 		File string `json:"file"`
@@ -85,9 +93,15 @@ type box struct {
 // start runs the program and waits until its web server is up.
 func start(t *testing.T, data, music string, flags ...string) *box {
 	t.Helper()
+	return startProgram(t, binary, data, music, flags...)
+}
+
+// startProgram is start for a program somewhere else, such as an installed one.
+func startProgram(t *testing.T, exe, data, music string, flags ...string) *box {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	args := append([]string{"-data", data, "-music", music, "-listen", "127.0.0.1:0"}, flags...)
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {

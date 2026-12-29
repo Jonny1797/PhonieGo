@@ -23,6 +23,7 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/settings"
 	"github.com/Jonny1797/PhonieGo/internal/store"
+	"github.com/Jonny1797/PhonieGo/internal/update"
 	"github.com/Jonny1797/PhonieGo/internal/upload"
 	"github.com/Jonny1797/PhonieGo/internal/web"
 )
@@ -67,6 +68,12 @@ type Options struct {
 	// PowerOff is the program that switches the system off. Empty: a shutdown
 	// is only recorded.
 	PowerOff string
+	// Program is the path of the running program, which tells whether the box
+	// is installed and can be updated.
+	Program string
+	// ReleaseURL is where a check looks for the latest release. Empty:
+	// update.DefaultBase.
+	ReleaseURL string
 	// Log keeps the end of the log for the web UI. Run adds it to the
 	// standard logger's output.
 	Log *logbuf.Buffer
@@ -165,6 +172,8 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 			log.Print(err)
 		}
 	}
+	var software box.UpdateState
+	software.Version, software.Previous, software.Available = update.Installation(o.Program)
 	lib := library.New(cmdConn)
 	coverConn, err := dialRetry(socket)
 	if err != nil {
@@ -179,7 +188,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power,
-		WaitForSound: waitForSound,
+		WaitForSound: waitForSound, Update: software,
 	})
 	if err != nil {
 		return err
@@ -199,7 +208,8 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err := up.Clean(); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log)}
+	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log,
+		&update.Checker{Base: o.ReleaseURL, Running: software.Version, Available: software.Available})}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

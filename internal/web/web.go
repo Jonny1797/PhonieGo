@@ -24,6 +24,7 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/logbuf"
 	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/store"
+	"github.com/Jonny1797/PhonieGo/internal/update"
 )
 
 // dist is the built web UI (see web/), which is committed so that the program
@@ -45,10 +46,11 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer, checker *update.Checker) http.Handler {
 	mux := http.NewServeMux()
 	gate := &pinGate{b: b}
 	gate.register(mux)
+	registerUpdate(mux, checker)
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {
