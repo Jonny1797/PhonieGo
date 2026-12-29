@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Before 1.0.0, a minor version can contain breaking changes. They are marked with **Breaking:** and cover what an installed box depends on: `settings.json`, the registered cards, the options of `install.sh` and the `phoniego` commands.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-29
+
+The first release. It is tested on one box: a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT and an MFRC-522 card reader. Early in testing, that box twice didn't come back after a restart until its power was cut, and the cause is unknown ([#59](https://github.com/Jonny1797/PhonieGo/issues/59)).
+
+### Added
+
+- Cards that play a folder, an album or a song, run commands such as shutting down, or do both.
+- Playback of MP3, M4A/AAC, FLAC, Ogg Vorbis and Opus files.
+- Hold mode, in which lifting a card pauses the music, and tap mode, in which placing it again does.
+- A resume position for every card, kept when the box is switched off.
+- Play options per card: shuffle, start from the beginning, and volume.
+- Optional buttons with short and long presses and combinations.
+- Sounds for startup, shutdown, and unknown or broken cards.
+- Shutdown from a card, a button or the web UI, and by itself when the box is idle.
+- A web UI for phones, in English and German, to play, search, upload and delete music, register and edit cards, and change settings.
+- A maximum volume, and an optional PIN for everything except playing and volume.
+- An install script for Raspberry Pi OS Lite (64-bit), with options for other sound cards and reader pins. See [Installing a box](https://github.com/Jonny1797/PhonieGo/blob/main/docs/install.md).
+- A fast start: the startup sound plays about 6.5 s after kernel start on the tested box.
+- A read-only system with a separate partition for music, cards and settings, which protects the box from power cuts.
+- Updating and going back to the previous version, from the web UI or with `phoniego update` and `phoniego rollback`. If a new version doesn't start, the box goes back by itself.
+
+[unreleased]: https://github.com/Jonny1797/PhonieGo/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Jonny1797/PhonieGo/releases/tag/v0.1.0

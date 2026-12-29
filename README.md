@@ -50,7 +50,7 @@ The web UI is made for phones, in English and German, with a light and a dark mo
 
 ## Status
 
-PhonieGo is in early development, and there are only [pre-releases](https://github.com/Jonny1797/PhonieGo/releases) so far.
+PhonieGo is in early development. The [changelog](CHANGELOG.md) lists what is in each [release](https://github.com/Jonny1797/PhonieGo/releases).
 
 - **Works:** cards that play a folder, an album or a song, cards that run commands such as shutting down, resuming where a card left off, buttons, the startup sound, a maximum volume, and the web UI for playing, uploading music, registering cards and changing settings
 - **Not built yet:** setting up Wi-Fi in the web UI, a sleep timer, and syncing music from a server

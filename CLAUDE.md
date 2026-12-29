@@ -10,7 +10,7 @@ A music box for home use, written in Go: placing an NFC card on it plays music, 
 - [Running](docs/agents/running.md): starting PhonieGo on the laptop, simulating cards, or trying a build on a real box
 - [Testing](docs/agents/testing.md): writing tests, or tests that fail because of `mpd` or `ffmpeg`
 - [Architecture](docs/agents/architecture.md): changing the box's state, commands or command cards
-- [Releases](docs/agents/releases.md): tagging a version, or changing `mpd-build/` or the release workflow
+- [Releases](docs/agents/releases.md): tagging a version, adding to `CHANGELOG.md`, or changing `mpd-build/` or the release workflow
 
 ## Agent skills
 
