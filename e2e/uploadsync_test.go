@@ -47,8 +47,8 @@ func startTraced(t *testing.T, data, music string, options ...string) (*box, fun
 	}
 }
 
-// call finds the first system call after the given line that contains all parts.
-func call(t *testing.T, trace []string, after int, parts ...string) int {
+// findCall finds the first system call after the given line that contains all parts.
+func findCall(t *testing.T, trace []string, after int, parts ...string) int {
 	t.Helper()
 next:
 	for i := after + 1; i < len(trace); i++ {
@@ -71,7 +71,7 @@ func TestFinishedUploadIsOnTheStorage(t *testing.T) {
 		t.Fatalf("upload: %+v", r)
 	}
 	trace := stop()
-	answer := call(t, trace, -1, "write(", "HTTP/1.1 200", `\"files\":2`)
+	answer := findCall(t, trace, -1, "write(", "HTTP/1.1 200", `\"files\":2`)
 	before := func(what string, line int) {
 		t.Helper()
 		if line > answer {
@@ -80,17 +80,17 @@ func TestFinishedUploadIsOnTheStorage(t *testing.T) {
 	}
 	for _, name := range []string{"Part 1/a.flac", "b.flac"} {
 		target := filepath.Join(music, "New", name)
-		synced := call(t, trace, -1, "fsync(", "/uploads/up-", name+">")
-		moved := call(t, trace, -1, "rename", `"`+target+`"`)
+		synced := findCall(t, trace, -1, "fsync(", "/uploads/up-", name+">")
+		moved := findCall(t, trace, -1, "rename", `"`+target+`"`)
 		if synced > moved {
 			t.Errorf("%s was moved into the music before its content was synced", name)
 		}
-		before("the name of "+name+" was synced", call(t, trace, moved, "fsync(", "<"+filepath.Dir(target)+">"))
+		before("the name of "+name+" was synced", findCall(t, trace, moved, "fsync(", "<"+filepath.Dir(target)+">"))
 	}
 	for _, folder := range []string{"New", "New/Part 1"} {
 		p := filepath.Join(music, folder)
-		made := call(t, trace, -1, "mkdir", `"`+p+`"`)
-		before("the new folder "+folder+" was synced", call(t, trace, made, "fsync(", "<"+filepath.Dir(p)+">"))
+		made := findCall(t, trace, -1, "mkdir", `"`+p+`"`)
+		before("the new folder "+folder+" was synced", findCall(t, trace, made, "fsync(", "<"+filepath.Dir(p)+">"))
 	}
 }
 
@@ -120,5 +120,5 @@ func TestUploadThatCannotBeSyncedFailsAndLeavesNothing(t *testing.T) {
 	if left := tree(t, filepath.Join(data, "uploads")); len(left) != 0 {
 		t.Errorf("leftovers: %v", left)
 	}
-	call(t, stop(), -1, "fsync(", "<"+music+">", "INJECTED")
+	findCall(t, stop(), -1, "fsync(", "<"+music+">", "INJECTED")
 }

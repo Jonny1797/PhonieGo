@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/Jonny1797/PhonieGo/internal/store"
@@ -45,6 +46,10 @@ type Uploader struct {
 	// the function it returns, when it ends. The box doesn't count as idle in
 	// between.
 	Begin func() (end func(), ok bool)
+
+	// moving lets one upload at a time put files into the music folder, so
+	// that none overwrites or undoes the files of another.
+	moving sync.Mutex
 }
 
 // Clean removes the leftovers of uploads that were interrupted by a power cut
@@ -188,7 +193,7 @@ func (u *Uploader) receive(r *http.Request) (int, error) {
 		if len(unsupported) > 0 {
 			continue
 		}
-		if err := u.store(work, rel, part); err != nil {
+		if err := u.receiveFile(work, rel, part); err != nil {
 			return 0, err
 		}
 		files = append(files, rel)
@@ -213,9 +218,17 @@ func (u *Uploader) receive(r *http.Request) (int, error) {
 	return len(files), nil
 }
 
-// store streams one file into the temporary folder and flushes it to disk, so
+// orFull turns the error of a full disk into the answer for it.
+func orFull(err error) error {
+	if errors.Is(err, syscall.ENOSPC) {
+		return errFull
+	}
+	return err
+}
+
+// receiveFile streams one file into the temporary folder and flushes it to disk, so
 // that a power cut after move leaves the whole file.
-func (u *Uploader) store(work, rel string, src io.Reader) error {
+func (u *Uploader) receiveFile(work, rel string, src io.Reader) error {
 	dst := filepath.Join(work, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
@@ -241,18 +254,12 @@ func (u *Uploader) store(work, rel string, src io.Reader) error {
 				sinceCheck = n % (1 << 20)
 			}
 			if _, err := f.Write(buf[:n]); err != nil {
-				if errors.Is(err, syscall.ENOSPC) {
-					return errFull
-				}
-				return err
+				return orFull(err)
 			}
 		}
 		if rerr == io.EOF {
 			if err := f.Sync(); err != nil {
-				if errors.Is(err, syscall.ENOSPC) {
-					return errFull
-				}
-				return err
+				return orFull(err)
 			}
 			return f.Close()
 		}
@@ -265,6 +272,8 @@ func (u *Uploader) store(work, rel string, src io.Reader) error {
 // move puts the received files into the music folder. When it returns without
 // an error, their names and new folders are on disk.
 func (u *Uploader) move(work, folder string, files []string) error {
+	u.moving.Lock()
+	defer u.moving.Unlock()
 	// Check all first: a bad name adds nothing.
 	for _, rel := range files {
 		ok, err := u.inside(path.Dir(path.Join(folder, rel)))
