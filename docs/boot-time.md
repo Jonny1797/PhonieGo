@@ -37,23 +37,26 @@ Two things wait until the startup sound plays, because they would slow it down:
 
 ## Results
 
-Measured on 2026-12-29 on a Raspberry Pi 3A+ with the Loud HAT, kernel 6.18, 56 files with 140 MB of music, and HDMI, onboard audio, Bluetooth and camera detection off, **before anything waited for the startup sound**. **The median is 6.88 s, within the 7 s, but with only 0.12 s to spare.** Seconds from kernel start, five cold boots:
+Measured on 2026-12-29 on a Raspberry Pi 3A+ with the Loud HAT and kernel 6.18, installed with the default options. The library had 5,056 files (238 MB): 56 real ones and 5,000 short test songs with tags. **The median is 6.48 s, within the 7 s.** Seconds from kernel start, five cold boots:
 
 | Milestone | Median | Worst |
 |---|---|---|
-| Program starts | 5.86 | 5.87 |
-| MPD ready | 6.47 | 6.51 |
-| Sound card ready | 6.60 | 6.63 |
-| Startup sound playing | 6.88 | 6.94 |
+| Program starts | 5.83 | 5.84 |
+| MPD ready | 6.35 | 6.37 |
+| Sound card ready | 6.41 | 6.44 |
+| Startup sound playing | 6.48 | 6.50 |
 
-**Memory:** 153 of 414 MB used, 261 MB available, no swap. PhonieGo and MPD take 8 MB each.
+**Memory:** 157 of 414 MB used, 257 MB available, no swap. PhonieGo takes 8 MB and MPD 9 MB.
 
-What the last steps brought, one boot each, so only roughly:
+What the steps brought:
 
-| Step | Startup sound |
-|---|---|
-| Trims of the boot test, data partition in `/etc/fstab` (this boot also repaired the system partition after a power cut) | 9.67 s |
-| Data partition mounted by the service (system log saved to the SD card) | 8.54 s |
-| HDMI, onboard audio, Bluetooth and camera detection off (log in memory again) | 6.87 s |
+| Step | Startup sound | Measured |
+|---|---|---|
+| Trims of the boot test, data partition in `/etc/fstab` | 9.67 s | one boot, which also repaired the system partition after a power cut |
+| Data partition mounted by the service | 8.54 s | one restart, with the system log saved to the SD card |
+| HDMI, onboard audio, Bluetooth and camera detection off | 6.88 s | median of five cold boots, 56 files |
+| Scan and other drivers wait for the startup sound | 6.48 s | median of five cold boots, 5,056 files |
 
-**Not covered: a large library.** On the running box, MPD was ready within 0.11 s with a database of 5,600 songs and 0.13 s with 11,200, read from memory. At boot, the database (1.8 and 3.6 MB) also has to come from the SD card, which could use up the margin.
+Most of the remaining time passes before the program runs: 2.8 s in the kernel, about 1.7 s until systemd starts the service, and about 0.9 s for checking and mounting the data partition.
+
+Not covered: other boxes and SD cards, and what the read-only system will change.
