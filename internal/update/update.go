@@ -81,11 +81,7 @@ func Update(c Config) error {
 		return fmt.Errorf("no installed version found in %s: %w", c.Dir, err)
 	}
 	// The download goes into the program folder, so it must be writable first.
-	folders := []string{"/"}
-	if c.OSUpdates {
-		folders = append(folders, bootDir)
-	}
-	restoreRO, err := c.makeWritable(folders...)
+	restoreRO, err := c.makeWritable("/")
 	if err != nil {
 		return err
 	}
@@ -347,7 +343,8 @@ func (c *Config) installPackages(tmp string) error {
 }
 
 // runApt runs apt with its temporary files in tmp: building the initramfs of a
-// new kernel needs more space than a box has in memory, where /var/tmp is.
+// new kernel needs more space than a box has in memory, where /var/tmp is. The
+// boot partition is writable meanwhile.
 func (c *Config) runApt(tmp string, args ...string) error {
 	dir := filepath.Join(tmp, "apt")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -357,6 +354,11 @@ func (c *Config) runApt(tmp string, args ...string) error {
 	if err := os.Chmod(dir, 0o777|os.ModeSticky); err != nil {
 		return err
 	}
+	restoreRO, err := c.makeWritable(bootDir)
+	if err != nil {
+		return err
+	}
+	defer restoreRO()
 	cmd := exec.Command(c.Apt, args...)
 	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive", "TMPDIR="+dir)
 	cmd.Stdout, cmd.Stderr = c.Out, c.Out
@@ -434,52 +436,40 @@ func (c *Config) prune() {
 	}
 }
 
-// bootDir is where the boot partition is mounted. OS updates write new kernels to it.
+// bootDir is where the boot partition is mounted. Packages write kernels and initramfs to it.
 const bootDir = "/boot/firmware"
 
-// makeWritable remounts those of the folders that are mounted read-only
-// read-write, and returns what puts them back.
-func (c *Config) makeWritable(folders ...string) (func(), error) {
-	var changed []string
-	restore := func() {
-		if len(changed) == 0 {
-			return
-		}
+// makeWritable remounts a mount point read-write if it is read-only, and
+// returns what puts it back.
+func (c *Config) makeWritable(mountPoint string) (func(), error) {
+	if !c.readOnly(mountPoint) {
+		return func() {}, nil
+	}
+	if err := c.remount("rw", mountPoint); err != nil {
+		return nil, fmt.Errorf("can't make %s writable: %w", mountPoint, err)
+	}
+	return func() {
 		exec.Command("sync").Run()
-		for _, dir := range slices.Backward(changed) {
-			if err := c.remount("ro", dir); err != nil {
-				c.say("%s is still writable: %v", dir, err)
-				c.say("Restart the box to make it read-only again: sudo reboot")
-			}
+		if err := c.remount("ro", mountPoint); err != nil {
+			c.say("%s is still writable: %v", mountPoint, err)
+			c.say("Restart the box to make it read-only again: sudo reboot")
 		}
-	}
-	for _, dir := range folders {
-		if !c.readOnly(dir) {
-			continue
-		}
-		if err := c.remount("rw", dir); err != nil {
-			restore()
-			return nil, fmt.Errorf("can't make %s writable: %w", dir, err)
-		}
-		changed = append(changed, dir)
-	}
-	return restore, nil
+	}, nil
 }
 
-func (c *Config) remount(mode, dir string) error {
-	if out, err := exec.Command(c.Mount, "-o", "remount,"+mode, dir).CombinedOutput(); err != nil {
+func (c *Config) remount(mode, mountPoint string) error {
+	if out, err := exec.Command(c.Mount, "-o", "remount,"+mode, mountPoint).CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
-// readOnly tells whether dir is the mount point of something mounted read-only.
-func (c *Config) readOnly(dir string) bool {
+func (c *Config) readOnly(mountPoint string) bool {
 	b, _ := os.ReadFile(c.ProcMounts)
 	ro := false
 	for _, line := range strings.Split(string(b), "\n") {
-		// The last mount on a folder is the visible one.
-		if f := strings.Fields(line); len(f) >= 4 && f[1] == dir {
+		// The last mount on a mount point is the visible one.
+		if f := strings.Fields(line); len(f) >= 4 && f[1] == mountPoint {
 			ro = slices.Contains(strings.Split(f[3], ","), "ro")
 		}
 	}

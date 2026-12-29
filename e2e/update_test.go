@@ -605,12 +605,14 @@ func TestOSUpdatesCanWriteTheBootPartitionAndLargeTemporaryFiles(t *testing.T) {
 	b := installedBox(t)
 	writeFile(t, b.proc, readOnlyMounts, 0o644)
 	dir := filepath.Dir(b.root)
+	// apt writes to the log of mount too, which shows the order.
 	writeFile(t, b.apt, "#!/bin/sh\necho apt >>"+dir+"/mount.log\ntouch \"$TMPDIR/x\" && echo \"$TMPDIR\" >>"+dir+"/tmpdirs\n", 0o755)
 	r := newRelease(t, "v2", nil)
 	if out, err := b.run("update", "-url", r.srv.URL, "-os-updates"); err != nil {
 		t.Fatal(err, out)
 	}
-	want := "-o remount,rw /\n-o remount,rw /boot/firmware\napt\napt\n-o remount,ro /boot/firmware\n-o remount,ro /\n"
+	const apt = "-o remount,rw /boot/firmware\napt\n-o remount,ro /boot/firmware\n"
+	want := "-o remount,rw /\n" + apt + apt + "-o remount,ro /\n"
 	if got := b.log("mount.log"); got != want {
 		t.Errorf("calls = %q, want %q", got, want)
 	}

@@ -61,7 +61,7 @@ The default pins are those of the box measured in the [boot test](boot-test.md).
 - **A card that needs an overlay** (most I2S boards): give the overlay with its parameters and the card's ALSA ID, for example `--sound-overlay iqaudio-dacplus,unmute_amp --sound-card IQaudIODAC`. The script writes `dtoverlay=…` into `config.txt` and doesn't set up the MAX98357A.
 - **A card that already works** (USB sound card, the headphone jack): give only `--sound-card Headphones`. The script adds no sound overlay and leaves the sound setup of the system alone.
 
-Find the ALSA ID with `cat /proc/asound/cards`: it is the word in square brackets, such as `[Headphones]`. If the card needs an overlay, add it by hand to `/boot/firmware/config.txt` and reboot first, then read the list. The overlays and their parameters are described in `/boot/firmware/overlays/README`. Then run the script with the overlay and the ID.
+Find the ALSA ID with `cat /proc/asound/cards`: it is the word in square brackets, such as `[Headphones]`. If the card needs an overlay, add it by hand to `/boot/firmware/config.txt` and reboot first, then read the list. On an installed box, [make the boot partition writable](#the-read-only-system) for that. The overlays and their parameters are described in `/boot/firmware/overlays/README`. Then run the script with the overlay and the ID.
 
 Only the pins of the tested box's HAT (GPIO 18 to 21 and the amplifier pin) are refused for the reader. For another sound card, check in its overlay which pins it takes. Running the script again with other sound options replaces the earlier setup. Use `--dry-run` to see the result first.
 
@@ -161,7 +161,7 @@ sudo sync
 sudo mount -o remount,ro /
 ```
 
-If the last command says `mount point is busy`, restart the box: `sudo reboot`. A restart always makes the system read-only again. The boot partition is separate: use `/boot/firmware` instead of `/`. For OS updates, use `sudo phoniego update --os-updates`, which takes care of both.
+If the last command says `mount point is busy`, restart the box: `sudo reboot`. A restart always makes the system read-only again. The boot partition is separate: use `/boot/firmware` instead of `/`. For OS updates, use `sudo phoniego update --os-updates`, which takes care of both. If they were interrupted and apt then asks for `dpkg --configure -a`, [run the install script again](#running-the-script-again): it does that with enough space.
 
 ### Changing the Wi-Fi
 

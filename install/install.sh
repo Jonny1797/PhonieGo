@@ -210,6 +210,10 @@ install_packages() {
     # On the first boot, cloud-init may still be installing packages.
     ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null || true
     export DEBIAN_FRONTEND=noninteractive
+    # On a read-only system, /var/tmp is in memory and too small to build an initramfs.
+    export TMPDIR=/var/cache/phoniego-apt
+    rm -rf $TMPDIR
+    install -d -m 1777 $TMPDIR
     # Finishes an earlier run that was interrupted here.
     dpkg --configure -a
     # A fresh system may be updating its package lists by itself right now.
@@ -222,6 +226,8 @@ install_packages() {
     local packages
     mapfile -t packages <"$tmp/mpd/runtime-packages.txt"
     apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon
+    rm -rf $TMPDIR
+    unset TMPDIR
 }
 
 # put installs a file so that a power cut leaves the old or the new one.
@@ -310,9 +316,6 @@ install_programs() {
 
     new_service
     put 644 "$tmp/phoniego.service" /etc/systemd/system/phoniego.service
-    # Only now, because the service of older versions relied on fstab.
-    new_fstab
-    put 644 "$tmp/fstab" "$fstab"
     systemctl daemon-reload
     systemctl enable phoniego.service
 }
@@ -365,6 +368,11 @@ prepare_read_only() {
     # NetworkManager writes the DNS servers of the current network here. It
     # leaves a link to its own file alone.
     [ ! -e /run/NetworkManager/resolv.conf ] || link /run/NetworkManager/resolv.conf /etc/resolv.conf
+    # Last, so that an interrupted installation doesn't leave a box that is
+    # read-only but not prepared for it.
+    new_fstab
+    put 644 "$tmp/fstab" "$fstab"
+    systemctl daemon-reload
 }
 
 # new_config puts the config.txt with our block replaced into $tmp/config.txt,
