@@ -65,6 +65,14 @@ jobs:
         with:
           name: mpd
           path: dist
+      # A release needs an entry in CHANGELOG.md, a pre-release has none.
+      - name: Take the release notes from the changelog
+        run: |
+          case $GITHUB_REF_NAME in *-*) exit 0 ;; esac
+          awk -v heading="## [${GITHUB_REF_NAME#v}]" '
+            /^## / || /^\[[^]]+\]: / { found = index($0, heading) == 1; next }
+            found' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no entry for $GITHUB_REF_NAME"; exit 1; }
       - name: Build PhonieGo
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" \
@@ -73,6 +81,8 @@ jobs:
       - name: Publish
         run: |
           (cd dist && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS .)
-          flags=()
-          case $GITHUB_REF_NAME in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${flags[@]}" dist/*
+          case $GITHUB_REF_NAME in
+            *-*) flags=(--prerelease --generate-notes) ;;
+            *) flags=(--notes-file notes.md) ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" dist/*
