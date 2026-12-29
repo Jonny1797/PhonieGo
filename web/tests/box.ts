@@ -1,13 +1,16 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, type Page } from '@playwright/test'
 
 export interface RunningBox { url: string; data: string; music: string; stop(): void }
 
+/** Runs the program as an installed box of this version, looking for releases at releaseUrl. */
+export interface Installed { version: string; previous?: string; releaseUrl: string }
+
 /** Builds and starts the whole program with a real MPD (silent) and two 20 s songs in the folder Story. */
-export async function startBox(settings = '{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}'): Promise<RunningBox> {
+export async function startBox(settings = '{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}', installed?: Installed): Promise<RunningBox> {
   const dir = mkdtempSync(join(tmpdir(), 'phoniego-web-'))
   const data = join(dir, 'data'), music = join(dir, 'music')
   mkdirSync(data); mkdirSync(join(music, 'Story'), { recursive: true })
@@ -17,9 +20,20 @@ export async function startBox(settings = '{"version":1,"startup_volume":30,"max
   }
   writeFileSync(join(data, 'settings.json'), settings)
   const root = resolve(import.meta.dirname, '../..')
-  const bin = join(dir, 'phoniego')
+  // An installed program lies in releases/<version> of the program folder.
+  const app = join(dir, 'app')
+  const bin = installed ? join(app, 'releases', installed.version, 'phoniego') : join(dir, 'phoniego')
   execFileSync('go', ['build', '-o', bin, './cmd/phoniego'], { cwd: root })
-  const child: ChildProcess = spawn(bin, ['-data', data, '-music', music, '-listen', '127.0.0.1:0'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const args = ['-data', data, '-music', music, '-listen', '127.0.0.1:0']
+  if (installed) {
+    symlinkSync(`releases/${installed.version}`, join(app, 'current'))
+    if (installed.previous) {
+      mkdirSync(join(app, 'releases', installed.previous))
+      symlinkSync(`releases/${installed.previous}`, join(app, 'previous'))
+    }
+    args.push('-release-url', installed.releaseUrl)
+  }
+  const child: ChildProcess = spawn(bin, args, { stdio: ['ignore', 'pipe', 'inherit'] })
   const url = await new Promise<string>((ok, fail) => {
     child.stdout!.once('data', (d) => ok(String(d).split(/\s+/)[2]))
     child.once('exit', () => fail(new Error('the program ended')))

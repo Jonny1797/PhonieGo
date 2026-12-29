@@ -142,6 +142,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .settings .check { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 .settings .seg { margin: 0; }
 .settings .seg button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+.settings .software p { margin: 0; overflow-wrap: anywhere; }
+.settings .software [role='status'] { display: grid; gap: 6px; justify-items: start; }
 .settings .btn { display: inline-block; text-align: center; text-decoration: none; justify-self: start; color: inherit; }
 .settings .problem { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--danger); background: var(--surface); display: grid; gap: 6px; overflow-wrap: anywhere; }
 .settings .problem code { font-size: 14px; white-space: pre-wrap; }

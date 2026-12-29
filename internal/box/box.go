@@ -79,6 +79,8 @@ type State struct {
 	PinSet bool `json:"pin_set"`
 	// Assign is set while a card is being assigned from the web UI.
 	Assign *AssignState `json:"assign"`
+	// Update is what the web UI shows about the box's software.
+	Update UpdateState `json:"update"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
@@ -120,6 +122,9 @@ type Config struct {
 	Library       *library.Library
 	Clock         hw.Clock
 	Power         hw.Power
+
+	// Update is what the state says about the software.
+	Update UpdateState
 
 	// WaitForSound returns when the sound card can play. The box handles no
 	// events before that, but its state can already be read.
@@ -249,6 +254,7 @@ func New(cfg Config) (*Box, error) {
 	b.state.StartupSound = cfg.Settings.StartupSound
 	b.state.Language = cfg.Settings.Language
 	b.state.PinSet = cfg.Settings.PinHash != ""
+	b.state.Update = cfg.Update
 	b.idleSince = cfg.Clock.Now()
 	b.refresh()
 	return b, nil

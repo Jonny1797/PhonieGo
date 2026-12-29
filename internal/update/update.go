@@ -241,10 +241,10 @@ func (c *Config) download(tmp string) (version, binary, mpdArchive string, err e
 		if strings.Contains(name, "/") {
 			continue
 		}
+		v, isPhoniego := versionOf(name)
 		switch {
-		case strings.HasPrefix(name, "phoniego-") && strings.HasSuffix(name, "_linux_arm64"):
-			binary = name
-			version = strings.TrimSuffix(strings.TrimPrefix(name, "phoniego-"), "_linux_arm64")
+		case isPhoniego:
+			binary, version = name, v
 		case strings.HasPrefix(name, "mpd-") && strings.HasSuffix(name, "_linux_arm64.tar.xz"):
 			mpdArchive = name
 		default:
