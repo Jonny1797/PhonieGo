@@ -1,6 +1,6 @@
 # PhonieGo: idea
 
-Status: design decided, 2026-12-27. Only the throwaway [boot test](boot-test.md) and [web UI prototype](https://github.com/Jonny1797/PhonieGo/tree/prototype/web-ui/prototype/web-ui) are built.
+Status, 2026-12-28: the first version is being built, following the [spec](https://github.com/Jonny1797/PhonieGo/issues/1) and its tickets. This document gives the reasons and describes the later features.
 Everything under [Behaviour](#behaviour), [Scope](#scope) and [Technical direction](#technical-direction) is decided by the owner. Terms are defined in the [glossary](../GLOSSARY.md).
 
 ## What and why
@@ -68,11 +68,12 @@ Children use the cards and buttons, adults use the web UI.
 - There are no default buttons. The number of buttons, their pins and their commands are all settings. A box without buttons works too.
 - A single button or a button combination can have one command for a short press and another for a long press, with a configurable duration. Example: holding two buttons shuts the box down.
 - When a combination is pressed, the commands of its individual buttons don't run. A button that is part of a combination therefore acts on release.
-- Commands: play/pause, next, previous, volume up, volume down, shutdown. The sleep timer comes later. Cards can use the same commands.
+- Commands: play/pause, next, previous, volume up, volume down, shutdown. The [sleep timer](#sleep-timer) comes later. Cards can use the same commands.
 - "Previous" restarts the song if it is more than 3 seconds in or the first one. "Next" on the last song does nothing.
 - Volume buttons repeat while held if they have no long-press command.
 - Pins used by the HAT or the card reader are refused with a clear error.
-- The first version is configured in the settings file, later also in the web UI.
+- The first version is configured in the settings file.
+- Later, buttons can also be defined in the web UI: tap "Add button" and press the real button, and the box detects its pin. The pin can also be typed by hand. Changes apply immediately, without a restart.
 
 ### Playback and volume
 
@@ -86,6 +87,15 @@ Children use the cards and buttons, adults use the web UI.
 
 - A normal shutdown, then power off, from the web UI, a button or a card. A short sound confirms it, also when the box shuts down because it is idle.
 - The box shuts down when idle, by default after 30 minutes. The time can be changed or turned off. Every card, button or web UI action restarts it, and a running upload prevents the shutdown. An open web UI page alone doesn't count.
+
+### Sleep timer
+
+- The player in the web UI offers 15, 30, 45 and 60 minutes, shows the remaining time and can cancel the timer. This works without the PIN, like playback and volume.
+- Buttons and cards can use a "start sleep timer" command with its own duration. Using it again while the timer runs cancels the timer.
+- Pausing or changing cards doesn't stop the timer. Switching the box off clears it.
+- The music fades out over the last 30 seconds of the timer and then pauses. The volume then returns to its previous level. The box shuts down through the normal idle shutdown.
+- The card's resume position is saved from where the fade-out began.
+- Pressing a button or placing a card during the fade-out brings the volume back and cancels the timer.
 
 ### Web UI
 
@@ -111,6 +121,34 @@ Children use the cards and buttons, adults use the web UI.
 - The folder mirrors the server, including deletions. Nothing is deleted if the server is unreachable or suddenly appears empty, and a song that is playing is deleted only afterwards.
 - It runs a few minutes after startup, then every few hours, and on demand with a "Sync now" button. A running sync delays the idle shutdown by at most an hour.
 - Upload and sync run in the background and never delay startup or interrupt playback.
+- It is off by default. The Nextcloud address, folder, user name and an app password are entered in the web UI settings, behind the PIN if one is set.
+- The app password is stored readable on the SD card, because the box has to use it on its own. The web UI never shows it again. A separate Nextcloud user who can only read the music folder is recommended.
+- The sync waits until the time is set over the network. The Pi doesn't know the time after power-on, and HTTPS certificates could be rejected.
+- When storage is nearly full, the sync stops before the same limit as uploads and keeps what it has already copied. The web UI shows a message.
+- Unsupported files are skipped, and the web UI shows how many. Cover images are copied.
+- A song only appears in the library once it is completely downloaded.
+- If the server deletes music that a card uses, the card is marked as broken.
+- The settings show the last successful sync and any error.
+
+### Wi-Fi setup and hotspot
+
+- By default, a box opens its own hotspot when no known Wi-Fi is nearby, so that the web UI can be reached. The hotspot can be turned off in the settings.
+- It opens if no known Wi-Fi is found within about a minute of startup, or if the connection is lost for several minutes. It never delays startup, cards or buttons.
+- Each box gets its own random hotspot password during installation. The install script shows it, and it can be changed in the settings.
+- The hotspot closes after 10 minutes with no device connected, to save the power bank. It opens again at the next start.
+- The box looks for a known Wi-Fi when the hotspot closes, and then every few minutes. It doesn't look while the hotspot is open, because the Pi has only one Wi-Fi radio and searching could interrupt the hotspot.
+- If a newly entered Wi-Fi doesn't work, the hotspot opens again and the web UI shows the error.
+- Wi-Fi logins are kept on the data partition, so that the system can stay read-only.
+
+### Home Assistant
+
+- The box connects to an MQTT broker and announces itself through MQTT discovery, so Home Assistant adds it automatically. There is no separate Home Assistant integration to maintain.
+- It appears as individual controls, not as one media player: playback buttons, volume, current song, sleep timer and shutdown. They show as unavailable when the box is off or has no Wi-Fi.
+- It is off by default. The broker's address, user name and password are entered in the web UI settings, behind the PIN if one is set.
+- The maximum volume applies here too.
+- An action from Home Assistant restarts the idle time, like one from the web UI. Being connected alone doesn't count.
+- The box never waits for the broker. Startup, cards and buttons work without it.
+- Home Assistant can't start particular music at first. Choosing a folder or album could come later.
 
 ### System
 
@@ -119,16 +157,24 @@ Children use the cards and buttons, adults use the web UI.
 - Updates are one command over SSH, `phoniego update`: it downloads and checks the latest GitHub release, makes the system writable, installs the new PhonieGo and MPD, optionally runs the OS updates, and restarts. If the new version doesn't start properly, it goes back to the previous one. Going back by hand is a separate command. OS updates can't be undone.
 - If the settings file is invalid after a hand edit, the box starts with the last working settings and shows the error in the web UI. The edited file is kept.
 - Logs are kept in memory only. The web UI can download the current log.
-- Wi-Fi can be set up in the web UI. A box without a working Wi-Fi connection opens its own hotspot, so that the web UI can be reached. Until this exists, Wi-Fi is changed over SSH.
+- Wi-Fi can be set up in the web UI, see [Wi-Fi setup and hotspot](#wi-fi-setup-and-hotspot). Until this exists, Wi-Fi is changed over SSH.
 - No migration of existing cards or settings.
 
 ## Scope
 
 **First version:** local music, card reader with both card modes, buttons and combinations, volume limit, resume, per-card play options, idle shutdown, the web UI with PIN and in German and English, the install script, the update command, and the read-only system. The switch to read-only comes late, because it slows down development on the box.
 
-**Next:** Wi-Fi setup in the web UI with a fallback hotspot, WebDAV sync, sleep timer, defining buttons in the web UI.
+**Later:**
 
-**Nice to have:** web radio and podcasts, updates from the web UI, our own ready-to-flash SD card image.
+- Sleep timer
+- Defining buttons in the web UI
+- [Wi-Fi setup](#wi-fi-setup-and-hotspot) in the web UI with a fallback hotspot
+- [WebDAV sync](#webdav-sync)
+- Controlling the box from [Home Assistant](#home-assistant)
+- Web radio and podcasts
+- Updates from the web UI
+- Our own ready-to-flash SD card image
+- USB card readers that act like a keyboard, see [#33](https://github.com/Jonny1797/PhonieGo/issues/33)
 
 **Not planned:** Bluetooth, Samba, Spotify, kiosk display, multiple readers, battery level.
 
@@ -183,4 +229,4 @@ The [prototype](https://github.com/Jonny1797/PhonieGo/tree/prototype/web-ui/prot
 
 ## Next step
 
-The spec, based on this document and the prototype.
+Finish the open tickets of the [spec](https://github.com/Jonny1797/PhonieGo/issues/1), ending with the [release check on both boxes](https://github.com/Jonny1797/PhonieGo/issues/26). The later features get their own specs after that.
