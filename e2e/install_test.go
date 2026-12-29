@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // dryRun runs install/install.sh --dry-run against a temporary boot folder
@@ -49,7 +50,7 @@ func TestInstallWithoutSoundOptionsSetsUpTheTestedBox(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dtparam=audio=on\n",
-		"# PhonieGo begin\n[all]\ndtparam=spi=on\ndtoverlay=max98357a,sdmode-pin=8\ndtoverlay=spi0-1cs,cs0_pin=7\ngpio=25=op,dh\n# PhonieGo end\n",
+		"# PhonieGo begin\n[all]\ndtparam=spi=on\ndtoverlay=max98357a,sdmode-pin=8\ndtoverlay=spi0-1cs,cs0_pin=7\ngpio=25=op,dh\ndtoverlay=disable-bt\ndisable_splash=1\nboot_delay=0\n# PhonieGo end\n",
 		"sound card: MAX98357A\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -163,9 +164,11 @@ func TestInstallTrimsTheBoot(t *testing.T) {
 		"\nsnd_soc_bcm2835_i2s\nsnd_soc_max98357a\nsnd_soc_simple_card\nspi_bcm2835\nspidev\n",
 		"rpi-swap-generator",
 		"NetworkManager-wait-online",
-		// The boot test found that turning these off made booting slower.
-		"\ndtparam=audio=on\n",
-		"\ndtoverlay=vc4-kms-v3d\n",
+		"\n#PhonieGo off# dtparam=audio=on\n",
+		"\n#PhonieGo off# camera_auto_detect=1\n",
+		"\n#PhonieGo off# display_auto_detect=1\n",
+		"\n#PhonieGo off# dtoverlay=vc4-kms-v3d\n",
+		"\narm_boost=1\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -180,7 +183,7 @@ func TestInstallLoadsOnlyTheReadersDriversEarlyForAnotherSoundCard(t *testing.T)
 	}
 }
 
-func TestInstallCanTurnUnusedHardwareOffAndOnAgain(t *testing.T) {
+func TestInstallCanLeaveUnusedHardwareOn(t *testing.T) {
 	section := func(out, name string) string {
 		_, rest, ok := strings.Cut(out, "/"+name+"\n")
 		if !ok {
@@ -189,29 +192,78 @@ func TestInstallCanTurnUnusedHardwareOffAndOnAgain(t *testing.T) {
 		body, _, _ := strings.Cut(rest, "\n== ")
 		return body + "\n"
 	}
-	off := dryRunCmdline(t, stockConfig, stockCmdline, "--hardware-off")
-	config := section(off, "config.txt")
-	for _, want := range []string{"#PhonieGo off# dtparam=audio=on\n", "#PhonieGo off# camera_auto_detect=1\n",
-		"#PhonieGo off# display_auto_detect=1\n", "#PhonieGo off# dtoverlay=vc4-kms-v3d\n", "\ndtoverlay=disable-bt\n", "\narm_boost=1\n"} {
-		if !strings.Contains(config, want) {
-			t.Errorf("config.txt lacks %q:\n%s", want, config)
+	off := dryRunCmdline(t, stockConfig, stockCmdline)
+	// Also when an earlier run has turned it off.
+	for name, config := range map[string]string{"fresh": stockConfig, "turned off before": section(off, "config.txt")} {
+		on := section(dryRunCmdline(t, config, section(off, "cmdline.txt"), "--hardware-on"), "config.txt")
+		for _, line := range strings.Split(strings.TrimSpace(stockConfig), "\n") {
+			if line != "auto_initramfs=1" && !strings.Contains("\n"+on, "\n"+line+"\n") {
+				t.Errorf("%s: config.txt lacks %q:\n%s", name, line, on)
+			}
+		}
+		if strings.Contains(on, "disable-bt") {
+			t.Errorf("%s: Bluetooth is off:\n%s", name, on)
 		}
 	}
-
-	// Without the option, the second run gives what a first run would have.
-	again := dryRunCmdline(t, config, section(off, "cmdline.txt"))
-	fresh := dryRunCmdline(t, stockConfig, stockCmdline)
-	for _, f := range []string{"config.txt", "cmdline.txt"} {
-		if section(again, f) != section(fresh, f) {
-			t.Errorf("%s after switching back:\n%s\nwant:\n%s", f, section(again, f), section(fresh, f))
-		}
+	if again := dryRunCmdline(t, section(off, "config.txt"), section(off, "cmdline.txt")); section(again, "config.txt") != section(off, "config.txt") ||
+		section(again, "cmdline.txt") != section(off, "cmdline.txt") {
+		t.Errorf("a second run changes the result:\n%s", again)
 	}
 }
 
 func TestInstallKeepsTheOnboardSoundItIsToldToUse(t *testing.T) {
-	out, ok := dryRun(t, stockConfig, "--hardware-off", "--sound-card", "Headphones")
-	if ok || !strings.Contains(out, "--hardware-off") {
-		t.Errorf("turning off the sound card in use should be refused:\n%s", out)
+	out := dryRunCmdline(t, stockConfig, stockCmdline, "--sound-card", "Headphones")
+	if !strings.Contains(out, "\ndtparam=audio=on\n") {
+		t.Errorf("the sound card in use is turned off:\n%s", out)
+	}
+}
+
+// waitCommand is the command that holds back the drivers of the other
+// hardware, empty if they aren't held back.
+func waitCommand(out string) string {
+	_, rest, _ := strings.Cut(out, "ExecStartPre=-/usr/bin/timeout 10 /bin/sh -c '")
+	command, _, _ := strings.Cut(rest, "'\n")
+	return command
+}
+
+func TestOtherDriversLoadAfterTheStartupSound(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	_, rest, _ := strings.Cut(out, "Environment=PHONIEGO_STARTED_FILE=")
+	started, _, _ := strings.Cut(rest, "\n")
+	command := waitCommand(out)
+	if started == "" || !strings.Contains(command, started) {
+		t.Fatalf("nothing waits for the program's file:\n%s", out)
+	}
+	file := filepath.Join(t.TempDir(), "started")
+	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(command, started, file))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+		t.Fatal("it doesn't wait")
+	case <-time.After(300 * time.Millisecond):
+	}
+	writeFile(t, file, "", 0o644)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("it still waits after the startup sound")
+	}
+}
+
+// Another sound card may need the drivers that are held back.
+func TestDriversAreNotHeldBackForAnotherSoundCard(t *testing.T) {
+	for _, args := range [][]string{{"--sound-card", "Headphones"}, {"--sound-card", "X", "--sound-overlay", "hifiberry-dac"}} {
+		if out := dryRunCmdline(t, stockConfig, stockCmdline, args...); waitCommand(out) != "" {
+			t.Errorf("%v: the drivers are held back:\n%s", args, out)
+		}
 	}
 }
 

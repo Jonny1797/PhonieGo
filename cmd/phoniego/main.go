@@ -61,7 +61,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
-		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, SoundRoot: *soundRoot, PowerOff: *powerOff, MinFreeMB: *minFree, Log: logs},
+		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, SoundRoot: *soundRoot,
+		// Not a flag: the service of a newer version must also start an older program.
+		StartedFile: os.Getenv("PHONIEGO_STARTED_FILE"),
+		PowerOff:    *powerOff, MinFreeMB: *minFree, Log: logs},
 		func(addr string) {
 			note := ""
 			if *spi == "" {

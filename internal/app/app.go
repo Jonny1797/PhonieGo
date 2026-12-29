@@ -57,6 +57,9 @@ type Options struct {
 	// SoundRoot is the folder that holds the sound card's /proc and /dev.
 	// Empty: "/". Tests use another one.
 	SoundRoot string
+	// StartedFile is created once the startup sound plays, or won't. The rest
+	// of the system waits for it. Empty: none.
+	StartedFile string
 	// GPIO is the GPIO chip that the buttons are read from, such as
 	// /dev/gpiochip0. Empty: the buttons are simulated on the developer page
 	// (only with a simulated reader).
@@ -110,8 +113,20 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return err
 	}
 	defer evConn.Close()
-	if _, err := cmdConn.Do("update"); err != nil {
-		return fmt.Errorf("scan music folder: %w", err)
+	// started does what would delay the startup sound: it scans the music
+	// folder and lets the rest of the system start.
+	started := func() {
+		if _, err := cmdConn.Do("update"); err != nil && ctx.Err() == nil {
+			log.Printf("scan music folder: %v", err)
+		}
+		if o.StartedFile != "" {
+			if err := os.WriteFile(o.StartedFile, nil, 0o644); err != nil {
+				log.Print(err)
+			}
+		}
+	}
+	if o.SoundCard == "" {
+		started()
 	}
 
 	usedPins := o.UsedPins
@@ -173,11 +188,18 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		card := hw.SoundCard{ID: o.SoundCard, Root: cmp.Or(o.SoundRoot, "/")}
 		if err := card.Wait(ctx, soundCardTimeout); err != nil {
 			log.Print(err)
+			started()
 			return
 		}
-		if cfg.StartupSound {
-			go logStartupTime(ctx, card, programStart, mpdReady, hw.SinceKernelStart())
+		if !cfg.StartupSound {
+			started()
+			return
 		}
+		cardReady := hw.SinceKernelStart()
+		go func() {
+			logStartupTime(ctx, card, programStart, mpdReady, cardReady)
+			started()
+		}()
 	}
 	lib := library.New(cmdConn)
 	coverConn, err := dialRetry(socket)

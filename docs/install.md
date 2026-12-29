@@ -49,7 +49,7 @@ curl -fsSL https://github.com/Jonny1797/PhonieGo/releases/download/v1.2.3-rc.1/i
 | `--reader-reset-pin` | `25` | GPIO of the reader's reset |
 | `--sound-card` | | ALSA ID of another sound card, see [Another sound card](#another-sound-card). Without it, the tested box's amplifier is set up. |
 | `--sound-overlay` | | Device tree overlay of that sound card, with its parameters. Needs `--sound-card`. |
-| `--hardware-off` | | Turn off HDMI, onboard audio, Bluetooth and camera detection, to [measure](boot-time.md) whether that starts faster |
+| `--hardware-on` | | Leave HDMI, onboard audio, Bluetooth and camera detection on, for example to connect a screen. The box then [starts more slowly](boot-time.md). They also stay on with `--sound-card` without `--sound-overlay`. |
 | `--version` | latest release | Release to install |
 | `--files` | | Folder with the files of a release, to use instead of downloading them |
 | `--dry-run` | | Check the options and show what would be configured, changing nothing |
@@ -159,7 +159,7 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 | `/etc/systemd/system/phoniego.service` | mounts the data partition and starts PhonieGo, which starts MPD. The partition isn't in `/etc/fstab`, because [that is slower](boot-time.md#data-partition) |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
 
-The script also makes the box [start faster](boot-time.md): it changes `/boot/firmware/cmdline.txt`, puts `#PhonieGo off#` before lines of `config.txt`, loads drivers through `/etc/modules-load.d/phoniego.conf`, and turns off swap, some systemd generators and services that a box doesn't need, Bluetooth's among them.
+The script also makes the box [start faster](boot-time.md): it changes `/boot/firmware/cmdline.txt`, puts `#PhonieGo off#` before lines of `config.txt`, loads drivers through `/etc/modules-load.d/phoniego.conf`, and turns off swap, HDMI, onboard audio, Bluetooth, camera detection, and some systemd generators and services that a box doesn't need. With the tested box's amplifier, the drivers of other hardware, such as Wi-Fi, load only once the startup sound plays, so the web UI can be reached a little later.
 
 The script also turns off cloud-init, which would otherwise set the name from Raspberry Pi Imager again. Changes to the Imager's files on the SD card therefore have no effect after the installation.
 

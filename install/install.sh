@@ -14,8 +14,8 @@ Usage: install.sh [options]   (as root)
                            hifiberry-dac or iqaudio-dacplus,unmute_amp. Needs --sound-card
   --reader-cs-pin GPIO     chip select of the card reader (default: 7)
   --reader-reset-pin GPIO  reset of the card reader (default: 25)
-  --hardware-off           turn off HDMI, onboard audio, Bluetooth and camera detection, to measure whether that
-                           starts faster. Run the script again without it to undo this
+  --hardware-on            leave HDMI, onboard audio, Bluetooth and camera detection on. The box then starts more
+                           slowly. They also stay on with --sound-card without --sound-overlay
   --version TAG            release to install, such as v1.2.3 (default: the latest)
   --files FOLDER           install the release files in this folder instead of downloading them
   --dry-run                check the options and show what would be configured, changing nothing
@@ -27,6 +27,7 @@ repo=https://github.com/Jonny1797/PhonieGo
 app=/opt/phoniego
 data=/data
 label='phoniego-data'
+started_file=/run/phoniego-started # exists once the startup sound plays
 boot=${PHONIEGO_BOOT:-/boot/firmware} # the variable is for the tests
 config=$boot/config.txt
 cmdline=$boot/cmdline.txt
@@ -45,12 +46,12 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 step() { echo "== $*"; }
 
 parse_options() {
-    name=phoniego amp=8 cs=7 reset=25 version='' files='' sound_card='' sound_overlay='' amp_given='' dry_run='' hardware_off=''
+    name=phoniego amp=8 cs=7 reset=25 version='' files='' sound_card='' sound_overlay='' amp_given='' dry_run='' hardware_off=1
     while [ $# -gt 0 ]; do
         case $1 in
             -h | --help) usage; exit 0 ;;
             --dry-run) dry_run=1; shift; continue ;;
-            --hardware-off) hardware_off=1; shift; continue ;;
+            --hardware-on) hardware_off=''; shift; continue ;;
             --name | --amp-pin | --reader-cs-pin | --reader-reset-pin | --version | --files | \
                 --sound-card | --sound-overlay)
                 [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value" ;;
@@ -79,8 +80,8 @@ parse_options() {
     [ -z "$sound_card" ] || [ -z "$amp_given" ] ||
         die "--amp-pin is the amplifier of the tested box and makes no sense with --sound-card"
 
-    [ -z "$hardware_off" ] || [ -z "$sound_card" ] || [ -n "$sound_overlay" ] ||
-        die "--hardware-off could turn off the sound card $sound_card, which has no overlay of its own"
+    # A sound card without an overlay may be the onboard audio or HDMI.
+    [ -z "$sound_card" ] || [ -n "$sound_overlay" ] || hardware_off=''
 
     # Only the HAT of the tested box is known to use pins. Another sound card is
     # the owner's business: its overlay says which pins it takes.
@@ -247,6 +248,7 @@ Before=shutdown.target
 StartLimitIntervalSec=0
 
 [Service]
+Environment=PHONIEGO_STARTED_FILE=$started_file
 ExecStartPre=/bin/sh -c '$mount_data'
 # Repairing the partition may take long.
 TimeoutStartSec=infinity
@@ -256,6 +258,16 @@ RestartSec=1
 
 [Install]
 WantedBy=sysinit.target
+EOF
+}
+
+# new_wait puts a setting for systemd-udev-trigger.service into $tmp/wait.conf.
+# That service loads the drivers of all hardware, such as Wi-Fi and video, which
+# would slow down the startup sound. If PhonieGo fails, it waits for 10 s.
+new_wait() {
+    cat >"$tmp/wait.conf" <<EOF
+[Service]
+ExecStartPre=-/usr/bin/timeout 10 /bin/sh -c 'until [ -e $started_file ]; do sleep 0.1; done'
 EOF
 }
 
@@ -353,7 +365,15 @@ set_hardware() {
 }
 
 trim_boot() {
-    local unit
+    local unit wait_dir=/etc/systemd/system/systemd-udev-trigger.service.d
+    # Another sound card may need the drivers that would wait.
+    if [ -z "$sound_card" ]; then
+        new_wait
+        mkdir -p $wait_dir
+        put 644 "$tmp/wait.conf" $wait_dir/phoniego.conf
+    else
+        rm -f $wait_dir/phoniego.conf
+    fi
     mkdir -p /etc/systemd/system-generators
     for unit in "${trim_generators[@]}"; do
         ln -sfn /dev/null "/etc/systemd/system-generators/$unit"
@@ -389,6 +409,7 @@ main() {
         new_service
         echo "== phoniego.service"
         cat "$tmp/phoniego.service"
+        [ -n "$sound_card" ] || { new_wait; echo "== systemd-udev-trigger.service"; cat "$tmp/wait.conf"; }
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return

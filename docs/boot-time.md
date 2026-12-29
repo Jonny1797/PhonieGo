@@ -22,7 +22,14 @@ startup sound playing 5.22 s after kernel start (program 4.83, MPD 5.14, sound c
 
 `install/install.sh` applies the trims of the boot test: no initramfs, no swap, cloud-init and unused systemd generators and services off, sound and reader drivers loaded early, no serial console and few kernel messages. `--dry-run` lists them. A box that was installed before needs the script run again, because `phoniego update` doesn't change the system.
 
-Turning off HDMI, onboard audio, Bluetooth and camera detection made booting slower in the boot test, but it helps on the final system (see [Results](#results)). It is an option of the install script, `--hardware-off`. Running the script again without it undoes this. (The Bluetooth service stays off either way.)
+HDMI, onboard audio, Bluetooth and camera detection are off too. That made booting slower in the boot test, but it helps on the final system (see [Results](#results)). Run the script with `--hardware-on` to leave them on. (The Bluetooth service stays off either way.)
+
+## After the startup sound
+
+Two things wait until the startup sound plays, because they would slow it down:
+
+- **The scan of the music folder.** Music that was copied over SSH shows up a little later. On its very first start, MPD scans at once.
+- **The drivers of other hardware**, such as Wi-Fi and video. PhonieGo creates `/run/phoniego-started`, and `systemd-udev-trigger.service` waits for that file, for at most 10 s. The drivers of the sound card and the card reader don't wait: `/etc/modules-load.d/phoniego.conf` loads them. With `--sound-card`, nothing waits, because that card may need one of the other drivers.
 
 ## Data partition
 
@@ -30,7 +37,7 @@ Turning off HDMI, onboard audio, Bluetooth and camera detection made booting slo
 
 ## Results
 
-Measured on 2026-12-29 on a Raspberry Pi 3A+ with the Loud HAT, kernel 6.18, 56 files with 140 MB of music, and `--hardware-off`. **The median is 6.88 s, within the 7 s, but with only 0.12 s to spare.** Seconds from kernel start, five cold boots:
+Measured on 2026-12-29 on a Raspberry Pi 3A+ with the Loud HAT, kernel 6.18, 56 files with 140 MB of music, and HDMI, onboard audio, Bluetooth and camera detection off, **before anything waited for the startup sound**. **The median is 6.88 s, within the 7 s, but with only 0.12 s to spare.** Seconds from kernel start, five cold boots:
 
 | Milestone | Median | Worst |
 |---|---|---|
@@ -47,6 +54,6 @@ What the last steps brought, one boot each, so only roughly:
 |---|---|
 | Trims of the boot test, data partition in `/etc/fstab` (this boot also repaired the system partition after a power cut) | 9.67 s |
 | Data partition mounted by the service (system log saved to the SD card) | 8.54 s |
-| `--hardware-off` (log in memory again) | 6.87 s |
+| HDMI, onboard audio, Bluetooth and camera detection off (log in memory again) | 6.87 s |
 
-**Not covered: a large library.** On the running box, MPD was ready within 0.11 s with a database of 5,600 songs and 0.13 s with 11,200, read from memory. At boot, the database (1.8 and 3.6 MB) also has to come from the SD card, and the library is scanned while the startup sound is prepared. That could use up the margin.
+**Not covered: a large library.** On the running box, MPD was ready within 0.11 s with a database of 5,600 songs and 0.13 s with 11,200, read from memory. At boot, the database (1.8 and 3.6 MB) also has to come from the SD card, which could use up the margin.
