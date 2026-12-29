@@ -74,11 +74,10 @@ func (m *Manager) Progress() Progress {
 
 // read must be called with mu held.
 func (m *Manager) read() Progress {
-	p := Progress{Previous: m.Previous}
 	if !m.Available {
-		return p
+		return Progress{}
 	}
-	p.Previous = m.last.Previous
+	var p Progress
 	id := m.runID()
 	s, err := ReadStatus(m.StatusDir)
 	if err != nil {
@@ -96,8 +95,9 @@ func (m *Manager) read() Progress {
 	}
 	// While a run switches the links, the one read before stays.
 	if p.Operation == nil {
-		p.Previous, _ = target(m.Dir, "previous")
+		m.Previous, _ = target(m.Dir, "previous")
 	}
+	p.Previous = m.Previous
 	return p
 }
 

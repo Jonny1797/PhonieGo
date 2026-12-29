@@ -198,7 +198,7 @@ func TestInstallingFromTheWebUIInstallsTheOfferedVersionAndKeepsEverything(t *te
 
 	// The new version answers, but the updater hasn't finished its check.
 	s = b.waitState("the new version", func(s state) bool { return s.Update.Version == "v2.0.0" })
-	if s.Update.Result != nil || s.Update.Operation == nil || s.Update.Operation.Phase != "restarting" {
+	if s.Update.Result != nil || s.Update.Operation == nil || s.Update.Operation.Phase != "restarting" || s.Update.Previous != "v1" {
 		t.Fatalf("during the check: %+v", s.Update)
 	}
 	s = b.waitResult("updated")
