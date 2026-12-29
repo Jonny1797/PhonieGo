@@ -66,6 +66,8 @@ class Box {
   private receivedAt = 0
   /** The version of the box that this page came from. */
   private version = ''
+  /** The reload that waits until a version from before updating has kept running. */
+  private settling: ReturnType<typeof setTimeout> | undefined
   /** The cover of the current song as an object URL, or null if it has none. */
   cover = $state<string | null>(null)
   /** The colours of the player, from the cover. */
@@ -75,16 +77,21 @@ class Box {
   constructor() {
     const es = new EventSource('api/events')
     es.addEventListener('state', (e) => {
-      this.state = { ...empty, ...JSON.parse((e as MessageEvent).data) }
+      // A version from before updating sends no `update`: the last one stays.
+      const sent = JSON.parse((e as MessageEvent).data)
+      this.state = { ...empty, update: this.state.update, ...sent }
       this.receivedAt = performance.now()
-      this.reloadAfterUpdate()
+      this.reloadAfterUpdate(!sent.update)
       this.elapsed = this.state.elapsed
       useLanguage(this.state.language)
       this.loadCover(this.state.song?.file ?? null)
     })
     // The browser reconnects by itself and then gets the full state again.
     es.onopen = () => (this.connected = true)
-    es.onerror = () => (this.connected = false)
+    es.onerror = () => {
+      this.connected = false
+      this.stopSettling()
+    }
     setInterval(() => {
       if (this.state.playback === 'play') {
         const now = this.state.elapsed + (performance.now() - this.receivedAt) / 1000
@@ -96,12 +103,25 @@ class Box {
   /**
    * Loads the page of the new version after an update or going back. It waits
    * for the end of the run: a version that stops again would leave the browser
-   * with its own error page, which never reconnects.
+   * with its own error page, which never reconnects. A version from before
+   * updating can't say when the run ends, so it has to stay connected for
+   * longer than the updater checks it (5 s).
    */
-  private reloadAfterUpdate() {
+  private reloadAfterUpdate(older: boolean) {
+    if (older) {
+      // Without a version of its own, this page is the older one already.
+      if (this.version) this.settling ??= setTimeout(() => location.reload(), 10_000)
+      return
+    }
+    this.stopSettling()
     const { version, operation } = this.state.update
     this.version ||= version
     if (version !== this.version && !operation) location.reload()
+  }
+
+  private stopSettling() {
+    clearTimeout(this.settling)
+    this.settling = undefined
   }
 
   /**
