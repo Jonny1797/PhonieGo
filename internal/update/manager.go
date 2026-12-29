@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -60,8 +61,11 @@ type Manager struct {
 	Claim func() (done func(), ok bool)
 
 	starting sync.Mutex // one request starts the updater at a time
-	mu       sync.Mutex // guards last
+	mu       sync.Mutex // guards last and previous
 	last     Progress
+	// previous is the version to go back to, as last read while nothing ran:
+	// a run switches the links. Nil before the first read.
+	previous *string
 }
 
 // Checker looks for a release that is newer than the running version.
@@ -99,10 +103,11 @@ func (m *Manager) read() Progress {
 		}
 	}
 	// While a run switches the links, the one read before stays.
-	if p.Operation == nil {
-		m.Previous, _ = target(m.Dir, "previous")
+	if p.Operation == nil || m.previous == nil {
+		v, _ := target(m.Dir, "previous")
+		m.previous = &v
 	}
-	p.Previous = m.Previous
+	p.Previous = *m.previous
 	return p
 }
 
@@ -182,9 +187,6 @@ func (m *Manager) Rollback() error {
 
 // start runs "phoniego command" outside the service.
 func (m *Manager) start(command string, args ...string) error {
-	if !m.Available {
-		return ErrUnavailable
-	}
 	m.starting.Lock()
 	defer m.starting.Unlock()
 	busy, err := locked(m.StatusDir)
@@ -201,14 +203,26 @@ func (m *Manager) start(command string, args ...string) error {
 		}
 		defer done()
 	}
-	before := m.runID()
-	full := append([]string{command, "-dir", m.Dir, "-status-dir", m.StatusDir}, args...)
-	if err := m.Starter.Start(full...); err != nil {
+	// Tells the run of this request from one that was started over SSH.
+	request := strconv.FormatInt(time.Now().UnixNano(), 10)
+	full := append([]string{command, "-dir", m.Dir, "-status-dir", m.StatusDir, "-request", request}, args...)
+	cancel, err := m.Starter.Start(full...)
+	if err != nil {
 		return err
 	}
 	// Until the run is recorded, another request would start a second one.
-	for end := time.Now().Add(startTimeout); m.runID() == before; time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(startTimeout); ; time.Sleep(20 * time.Millisecond) {
+		if s, _ := readStatusFile(m.StatusDir); s != nil && s.Request == request {
+			break
+		}
+		if b, _ := os.ReadFile(filepath.Join(m.StatusDir, refusedFile)); string(b) == request {
+			return ErrRunning
+		}
 		if time.Now().After(end) {
+			// It must not start later, when an upload may be running.
+			if err := cancel(); err != nil {
+				return fmt.Errorf("the updater didn't start and can't be cancelled: %w", err)
+			}
 			return errors.New("the updater didn't start")
 		}
 	}
@@ -237,11 +251,7 @@ func (m *Manager) Dismiss() error {
 	if err != nil || s == nil || s.Result == "" {
 		return err
 	}
-	path := filepath.Join(m.StatusDir, dismissedFile)
-	if err := os.WriteFile(path+".new", []byte(id), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(path+".new", path); err != nil {
+	if err := writeReplacing(filepath.Join(m.StatusDir, dismissedFile), []byte(id)); err != nil {
 		return err
 	}
 	m.refresh()

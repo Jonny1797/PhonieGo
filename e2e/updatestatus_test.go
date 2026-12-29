@@ -282,3 +282,30 @@ func TestAKilledUpdaterCountsAsFailedAndLeavesTheLockFree(t *testing.T) {
 		t.Fatalf("no update after a killed one: %v\n%s", err, out)
 	}
 }
+
+func TestTheNextRunMakesTheSystemReadOnlyAgainAfterAKilledUpdater(t *testing.T) {
+	b := installedBox(t)
+	writeFile(t, b.proc, "/dev/mmcblk0p2 / ext4 ro,relatime 0 0\n", 0o644)
+	b.hold(b.apt)
+	b.block("v1")
+	r := newRelease(t, "v2", nil)
+	u := b.start("update", "-url", r.srv.URL, "-os-updates")
+	b.waitRecorded(update.Status{Operation: "update", From: "v1", To: "v2", Phase: "installing", Running: true})
+	if err := u.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	u.wait(t)
+	writeFile(t, b.proc, "/dev/mmcblk0p2 / ext4 rw,relatime 0 0\n", 0o644)
+
+	// Even a run that has nothing to do.
+	b.run("rollback")
+	want := "-o remount,rw /\n-o remount,ro /\n"
+	if got := b.log("mount.log"); got != want {
+		t.Errorf("mount calls = %q, want %q", got, want)
+	}
+	// Once: a system that someone else made writable stays so.
+	b.run("rollback")
+	if got := b.log("mount.log"); got != want {
+		t.Errorf("mount calls after another run = %q", got)
+	}
+}

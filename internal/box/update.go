@@ -30,10 +30,10 @@ func (b *Box) Updating() bool {
 	return b.state.Update.Operation != nil || b.cfg.UpdaterRunning != nil && b.cfg.UpdaterRunning()
 }
 
-// UpdateStarting claims the box for starting an update or going back, which is
+// ClaimUpdate claims the box for starting an update or going back, which is
 // refused (false) during an upload. The returned function gives the claim up:
 // from then on the running updater itself keeps uploads out.
-func (b *Box) UpdateStarting() (done func(), ok bool) {
+func (b *Box) ClaimUpdate() (done func(), ok bool) {
 	b.Do(func() {
 		if ok = b.uploads == 0; ok {
 			b.startingUpdate = true

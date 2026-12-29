@@ -57,7 +57,7 @@ Songs with the same album name and album artist in their metadata, regardless of
 _Avoid_: Using "album" for a folder
 
 **PIN**:
-An optional code of 4 to 8 digits with which an adult unlocks a browser to change cards, music, settings or shut the box down. Playback and volume never need it.
+An optional code of 4 to 8 digits with which an adult unlocks a browser to change cards, music or settings, to check for, install or undo updates, or to shut the box down. Playback and volume never need it.
 _Avoid_: Password, lock code
 
 **Folder**:
@@ -65,5 +65,5 @@ A directory of songs on the box, regardless of their metadata.
 _Avoid_: Album, playlist
 
 **Idle**:
-The state of a box on which nothing is playing, nobody is using a card, button or the web UI, and no upload is running. A card lying on the reader or an open web UI page doesn't count as use.
+The state of a box on which nothing is playing, nobody is using a card, button or the web UI, and no upload or update is running. A card lying on the reader or an open web UI page doesn't count as use.
 _Avoid_: Inactive, standby

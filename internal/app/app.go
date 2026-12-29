@@ -81,12 +81,11 @@ type Options struct {
 	// ReleaseURL is where a check looks for the latest release. Empty:
 	// update.DefaultBase.
 	ReleaseURL string
-	// StatusDir is the updater's folder of status, lock and output. Empty:
-	// update.DefaultStatusDir.
+	// StatusDir is the updater's folder of status, lock and output.
 	StatusDir string
-	// SystemdRun is the program that starts the updater outside the service.
-	// Empty: systemd-run.
-	SystemdRun string
+	// SystemdRun is the program that starts the updater outside the service,
+	// and Systemctl the one that cancels it if it doesn't start.
+	SystemdRun, Systemctl string
 	// Log keeps the end of the log for the web UI. Run adds it to the
 	// standard logger's output.
 	Log *logbuf.Buffer
@@ -215,14 +214,8 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		}()
 	}
 	installed := update.Installation(o.Program)
-	if o.SystemdRun == "" {
-		o.SystemdRun = "systemd-run"
-	}
-	if o.StatusDir == "" {
-		o.StatusDir = update.DefaultStatusDir
-	}
 	software := &update.Manager{Installed: installed, StatusDir: o.StatusDir, ReleaseURL: o.ReleaseURL,
-		Starter: update.SystemdRun{Program: o.SystemdRun, Exe: installed.Exe}}
+		Starter: update.SystemdRun{Program: o.SystemdRun, Systemctl: o.Systemctl, Exe: installed.Exe}}
 	progress := software.Progress()
 	lib := library.New(cmdConn)
 	coverConn, err := dialRetry(socket)
@@ -249,7 +242,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	go b.Run()
 	defer b.Close()
 	software.OnChange = func(p update.Progress) { b.Do(func() { b.SetUpdateProgress(p) }) }
-	software.Claim = b.UpdateStarting
+	software.Claim = b.ClaimUpdate
 	go software.Watch(ctx)
 
 	ln, err := net.Listen("tcp", o.Listen)

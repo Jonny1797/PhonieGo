@@ -46,6 +46,7 @@ type Config struct {
 	Mount      string        // default: mount
 	ProcMounts string        // default: /proc/mounts
 	StatusDir  string        // where progress is recorded, default: DefaultStatusDir
+	Request    string        // names the request of the web UI that started the run
 	Out        io.Writer
 
 	status Status
@@ -87,11 +88,9 @@ func (c *Config) update() error {
 		return fmt.Errorf("no installed version found in %s: %w", c.Dir, err)
 	}
 	// The download goes into the program folder, so it must be writable first.
-	restoreRO, err := c.makeWritable()
-	if err != nil {
+	if err := c.makeWritable(); err != nil {
 		return err
 	}
-	defer restoreRO()
 	tmp := filepath.Join(c.Dir, "download")
 	os.RemoveAll(tmp) // leftovers of an earlier try
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
@@ -165,15 +164,10 @@ func (c *Config) rollback() error {
 	if err != nil {
 		return errors.New("there is no previous version to go back to")
 	}
-	restoreRO, err := c.makeWritable()
-	if err != nil {
+	if err := c.makeWritable(); err != nil {
 		return err
 	}
-	defer restoreRO()
 	c.say("Going back to %s", prev)
-	// Nothing to download: without a pause the restart would come before the
-	// running program has told its web pages, or answered the one that asked.
-	time.Sleep(2 * watchInterval)
 	// The two swap places, so that going back again returns to this version.
 	if err := c.switchTo(prev, cur); err != nil {
 		return err
@@ -214,14 +208,7 @@ func target(dir, link string) (string, error) {
 
 // download fetches the checksums and the files into tmp and verifies them.
 func (c *Config) download(tmp string) (version, binary, mpdArchive string, err error) {
-	base := strings.TrimSuffix(c.BaseURL, "/")
-	if strings.HasSuffix(base, "/releases") {
-		if c.Version == "" {
-			base += "/latest/download"
-		} else {
-			base += "/download/" + c.Version
-		}
-	}
+	base := filesURL(c.BaseURL, c.Version)
 	c.say("Downloading the release from %s", base)
 	c.phase(PhaseDownloading)
 	_, err = fetch(base+"/SHA256SUMS", filepath.Join(tmp, "SHA256SUMS"))
@@ -453,12 +440,16 @@ func (c *Config) prune() {
 	}
 }
 
-// makeWritable remounts the system partition read-write if it is read-only
-// and returns what puts it back.
-func (c *Config) makeWritable() (func(), error) {
+// madeWritableFile in the status folder says that an updater made the system
+// partition writable and hasn't put it back yet, maybe because it was killed.
+const madeWritableFile = "made_writable"
+
+// makeWritable remounts the system partition read-write if it is read-only.
+// restoreReadOnly puts it back.
+func (c *Config) makeWritable() error {
 	b, err := os.ReadFile(c.ProcMounts)
 	if err != nil {
-		return func() {}, nil
+		return nil
 	}
 	ro := false
 	for _, line := range strings.Split(string(b), "\n") {
@@ -473,15 +464,33 @@ func (c *Config) makeWritable() (func(), error) {
 		}
 	}
 	if !ro {
-		return func() {}, nil
+		return nil
+	}
+	// Noted first: a run that is killed right after the remount leaves it too.
+	marker := filepath.Join(c.StatusDir, madeWritableFile)
+	if err := writeReplacing(marker, nil); err != nil {
+		c.say("Can't note that the system is made writable: %v", err)
 	}
 	if out, err := exec.Command(c.Mount, "-o", "remount,rw", "/").CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("can't make the system writable: %v: %s", err, strings.TrimSpace(string(out)))
+		os.Remove(marker)
+		return fmt.Errorf("can't make the system writable: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	return func() {
-		exec.Command("sync").Run()
-		exec.Command(c.Mount, "-o", "remount,ro", "/").Run()
-	}, nil
+	return nil
+}
+
+// restoreReadOnly makes the system partition read-only again if this run or a
+// killed one made it writable.
+func (c *Config) restoreReadOnly() {
+	marker := filepath.Join(c.StatusDir, madeWritableFile)
+	if _, err := os.Stat(marker); err != nil {
+		return
+	}
+	exec.Command("sync").Run()
+	if out, err := exec.Command(c.Mount, "-o", "remount,ro", "/").CombinedOutput(); err != nil {
+		c.say("Can't make the system read-only again: %v: %s", err, strings.TrimSpace(string(out)))
+		return
+	}
+	os.Remove(marker)
 }
 
 func (c *Config) active() bool {
@@ -507,6 +516,9 @@ func (c *Config) healthy() error {
 // restartAndCheck restarts the service and waits until it runs properly and
 // keeps running for a while.
 func (c *Config) restartAndCheck() error {
+	// Without a pause the restart would come before the running program has
+	// told its web pages that the box restarts.
+	time.Sleep(2 * watchInterval)
 	if out, err := exec.Command(c.Systemctl, "restart", c.Service).CombinedOutput(); err != nil {
 		return fmt.Errorf("can't restart %s: %v: %s", c.Service, err, strings.TrimSpace(string(out)))
 	}
