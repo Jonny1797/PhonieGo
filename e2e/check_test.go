@@ -256,11 +256,17 @@ func TestCheckingWorksWhileTheSettingsFileIsInvalid(t *testing.T) {
 	}
 }
 
-func TestOtherWebsitesCantCheck(t *testing.T) {
+func TestOtherWebsitesCantCheckOrInstall(t *testing.T) {
 	url, asked := latestRelease(t, "v1.3.0")
 	b := checkBox(t, "v1.2.0", url)
-	for header, value := range map[string]string{"Origin": "http://evil.example", "Sec-Fetch-Site": "cross-site"} {
-		req, _ := http.NewRequest("POST", b.base+"/api/update/check", nil)
+	for _, c := range [][3]string{
+		{"/api/update/check", "Origin", "http://evil.example"}, {"/api/update/check", "Sec-Fetch-Site", "cross-site"},
+		{"/api/update/install", "Origin", "http://evil.example"}, {"/api/update/install", "Sec-Fetch-Site", "cross-site"},
+		{"/api/update/dismiss", "Sec-Fetch-Site", "cross-site"},
+	} {
+		path, header, value := c[0], c[1], c[2]
+		req, _ := http.NewRequest("POST", b.base+path, strings.NewReader("version=v1.3.0"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set(header, value)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -268,7 +274,7 @@ func TestOtherWebsitesCantCheck(t *testing.T) {
 		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("%s: %d", header, resp.StatusCode)
+			t.Errorf("%s %s: %d", path, header, resp.StatusCode)
 		}
 	}
 	if n := asked.Load(); n != 0 {

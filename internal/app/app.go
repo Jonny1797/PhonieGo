@@ -74,6 +74,12 @@ type Options struct {
 	// ReleaseURL is where a check looks for the latest release. Empty:
 	// update.DefaultBase.
 	ReleaseURL string
+	// StatusDir is the updater's folder of status, lock and output. Empty:
+	// update.DefaultStatusDir.
+	StatusDir string
+	// SystemdRun is the program that starts the updater outside the service.
+	// Empty: systemd-run.
+	SystemdRun string
 	// Log keeps the end of the log for the web UI. Run adds it to the
 	// standard logger's output.
 	Log *logbuf.Buffer
@@ -172,8 +178,16 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 			log.Print(err)
 		}
 	}
-	var software box.UpdateState
-	software.Version, software.Previous, software.Available = update.Installation(o.Program)
+	installed := update.Installation(o.Program)
+	if o.SystemdRun == "" {
+		o.SystemdRun = "systemd-run"
+	}
+	if o.StatusDir == "" {
+		o.StatusDir = update.DefaultStatusDir
+	}
+	software := &update.Manager{Installed: installed, StatusDir: o.StatusDir, ReleaseURL: o.ReleaseURL,
+		Starter: update.SystemdRun{Program: o.SystemdRun, Exe: installed.Exe}}
+	progress := software.Progress()
 	lib := library.New(cmdConn)
 	coverConn, err := dialRetry(socket)
 	if err != nil {
@@ -188,13 +202,17 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power,
-		WaitForSound: waitForSound, Update: software,
+		WaitForSound: waitForSound,
+		Update: box.UpdateState{Available: installed.Available, Version: installed.Version,
+			Previous: progress.Previous, Operation: progress.Operation, Result: progress.Result},
 	})
 	if err != nil {
 		return err
 	}
 	go b.Run()
 	defer b.Close()
+	software.OnChange = func(p update.Progress) { b.Do(func() { b.SetUpdateProgress(p) }) }
+	go software.Watch(ctx)
 
 	ln, err := net.Listen("tcp", o.Listen)
 	if err != nil {
@@ -208,8 +226,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err := up.Clean(); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log,
-		&update.Checker{Base: o.ReleaseURL, Running: software.Version, Available: software.Available})}
+	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log, software)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

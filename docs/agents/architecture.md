@@ -117,7 +117,17 @@
 
 ## Checking for updates
 
-- The box is installed, and so updatable, if the program runs from `releases/<version>/` of a folder with a `current` link (`update.Installation`, symlinks resolved). The folder's name is the running version. The state's `update` has `available`, `version`, `previous` (read at the start), `operation` and `result` (both `null` for now).
+- The box is installed, and so updatable, if the program runs from `releases/<version>/` of a folder with a `current` link (`update.Installation`, symlinks resolved). The folder's name is the running version. The state's `update` has `available`, `version`, `previous`, `operation` and `result` (see [Installing from the web UI](#installing-from-the-web-ui)).
 - `POST /api/update/check` answers `status` `up_to_date`, `available` (with `version`, `notes_url`), `no_connection` or `failed`; 409 `update_unavailable` outside an installed box. The answer is only the asker's: it isn't in the state, and the box never checks by itself. It runs in the request's goroutine, not the box's, and ends after 15 s.
 - It reads the `SHA256SUMS` of the latest release at `-release-url` (default the GitHub releases, `/latest/download` as in the updater); 404 means there is no finished release. Only a newer semantic version (`vX.Y.Z[-pre]`) is offered; a running version that isn't one is offered any.
 - Tests are in `e2e/check_test.go`, with a program copied into a program folder; the browser test is `web/tests/software.spec.ts`.
+
+## Installing from the web UI
+
+- `POST /api/update/install` (`version`) starts `phoniego update -version` outside the service and returns once the updater has recorded its run: 409 `update_unavailable` or `update_running`, 400 `invalid_version` (not a release tag, or older than the running one), 500 `failed` if no updater appears within 10 s. `POST /api/update/dismiss` removes the result for everyone.
+- `update.Manager` (`internal/update/manager.go`) does this. The updater is started through the `update.Starter` interface; `update.SystemdRun` runs `systemd-run` (flag `-systemd-run`, tests replace it with a script that starts a detached process), because restarting the service ends all its processes. It passes `-dir`, `-status-dir` and, with `-release-url`, `-url`. Going back from the web UI would be `Manager.start(OpRollback)`.
+- The manager looks at the status folder every 500 ms, so runs over SSH show up too, and reads `previous` again whenever nothing runs. It tells the box only about changes (`Box.SetUpdateProgress`). In the state, `operation` is the running `update.Status` (`operation`, `from`, `to`, `phase`) and `result` the last ended one (`result`), each `null` if there is none. `Box.Updating` says whether a run is going on.
+- Dismissing writes the run's ID (the status file's modification time) to `dismissed` in the status folder. The status file is only ever written by the updater.
+- `GET /api/log` appends the last 256 KiB of the updater's `output.log`.
+- Web: `UpdateNote.svelte` shows phase and result on every screen; while a run is going on, a lost connection reads as the restart. `box.svelte.ts` reloads the page once the version changed and the run is over.
+- Tests are in `e2e/install_web_test.go` and `web/tests/install.spec.ts`. **Not run on a real box.**

@@ -35,6 +35,8 @@ func main() {
 	minFree := flag.Int("min-free-mb", 200, "space in MB that uploads leave free on the data partition")
 	logBytes := flag.Int("log-bytes", app.DefaultLogBytes, "size of the log that is kept in memory for download")
 	releaseURL := flag.String("release-url", "", "where checking for updates looks (default: the GitHub releases)")
+	statusDir := flag.String("status-dir", update.DefaultStatusDir, "where the updater keeps progress, lock and output")
+	systemdRun := flag.String("systemd-run", "systemd-run", "program that starts the updater outside the service")
 	flag.Parse()
 	exe, err := os.Executable()
 	if err != nil {
@@ -52,6 +54,7 @@ func main() {
 	}
 	abs(data)
 	abs(music)
+	abs(statusDir) // the updater starts in another folder
 	if err := os.MkdirAll(*music, 0o755); err != nil {
 		log.Fatal(err)
 	}
@@ -66,7 +69,7 @@ func main() {
 	defer stop()
 	err = app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
 		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, PowerOff: *powerOff, MinFreeMB: *minFree, Log: logs,
-		Program: exe, ReleaseURL: *releaseURL},
+		Program: exe, ReleaseURL: *releaseURL, StatusDir: *statusDir, SystemdRun: *systemdRun},
 		func(addr string) {
 			note := ""
 			if *spi == "" {
