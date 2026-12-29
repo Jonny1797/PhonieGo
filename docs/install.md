@@ -93,31 +93,22 @@ After the restart, the box plays its startup sound and can be reached at `http:/
 
 ## 4. Add music
 
-Until the web UI can upload music, copy it over SSH and restart PhonieGo, which then finds it:
+Open `http://<box name>.local`, go to **Music** and choose **Add music**. You can upload single files or a whole folder.
+
+A large collection can also be copied over SSH. Choose **Rescan** on the Music screen afterwards, so that PhonieGo finds it:
 
 ```sh
 scp -r "My Album" <user>@<box name>.local:/data/music/
-ssh -t <user>@<box name>.local sudo systemctl restart phoniego
 ```
 
 ## 5. Register a card
 
-Until the web UI can do this, cards are registered by hand:
+There are two ways:
 
-1. Place the card on the reader and find its ID with `journalctl -u phoniego -b | grep "unknown card"`.
-2. Add it to `/data/cards.json` with `sudo nano /data/cards.json`. `path` is a folder inside `/data/music`:
+- **Start with the card:** place a new card on the reader. The web UI shows that an unknown card was placed. Choose **Register**, then choose its music or commands and save.
+- **Start with the music:** open a folder or album on the Music screen, choose **Assign to card** and place the card within 60 seconds.
 
-   ```json
-   {
-     "version": 1,
-     "cards": {
-       "04A1B2C3D4E5F6": { "name": "My Album", "music": { "type": "folder", "path": "My Album" } },
-       "1A2B3C4D": { "name": "Good night", "commands": ["shutdown"] }
-     }
-   }
-   ```
-
-3. Run `sudo systemctl restart phoniego`.
+The Cards screen lists all registered cards, where you can change or remove them. A card that shuts the box down has the command **Shut down** and no music.
 
 ## Updating and going back
 
