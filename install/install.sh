@@ -15,7 +15,7 @@ Usage: install.sh [options]   (as root)
   --reader-cs-pin GPIO     chip select of the card reader (default: 7)
   --reader-reset-pin GPIO  reset of the card reader (default: 25)
   --hardware-off           turn off HDMI, onboard audio, Bluetooth and camera detection, to measure whether that
-                           starts faster. Run the script again without it to turn them on again
+                           starts faster. Run the script again without it to undo this
   --version TAG            release to install, such as v1.2.3 (default: the latest)
   --files FOLDER           install the release files in this folder instead of downloading them
   --dry-run                check the options and show what would be configured, changing nothing
@@ -286,10 +286,10 @@ EOF
 # so that running the script again changes the pins and the sound card. Lines
 # that an earlier run turned off are restored first.
 new_config() {
-    local off='auto_initramfs=1'
+    local unwanted='auto_initramfs=1'
     [ -z "$hardware_off" ] ||
-        off+='|dtparam=audio=on|camera_auto_detect=1|display_auto_detect=1|dtoverlay=vc4-kms-v3d|max_framebuffers=2'
-    sed -E -e '/^# PhonieGo begin$/,/^# PhonieGo end$/d' -e "s/^$off_mark//" -e "s/^($off)\$/$off_mark\1/" \
+        unwanted+='|dtparam=audio=on|camera_auto_detect=1|display_auto_detect=1|dtoverlay=vc4-kms-v3d|max_framebuffers=2'
+    sed -E -e '/^# PhonieGo begin$/,/^# PhonieGo end$/d' -e "s/^$off_mark//" -e "s/^($unwanted)\$/$off_mark\1/" \
         "$config" >"$tmp/config.txt"
     {
         echo "# PhonieGo begin"

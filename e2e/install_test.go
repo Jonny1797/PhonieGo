@@ -13,7 +13,12 @@ import (
 // the script succeeded.
 func dryRun(t *testing.T, config string, args ...string) (string, bool) {
 	t.Helper()
-	boot := t.TempDir()
+	return dryRunIn(t, t.TempDir(), config, args...)
+}
+
+// dryRunIn is dryRun with the given boot folder.
+func dryRunIn(t *testing.T, boot, config string, args ...string) (string, bool) {
+	t.Helper()
 	if config != "" {
 		writeFile(t, filepath.Join(boot, "config.txt"), config, 0o644)
 	}
@@ -23,19 +28,16 @@ func dryRun(t *testing.T, config string, args ...string) (string, bool) {
 	return string(out), err == nil
 }
 
-// dryRunCmdline is dryRun with a cmdline.txt too.
+// dryRunCmdline is dryRun with a cmdline.txt too. The script must succeed.
 func dryRunCmdline(t *testing.T, config, cmdline string, args ...string) string {
 	t.Helper()
 	boot := t.TempDir()
-	writeFile(t, filepath.Join(boot, "config.txt"), config, 0o644)
 	writeFile(t, filepath.Join(boot, "cmdline.txt"), cmdline, 0o644)
-	cmd := exec.Command("bash", append([]string{"../install/install.sh", "--dry-run"}, args...)...)
-	cmd.Env = append(os.Environ(), "PHONIEGO_BOOT="+boot)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v:\n%s", err, out)
+	out, ok := dryRunIn(t, boot, config, args...)
+	if !ok {
+		t.Fatal(out)
 	}
-	return string(out)
+	return out
 }
 
 const piConfig = "dtparam=audio=on\n"

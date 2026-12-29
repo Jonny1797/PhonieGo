@@ -53,3 +53,20 @@ func TestBootTimeFailsOverSevenSeconds(t *testing.T) {
 		t.Fatalf("ok=%v:\n%s", ok, out)
 	}
 }
+
+func TestBootTimeStopsIfTheBoxCannotBeSwitchedOff(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "ssh"), "#!/bin/bash\ncase ${@: -1} in *poweroff*) exit 1 ;; esac\necho boot-0\n", 0o755)
+	cmd := exec.Command("bash", "../install/boot-time.sh", "pi@box")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "can't switch pi@box off") {
+		t.Fatalf("err=%v:\n%s", err, out)
+	}
+}
+
+func TestBootTimeRefusesFewerThanFiveBoots(t *testing.T) {
+	out, err := exec.Command("bash", "../install/boot-time.sh", "pi@box", "4").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "at least 5") {
+		t.Fatalf("err=%v:\n%s", err, out)
+	}
+}

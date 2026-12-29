@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -83,15 +82,7 @@ func TestLogSaysWhenTheStartupSoundReallyPlays(t *testing.T) {
 
 	b := start(t, data, music, "-sound-card", "Fake", "-sound-root", root)
 	line := regexp.MustCompile(`startup sound playing \d+\.\d\d s after kernel start \(program \d+\.\d\d, MPD \d+\.\d\d, sound card \d+\.\d\d\)`)
-	log := func() string {
-		resp, err := http.Get(b.base + "/api/log")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		text, _ := io.ReadAll(resp.Body)
-		return string(text)
-	}
+	log := func() string { _, text := logOf(t, b); return text }
 	time.Sleep(time.Second)
 	if text := log(); strings.Contains(text, "startup sound playing") {
 		t.Fatalf("no sample was played yet:\n%s", text)

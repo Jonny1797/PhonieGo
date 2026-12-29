@@ -175,19 +175,9 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 			log.Print(err)
 			return
 		}
-		if !cfg.StartupSound {
-			return
+		if cfg.StartupSound {
+			go logStartupTime(ctx, card, programStart, mpdReady, hw.SinceKernelStart())
 		}
-		cardReady := hw.SinceKernelStart()
-		go func() {
-			if err := card.WaitForSamples(ctx, startupSoundTimeout); err != nil {
-				log.Printf("startup sound: %v", err)
-				return
-			}
-			// install/boot-time.sh reads this line.
-			log.Printf("startup sound playing %.2f s after kernel start (program %.2f, MPD %.2f, sound card %.2f)",
-				hw.SinceKernelStart(), programStart, mpdReady, cardReady)
-		}()
 	}
 	lib := library.New(cmdConn)
 	coverConn, err := dialRetry(socket)
@@ -230,6 +220,18 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return err
 	}
 	return nil
+}
+
+// logStartupTime logs when the startup sound really plays, and when the
+// program, MPD and the sound card were ready, in seconds since kernel start.
+func logStartupTime(ctx context.Context, card hw.SoundCard, program, mpd, soundCard float64) {
+	if err := card.WaitForSamples(ctx, startupSoundTimeout); err != nil {
+		log.Printf("startup sound: %v", err)
+		return
+	}
+	// install/boot-time.sh reads this line.
+	log.Printf("startup sound playing %.2f s after kernel start (program %.2f, MPD %.2f, sound card %.2f)",
+		hw.SinceKernelStart(), program, mpd, soundCard)
 }
 
 func startMPD(ctx context.Context, o Options, socket string) (*exec.Cmd, error) {

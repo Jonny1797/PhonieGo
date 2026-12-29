@@ -6,7 +6,7 @@
 set -euo pipefail
 [ $# = 1 ] || [ $# = 2 ] || { sed -n '2,4s/^# //p' "$0" >&2; exit 2; }
 box=$1 boots=${2:-5} limit=7
-[[ $boots =~ ^[1-9][0-9]*$ ]] || { echo "$boots is not a number of boots" >&2; exit 2; }
+[[ $boots =~ ^[1-9][0-9]*$ ]] && [ "$boots" -ge 5 ] || { echo "measure at least 5 boots, not $boots" >&2; exit 2; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -32,8 +32,8 @@ median_worst() {
 id=$(boot_id) || { echo "can't reach $box" >&2; exit 1; }
 for ((n = 1; n <= boots; n++)); do
     echo "== Boot $n of $boots: switching the box off"
-    # The connection ends with the box, so ssh fails even if this worked. sudo may ask for a password.
-    ssh -t "$box" 'sudo systemctl poweroff' || true
+    # sudo may ask for a password. The connection can end before the command does: ssh then returns 255.
+    ssh -t "$box" 'sudo systemctl poweroff' || [ $? = 255 ] || { echo "can't switch $box off" >&2; exit 1; }
     echo "   When it is off, cut the power for a few seconds and switch it on. Waiting for it ..."
     until new=$(boot_id) && [ "$new" != "$id" ]; do sleep 2; done
     id=$new
@@ -59,6 +59,7 @@ echo
 on_box 'echo "Library: $(find /data/music -type f | wc -l) files, $(du -sh /data/music | cut -f 1)"
 free -m | awk "/^Mem:/ { print \"Memory: \" \$3 \" of \" \$2 \" MB used, \" \$7 \" MB available\" } /^Swap:/ { print \"Swap: \" \$3 \" of \" \$2 \" MB used\" }"
 for p in phoniego mpd; do awk -v p=$p "/^VmRSS:/ { print p \": \" int(\$2 / 1024) \" MB\" }" "/proc/$(pgrep -o -x $p)/status"; done
+systemctl is-system-running --wait >/dev/null # systemd-analyze refuses while the system still starts
 systemd-analyze | head -n 1
 echo
 echo "What the program waited for:"
