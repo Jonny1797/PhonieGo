@@ -63,7 +63,7 @@
 - Files are streamed to `<data>/uploads/up-*`, never held in memory, and moved into the music folder only when the whole form has arrived; then `Library.Rescan` runs and the request returns, so the new music is listed at once. Any failure, including a lost connection, removes the temporary folder, and the box empties `<data>/uploads` at the start (power cut).
 - Accepted: mp3, m4a, flac, ogg, opus, and images called `cover.jpg|png|webp`. Otherwise 415 with `error: unsupported_files` and `files` naming all of them. Names must be relative, without `..`, empty or dot-leading parts, or `\`: 400 `bad_path`.
 - `-min-free-mb` (default 200) is the space that stays free on the data partition: 507 `storage_full` up front (from the content length) or while streaming. Tests set it huge to trigger this.
-- `Box.UploadStarted` counts running uploads: `idleDue` is false meanwhile, and the idle time restarts when the upload ends.
+- `Box.UploadStarted` counts running uploads: `idleDue` is false meanwhile, and the idle time restarts when the upload ends. During an update it refuses the upload (409 `update_running`), see [Updates, uploads and idle shutdown](#updates-uploads-and-idle-shutdown).
 - The screen (`web/src/Upload.svelte`) opens from Music; progress comes from `XMLHttpRequest`'s upload events (`fetch` has none).
 
 ## Deleting and rescanning
@@ -124,10 +124,19 @@
 
 ## Installing from the web UI
 
-- `POST /api/update/install` (`version`) starts `phoniego update -version` outside the service and returns once the updater has recorded its run: 409 `update_unavailable` or `update_running`, 400 `invalid_version` (not a release tag, or older than the running one), 500 `failed` if no updater appears within 10 s. `POST /api/update/dismiss` removes the result for everyone.
+- `POST /api/update/install` (`version`) starts `phoniego update -version` outside the service and returns once the updater has recorded its run: 409 `update_unavailable`, `update_running` or `upload_running`, 400 `invalid_version` (not a release tag, or older than the running one), 500 `failed` if no updater appears within 10 s. `POST /api/update/dismiss` removes the result for everyone.
 - `update.Manager` (`internal/update/manager.go`) does this. The updater is started through the `update.Starter` interface; `update.SystemdRun` runs `systemd-run` (flag `-systemd-run`, tests replace it with a script that starts a detached process), because restarting the service ends all its processes. It passes `-dir`, `-status-dir` and, with `-release-url`, `-url`. Going back from the web UI would be `Manager.start(OpRollback)`.
-- The manager looks at the status folder every 500 ms, so runs over SSH show up too, and reads `previous` again whenever nothing runs. It tells the box only about changes (`Box.SetUpdateProgress`). In the state, `operation` is the running `update.Status` (`operation`, `from`, `to`, `phase`) and `result` the last ended one (`result`), each `null` if there is none. `Box.Updating` says whether a run is going on.
+- The manager looks at the status folder every 500 ms, so runs over SSH show up too, and reads `previous` again whenever nothing runs. It tells the box only about changes (`Box.SetUpdateProgress`). In the state, `operation` is the running `update.Status` (`operation`, `from`, `to`, `phase`) and `result` the last ended one (`result`), each `null` if there is none. `Box.Updating` says whether a run is going on: the state has one, or the lock is held (`Manager.Running`), which the state may not show for up to 500 ms.
 - Dismissing writes the run's ID (the status file's modification time) to `dismissed` in the status folder. The status file is only ever written by the updater.
 - `GET /api/log` appends the last 256 KiB of the updater's `output.log`.
 - Web: `UpdateNote.svelte` shows phase and result on every screen; while a run is going on, a lost connection reads as the restart. `box.svelte.ts` reloads the page once the version changed and the run is over.
 - Tests are in `e2e/install_web_test.go` and `web/tests/install.spec.ts`. **Not run on a real box.**
+
+## Updates, uploads and idle shutdown
+
+- Whichever of an upload and an update from the web UI starts second is refused. Both decide and claim in one event on the box's goroutine: `Box.UploadStarted` and `Box.UpdateStarting`. The latter is `Manager.Claim`, asked in `Manager.start`, so it covers going back too (409 `upload_running`). It holds until the run is recorded; from then on the updater's lock keeps uploads out.
+- An update over SSH is never refused because of an upload; uploads started during it are refused.
+- A killed or failed updater holds no lock, so both work again (once the state shows the end, within 500 ms).
+- The box doesn't shut down for idleness during an update, and the idle time restarts when it ends (`Box.SetUpdateProgress`). Shutting down by card, button or web UI works as always.
+- The web UI disables uploading while the state has a running operation: the box's refusal of an upload that is still being sent may reach a browser only as a lost connection.
+- Tests are in `e2e/updateapart_test.go`.

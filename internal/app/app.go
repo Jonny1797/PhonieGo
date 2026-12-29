@@ -202,7 +202,8 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power,
-		WaitForSound: waitForSound,
+		WaitForSound:   waitForSound,
+		UpdaterRunning: software.Running,
 		Update: box.UpdateState{Available: installed.Available, Version: installed.Version,
 			Previous: progress.Previous, Operation: progress.Operation, Result: progress.Result},
 	})
@@ -212,6 +213,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	go b.Run()
 	defer b.Close()
 	software.OnChange = func(p update.Progress) { b.Do(func() { b.SetUpdateProgress(p) }) }
+	software.Claim = b.UpdateStarting
 	go software.Watch(ctx)
 
 	ln, err := net.Listen("tcp", o.Listen)

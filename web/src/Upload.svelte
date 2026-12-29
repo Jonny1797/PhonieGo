@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { box } from './box.svelte'
   import { t } from './i18n'
   import { pin } from './pin.svelte'
 
@@ -12,6 +13,8 @@
   let error = $state<{ code: string; files: string[] } | null>(null)
   let done = $state(false)
   let xhr: XMLHttpRequest | null = null
+  // The box refuses uploads while it updates.
+  const updating = $derived(!!box.state.update.operation)
 
   // A folder chosen in the browser gives each file its relative path.
   const nameOf = (f: File) => f.webkitRelativePath || f.name
@@ -43,7 +46,8 @@
       try { body = JSON.parse(req.responseText) } catch { /* not ours */ }
       error = { code: body.error ?? 'failed', files: body.files ?? [] }
     }
-    xhr.onerror = () => { progress = null; error = { code: 'network', files: [] } }
+    // A refusal can reach the browser as a lost connection, while it still sends.
+    xhr.onerror = () => { progress = null; error = { code: updating ? 'update_running' : 'network', files: [] } }
     xhr.send(form)
   }
   function cancel() { xhr?.abort(); progress = null }
@@ -71,7 +75,7 @@
 
   {#if files.length}
     <p>{t('upload.selected', { n: files.length })}</p>
-    {#if progress === null}<button class="playall" onclick={() => send()}>{t('upload.start')}</button>{/if}
+    {#if progress === null}<button class="playall" disabled={updating} onclick={() => send()}>{t('upload.start')}</button>{/if}
   {/if}
 
   {#if progress !== null}
@@ -81,7 +85,9 @@
   {/if}
 
   {#if done}<p role="status">{t('upload.done')}</p>{/if}
-  {#if error}
+  {#if updating && progress === null}
+    <div role="alert" class="problem"><p>{t('upload.error.update_running')}</p></div>
+  {:else if error}
     <div role="alert" class="problem">
       <p>{t(`upload.error.${error.code}` as never)}</p>
       {#if error.files.length}<ul>{#each error.files as f}<li>{f}</li>{/each}</ul>{/if}
