@@ -1,9 +1,12 @@
 package e2e
 
 import (
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,4 +61,45 @@ func TestCardPlaysAfterAQuietMinute(t *testing.T) {
 	time.Sleep(65 * time.Second)
 	b.post("/dev/place", "id", "04A1")
 	waitFor(t, ev, "playing Story", func(s state) bool { return s.Playback == "play" })
+}
+
+// The startup time counts from the moment the sound card has processed
+// samples, not from MPD accepting the play command.
+func TestLogSaysWhenTheStartupSoundReallyPlays(t *testing.T) {
+	data, music := setup(t)
+	os.Remove(filepath.Join(data, "settings.json")) // defaults: sound on
+	root := t.TempDir()
+	for _, dir := range []string{"proc/asound/card3/pcm0p/sub0", "dev/snd"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("card3", filepath.Join(root, "proc/asound/Fake")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "dev/snd/pcmC3D0p"), "", 0o644)
+	status := filepath.Join(root, "proc/asound/card3/pcm0p/sub0/status")
+	writeFile(t, status, "state: RUNNING\nhw_ptr      : 0\nappl_ptr    : 4096\n", 0o644)
+
+	b := start(t, data, music, "-sound-card", "Fake", "-sound-root", root)
+	line := regexp.MustCompile(`startup sound playing \d+\.\d\d s after kernel start \(program \d+\.\d\d, MPD \d+\.\d\d, sound card \d+\.\d\d\)`)
+	log := func() string {
+		resp, err := http.Get(b.base + "/api/log")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		text, _ := io.ReadAll(resp.Body)
+		return string(text)
+	}
+	time.Sleep(time.Second)
+	if text := log(); strings.Contains(text, "startup sound playing") {
+		t.Fatalf("no sample was played yet:\n%s", text)
+	}
+	writeFile(t, status, "state: RUNNING\nhw_ptr      : 480\nappl_ptr    : 4096\n", 0o644)
+	for end := time.Now().Add(5 * time.Second); !line.MatchString(log()); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the log lacks the startup time:\n%s", log())
+		}
+	}
 }

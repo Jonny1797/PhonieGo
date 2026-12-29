@@ -14,6 +14,8 @@ Usage: install.sh [options]   (as root)
                            hifiberry-dac or iqaudio-dacplus,unmute_amp. Needs --sound-card
   --reader-cs-pin GPIO     chip select of the card reader (default: 7)
   --reader-reset-pin GPIO  reset of the card reader (default: 25)
+  --hardware-off           turn off HDMI, onboard audio, Bluetooth and camera detection, to measure whether that
+                           starts faster. Run the script again without it to turn them on again
   --version TAG            release to install, such as v1.2.3 (default: the latest)
   --files FOLDER           install the release files in this folder instead of downloading them
   --dry-run                check the options and show what would be configured, changing nothing
@@ -27,6 +29,15 @@ data=/data
 label='phoniego-data'
 boot=${PHONIEGO_BOOT:-/boot/firmware} # the variable is for the tests
 config=$boot/config.txt
+cmdline=$boot/cmdline.txt
+off_mark='#PhonieGo off# ' # before the lines of config.txt that we turn off
+
+# What the boot test found to delay the startup sound, see docs/boot-test.md.
+trim_generators=(cloud-init-generator rpi-swap-generator zram-generator
+    systemd-hibernate-resume-generator systemd-gpt-auto-generator systemd-sysv-generator systemd-debug-generator
+    systemd-cryptsetup-generator systemd-veritysetup-generator systemd-integritysetup-generator)
+trim_services=(NetworkManager-wait-online keyboard-setup console-setup e2scrub_reap bluetooth
+    rpi-eeprom-update udisks2 systemd-pstore)
 root_sectors=$((8 * 1024 * 1024 * 2))     # 8 GiB in sectors of 512 bytes
 min_data_sectors=$((1 * 1024 * 1024 * 2)) # 1 GiB
 
@@ -34,11 +45,12 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 step() { echo "== $*"; }
 
 parse_options() {
-    name=phoniego amp=8 cs=7 reset=25 version='' files='' sound_card='' sound_overlay='' amp_given='' dry_run=''
+    name=phoniego amp=8 cs=7 reset=25 version='' files='' sound_card='' sound_overlay='' amp_given='' dry_run='' hardware_off=''
     while [ $# -gt 0 ]; do
         case $1 in
             -h | --help) usage; exit 0 ;;
             --dry-run) dry_run=1; shift; continue ;;
+            --hardware-off) hardware_off=1; shift; continue ;;
             --name | --amp-pin | --reader-cs-pin | --reader-reset-pin | --version | --files | \
                 --sound-card | --sound-overlay)
                 [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value" ;;
@@ -66,6 +78,9 @@ parse_options() {
         die "--sound-overlay needs --sound-card with the ALSA ID of that sound card"
     [ -z "$sound_card" ] || [ -z "$amp_given" ] ||
         die "--amp-pin is the amplifier of the tested box and makes no sense with --sound-card"
+
+    [ -z "$hardware_off" ] || [ -z "$sound_card" ] || [ -n "$sound_overlay" ] ||
+        die "--hardware-off could turn off the sound card $sound_card, which has no overlay of its own"
 
     # Only the HAT of the tested box is known to use pins. Another sound card is
     # the owner's business: its overlay says which pins it takes.
@@ -96,7 +111,7 @@ is_blank() { [ -z "$(blkid -p -s TYPE -s PTTYPE -o value "$1")" ]; }
 # Everything here only looks. Nothing is changed before all checks have passed.
 check_system() {
     [ "$(id -u)" = 0 ] || die "run this as root, with sudo"
-    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f "$boot/cmdline.txt" ] ||
+    [ "$(dpkg --print-architecture)" = arm64 ] && [ -f "$config" ] && [ -f "$cmdline" ] ||
         die "this needs the 64-bit Raspberry Pi OS Lite"
 
     local root disk_sectors root_start root_size
@@ -114,7 +129,7 @@ check_system() {
 
     # The first boot deletes "resize" from cmdline.txt after it has grown the
     # partition, so the size of the partition is what tells.
-    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize "$boot/cmdline.txt"; then
+    if [ "$root_size" -gt "$root_sectors" ] || grep -qw resize "$cmdline"; then
         die "the SD card wasn't prepared: the system partition was or will be grown to the whole card.
 Nothing was changed. Flash the card again and delete the word \"resize\" from cmdline.txt
 on the card before its first boot. See $repo/blob/main/docs/install.md"
@@ -268,9 +283,14 @@ EOF
 }
 
 # new_config puts the config.txt with our block replaced into $tmp/config.txt,
-# so that running the script again changes the pins and the sound card.
+# so that running the script again changes the pins and the sound card. Lines
+# that an earlier run turned off are restored first.
 new_config() {
-    sed '/^# PhonieGo begin$/,/^# PhonieGo end$/d' "$config" >"$tmp/config.txt"
+    local off='auto_initramfs=1'
+    [ -z "$hardware_off" ] ||
+        off+='|dtparam=audio=on|camera_auto_detect=1|display_auto_detect=1|dtoverlay=vc4-kms-v3d|max_framebuffers=2'
+    sed -E -e '/^# PhonieGo begin$/,/^# PhonieGo end$/d' -e "s/^$off_mark//" -e "s/^($off)\$/$off_mark\1/" \
+        "$config" >"$tmp/config.txt"
     {
         echo "# PhonieGo begin"
         echo "[all]"
@@ -282,13 +302,52 @@ new_config() {
         fi
         echo "dtoverlay=spi0-1cs,cs0_pin=$cs"
         echo "gpio=$reset=op,dh"
+        [ -z "$hardware_off" ] || printf '%s\n' dtoverlay=disable-bt disable_splash=1 boot_delay=0
         echo "# PhonieGo end"
     } >>"$tmp/config.txt"
 }
 
+# new_cmdline puts the kernel's options into $tmp/cmdline.txt: no messages on
+# the slow serial console, and few on the screen.
+new_cmdline() {
+    local word words=()
+    for word in $(<"$cmdline"); do
+        case $word in
+            console=serial0,* | quiet | loglevel=*) ;;
+            *) words+=("$word") ;;
+        esac
+    done
+    echo "${words[*]} quiet loglevel=3" >"$tmp/cmdline.txt"
+}
+
+# new_modules puts the drivers that are loaded early into $tmp/modules.conf.
+# Otherwise they come only when udev finds the hardware.
+new_modules() {
+    {
+        [ -n "$sound_card" ] || printf '%s\n' snd_soc_bcm2835_i2s snd_soc_max98357a snd_soc_simple_card
+        printf '%s\n' spi_bcm2835 spidev
+    } >"$tmp/modules.conf"
+}
+
 set_hardware() {
     new_config
+    new_cmdline
+    new_modules
+    put 644 "$tmp/modules.conf" /etc/modules-load.d/phoniego.conf
+    put 644 "$tmp/cmdline.txt" "$cmdline"
     put 644 "$tmp/config.txt" "$config"
+}
+
+trim_boot() {
+    local unit
+    mkdir -p /etc/systemd/system-generators
+    for unit in "${trim_generators[@]}"; do
+        ln -sfn /dev/null "/etc/systemd/system-generators/$unit"
+    done
+    for unit in "${trim_services[@]}"; do
+        # Not every system has all of them.
+        ! systemctl cat "$unit.service" >/dev/null 2>&1 || systemctl disable --quiet "$unit.service"
+    done
 }
 
 set_name() {
@@ -306,6 +365,12 @@ main() {
     trap 'rm -rf "$tmp"' EXIT
     if [ -n "$dry_run" ]; then
         [ ! -f "$config" ] || { new_config; echo "== $config"; cat "$tmp/config.txt"; }
+        [ ! -f "$cmdline" ] || { new_cmdline; echo "== $cmdline"; cat "$tmp/cmdline.txt"; }
+        new_modules
+        echo "== drivers loaded early"
+        cat "$tmp/modules.conf"
+        echo "== systemd generators turned off: ${trim_generators[*]}"
+        echo "== services turned off: ${trim_services[*]}"
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return
@@ -321,6 +386,7 @@ main() {
     install_programs
     set_hardware
     set_name
+    trim_boot
     sync
     step "Done. Restart with: sudo reboot"
     echo "   Then open http://$name.local"

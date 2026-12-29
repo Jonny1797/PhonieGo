@@ -2,6 +2,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"fmt"
@@ -53,6 +54,9 @@ type Options struct {
 	SPI string
 	// SoundCard is the ALSA ID of the sound card. Empty: MPD plays silently.
 	SoundCard string
+	// SoundRoot is the folder that holds the sound card's /proc and /dev.
+	// Empty: "/". Tests use another one.
+	SoundRoot string
 	// GPIO is the GPIO chip that the buttons are read from, such as
 	// /dev/gpiochip0. Empty: the buttons are simulated on the developer page
 	// (only with a simulated reader).
@@ -75,9 +79,13 @@ type Options struct {
 // soundCardTimeout ends the wait for a sound card that doesn't appear.
 const soundCardTimeout = 30 * time.Second
 
+// startupSoundTimeout ends the wait for the startup sound to be heard.
+const startupSoundTimeout = 10 * time.Second
+
 // Run starts MPD and the web server and blocks until ctx ends.
 // ready is called with the address the web server listens on.
 func Run(ctx context.Context, o Options, ready func(addr string)) error {
+	programStart := hw.SinceKernelStart()
 	if o.Log == nil {
 		o.Log = logbuf.New(DefaultLogBytes)
 	}
@@ -96,6 +104,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		return err
 	}
 	defer cmdConn.Close()
+	mpdReady := hw.SinceKernelStart()
 	evConn, err := dialRetry(socket)
 	if err != nil {
 		return err
@@ -161,9 +170,24 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		if o.SoundCard == "" {
 			return
 		}
-		if err := hw.WaitForSoundCard(ctx, o.SoundCard, soundCardTimeout); err != nil {
+		card := hw.SoundCard{ID: o.SoundCard, Root: cmp.Or(o.SoundRoot, "/")}
+		if err := card.Wait(ctx, soundCardTimeout); err != nil {
 			log.Print(err)
+			return
 		}
+		if !cfg.StartupSound {
+			return
+		}
+		cardReady := hw.SinceKernelStart()
+		go func() {
+			if err := card.WaitForSamples(ctx, startupSoundTimeout); err != nil {
+				log.Printf("startup sound: %v", err)
+				return
+			}
+			// install/boot-time.sh reads this line.
+			log.Printf("startup sound playing %.2f s after kernel start (program %.2f, MPD %.2f, sound card %.2f)",
+				hw.SinceKernelStart(), programStart, mpdReady, cardReady)
+		}()
 	}
 	lib := library.New(cmdConn)
 	coverConn, err := dialRetry(socket)

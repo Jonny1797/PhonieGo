@@ -23,6 +23,21 @@ func dryRun(t *testing.T, config string, args ...string) (string, bool) {
 	return string(out), err == nil
 }
 
+// dryRunCmdline is dryRun with a cmdline.txt too.
+func dryRunCmdline(t *testing.T, config, cmdline string, args ...string) string {
+	t.Helper()
+	boot := t.TempDir()
+	writeFile(t, filepath.Join(boot, "config.txt"), config, 0o644)
+	writeFile(t, filepath.Join(boot, "cmdline.txt"), cmdline, 0o644)
+	cmd := exec.Command("bash", append([]string{"../install/install.sh", "--dry-run"}, args...)...)
+	cmd.Env = append(os.Environ(), "PHONIEGO_BOOT="+boot)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	return string(out)
+}
+
 const piConfig = "dtparam=audio=on\n"
 
 func TestInstallWithoutSoundOptionsSetsUpTheTestedBox(t *testing.T) {
@@ -123,5 +138,77 @@ func TestInstallAgainWithAnotherSoundCardReplacesTheOldSetup(t *testing.T) {
 	}
 	if strings.Contains(out, "max98357a") || strings.Count(out, "# PhonieGo begin") != 1 || !strings.Contains(out, "dtparam=audio=on\n") {
 		t.Errorf("the old block should be replaced and the rest kept:\n%s", out)
+	}
+}
+
+// stockConfig has the lines of a fresh Raspberry Pi OS that the trims touch.
+const stockConfig = `dtparam=audio=on
+camera_auto_detect=1
+display_auto_detect=1
+auto_initramfs=1
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+arm_boost=1
+`
+
+const stockCmdline = "console=serial0,115200 console=tty1 root=PARTUUID=19a001b4-02 rootfstype=ext4 fsck.repair=yes rootwait cfg80211.ieee80211_regdom=DE\n"
+
+func TestInstallTrimsTheBoot(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	for _, want := range []string{
+		"\n#PhonieGo off# auto_initramfs=1\n",
+		"\nconsole=tty1 root=PARTUUID=19a001b4-02 rootfstype=ext4 fsck.repair=yes rootwait cfg80211.ieee80211_regdom=DE quiet loglevel=3\n",
+		"\nsnd_soc_bcm2835_i2s\nsnd_soc_max98357a\nsnd_soc_simple_card\nspi_bcm2835\nspidev\n",
+		"rpi-swap-generator",
+		"NetworkManager-wait-online",
+		// The boot test found that turning these off made booting slower.
+		"\ndtparam=audio=on\n",
+		"\ndtoverlay=vc4-kms-v3d\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestInstallLoadsOnlyTheReadersDriversEarlyForAnotherSoundCard(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline, "--sound-card", "Headphones")
+	if strings.Contains(out, "snd_soc") || !strings.Contains(out, "\nspi_bcm2835\nspidev\n") {
+		t.Errorf("wrong drivers:\n%s", out)
+	}
+}
+
+func TestInstallCanTurnUnusedHardwareOffAndOnAgain(t *testing.T) {
+	section := func(out, name string) string {
+		_, rest, ok := strings.Cut(out, "/"+name+"\n")
+		if !ok {
+			t.Fatalf("no %s in the output:\n%s", name, out)
+		}
+		body, _, _ := strings.Cut(rest, "\n== ")
+		return body + "\n"
+	}
+	off := dryRunCmdline(t, stockConfig, stockCmdline, "--hardware-off")
+	config := section(off, "config.txt")
+	for _, want := range []string{"#PhonieGo off# dtparam=audio=on\n", "#PhonieGo off# camera_auto_detect=1\n",
+		"#PhonieGo off# display_auto_detect=1\n", "#PhonieGo off# dtoverlay=vc4-kms-v3d\n", "\ndtoverlay=disable-bt\n", "\narm_boost=1\n"} {
+		if !strings.Contains(config, want) {
+			t.Errorf("config.txt lacks %q:\n%s", want, config)
+		}
+	}
+
+	// Without the option, the second run gives what a first run would have.
+	again := dryRunCmdline(t, config, section(off, "cmdline.txt"))
+	fresh := dryRunCmdline(t, stockConfig, stockCmdline)
+	for _, f := range []string{"config.txt", "cmdline.txt"} {
+		if section(again, f) != section(fresh, f) {
+			t.Errorf("%s after switching back:\n%s\nwant:\n%s", f, section(again, f), section(fresh, f))
+		}
+	}
+}
+
+func TestInstallKeepsTheOnboardSoundItIsToldToUse(t *testing.T) {
+	out, ok := dryRun(t, stockConfig, "--hardware-off", "--sound-card", "Headphones")
+	if ok || !strings.Contains(out, "--hardware-off") {
+		t.Errorf("turning off the sound card in use should be refused:\n%s", out)
 	}
 }
