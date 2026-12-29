@@ -106,7 +106,11 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 	})
 	mux.HandleFunc("POST /api/play", func(w http.ResponseWriter, r *http.Request) {
 		m, ok := musicOf(r)
-		if !ok || m.Type == "song" {
+		// A song directly in the music folder has no folder of its own: it
+		// plays alone. Only here, as an empty folder must never mean all music
+		// elsewhere, such as when deleting.
+		loose := ok && m.Type == "song" && r.Form.Has("folder")
+		if !ok || (m.Type == "song" && !loose) {
 			http.Error(w, "folder or album is required", http.StatusBadRequest)
 			return
 		}

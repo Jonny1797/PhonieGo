@@ -26,6 +26,7 @@ type updateBox struct {
 	proc    string // fake /proc/mounts
 	apt     string
 	mount   string
+	status  string // folder of the updater's status file, lock and output
 }
 
 func freePort(t *testing.T) int {
@@ -60,7 +61,8 @@ func installedBox(t *testing.T) *updateBox {
 	t.Helper()
 	dir := t.TempDir()
 	b := &updateBox{t: t, root: filepath.Join(dir, "opt"), data: filepath.Join(dir, "data"), port: freePort(t),
-		systemd: filepath.Join(dir, "systemctl"), proc: filepath.Join(dir, "mounts"), apt: filepath.Join(dir, "apt-get"), mount: filepath.Join(dir, "mount")}
+		systemd: filepath.Join(dir, "systemctl"), proc: filepath.Join(dir, "mounts"), apt: filepath.Join(dir, "apt-get"), mount: filepath.Join(dir, "mount"),
+		status: filepath.Join(dir, "run")}
 	exe, err := os.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
@@ -145,10 +147,16 @@ func (b *updateBox) link(name string) string {
 // run runs "phoniego update" or "phoniego rollback" and returns its output.
 func (b *updateBox) run(args ...string) (string, error) {
 	b.t.Helper()
-	full := append(args, "-dir", b.root, "-systemctl", b.systemd, "-health-url", b.url(), "-health-wait", "10s", "-stable", "1s",
-		"-apt", b.apt, "-mount", b.mount, "-proc-mounts", b.proc)
-	out, err := exec.Command(binary, full...).CombinedOutput()
+	out, err := b.command(args...).CombinedOutput()
 	return string(out), err
+}
+
+// command is "phoniego update" or "phoniego rollback" for this box. A flag in
+// args wins over the same one given here.
+func (b *updateBox) command(args ...string) *exec.Cmd {
+	full := []string{args[0], "-dir", b.root, "-status-dir", b.status, "-systemctl", b.systemd, "-health-url", b.url(),
+		"-health-wait", "10s", "-stable", "1s", "-apt", b.apt, "-mount", b.mount, "-proc-mounts", b.proc}
+	return exec.Command(binary, append(full, args[1:]...)...)
 }
 
 func (b *updateBox) dataSnapshot() string {

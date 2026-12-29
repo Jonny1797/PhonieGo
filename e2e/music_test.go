@@ -277,3 +277,35 @@ func TestMusicFromTheWebUIReplacesACardsMusicAndKeepsItsPosition(t *testing.T) {
 		t.Fatalf("the card should continue near 8 s: %v", s.Elapsed)
 	}
 }
+
+// A song directly in the music folder is in no folder of its own, so it plays
+// alone, as a card for it does, and not the whole library after it.
+func TestASongDirectlyInTheMusicFolderPlaysAlone(t *testing.T) {
+	data, music := quietBox(t)
+	makeTagged(t, music, "memo.mp3")
+	makeTagged(t, music, "other.mp3")
+	makeTagged(t, music, "Book/1.flac")
+	b := start(t, data, music)
+	ev := b.events()
+
+	if c := postStatus(b, "/api/play", "folder", "", "song", "memo.mp3"); c != 200 {
+		t.Fatalf("playing a song directly in the music folder: %d", c)
+	}
+	waitFor(t, ev, "the song", func(s state) bool {
+		return s.Playback == "play" && s.Song != nil && s.Song.File == "memo.mp3"
+	})
+	checkQueue(t, b, "memo.mp3")
+
+	for _, kv := range [][]string{
+		{"folder", "", "song", "gone.mp3"},
+		{"folder", ""},
+	} {
+		if c := postStatus(b, "/api/play", kv...); c != 400 {
+			t.Fatalf("%v: %d", kv, c)
+		}
+	}
+	// Deleting still needs a named folder: an empty one would be all music.
+	if c := postStatus(b, "/api/library/delete", "folder", ""); c != 400 {
+		t.Fatalf("deleting without a folder name: %d", c)
+	}
+}

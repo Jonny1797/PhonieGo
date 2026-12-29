@@ -136,6 +136,8 @@ sudo phoniego rollback
 
 Running it again returns to the newer version. Only the current and the previous version are kept.
 
+Only one of the two runs at a time: a second one says so and changes nothing.
+
 | Option of `update` | Meaning |
 |---|---|
 | `--version v1.2.3` | Install this release instead of the latest (also to install a pre-release) |
