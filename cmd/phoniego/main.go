@@ -38,6 +38,7 @@ func main() {
 	releaseURL := flag.String("release-url", "", "where checking for updates looks (default: the GitHub releases)")
 	statusDir := flag.String("status-dir", update.DefaultStatusDir, "where the updater keeps progress, lock and output")
 	systemdRun := flag.String("systemd-run", "systemd-run", "program that starts the updater outside the service")
+	systemctl := flag.String("systemctl", "systemctl", "program that cancels an updater that doesn't start")
 	flag.Parse()
 	exe, err := os.Executable()
 	if err != nil {
@@ -73,7 +74,7 @@ func main() {
 		// Not a flag: the service of a newer version must also start an older program.
 		StartedFile: os.Getenv("PHONIEGO_STARTED_FILE"),
 		PowerOff:    *powerOff, MinFreeMB: *minFree, Log: logs,
-		Program: exe, ReleaseURL: *releaseURL, StatusDir: *statusDir, SystemdRun: *systemdRun},
+		Program: exe, ReleaseURL: *releaseURL, StatusDir: *statusDir, SystemdRun: *systemdRun, Systemctl: *systemctl},
 		func(addr string) {
 			note := ""
 			if *spi == "" {
@@ -100,6 +101,7 @@ func manage(command string, args []string) {
 	fs.StringVar(&c.Mount, "mount", "mount", "mount program")
 	fs.StringVar(&c.ProcMounts, "proc-mounts", "/proc/mounts", "list of mounts")
 	fs.StringVar(&c.StatusDir, "status-dir", update.DefaultStatusDir, "where progress, lock and output are kept")
+	fs.StringVar(&c.Request, "request", "", "set by the web UI: names the request that started this run")
 	if command == "update" {
 		fs.StringVar(&c.Version, "version", "", "release to install, such as v1.2.3 (default: the latest)")
 		fs.StringVar(&c.BaseURL, "url", "", "where the release files are (default: the GitHub releases)")

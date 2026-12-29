@@ -398,3 +398,77 @@ func firstState(resp *http.Response) (state, bool) {
 	}
 	return state{}, false
 }
+
+func TestAnUpdateOverSSHThatGetsInFirstRefusesTheRequest(t *testing.T) {
+	site := newReleaseSite(t)
+	site.publish("v2.0.0", newRelease(t, "v2.0.0", nil))
+	b := webBox(t, site)
+	url, open := gatedRelease(t, newRelease(t, "v3.0.0", nil))
+	// The run over SSH takes the lock after the request found it free.
+	starter := filepath.Join(filepath.Dir(b.root), "systemd-run")
+	script, err := os.ReadFile(starter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssh := strings.Join(b.command("update", "-url", url).Args, " ")
+	writeFile(t, starter, strings.Replace(string(script), "while [", "setsid "+ssh+` >/dev/null 2>&1 </dev/null &
+until grep -q '"downloading"' `+b.status+`/status.json 2>/dev/null; do sleep 0.05; done
+while [`, 1), 0o755)
+
+	code, body := newBrowser(t).post(b.client(), "/api/update/install", "version", "v2.0.0")
+	if code != http.StatusConflict || !strings.Contains(body, "update_running") {
+		t.Errorf("install: %d %s", code, body)
+	}
+	open()
+	if s := b.waitResult("updated"); s.Update.Version != "v3.0.0" {
+		t.Fatalf("after the run over SSH: %+v", s.Update)
+	}
+}
+
+func TestAnUpdaterThatDoesNotStartInTimeIsCancelled(t *testing.T) {
+	data, music := setup(t)
+	dir := t.TempDir()
+	// A unit that is only queued: it would start long after the request.
+	starter, systemctl := filepath.Join(dir, "systemd-run"), filepath.Join(dir, "systemctl")
+	writeFile(t, starter, `#!/bin/bash
+for a; do case $a in --unit=*) echo "${a#--unit=}" >`+dir+`/unit ;; esac; done
+setsid sleep 300 >/dev/null 2>&1 </dev/null &
+echo $! >`+dir+`/queued.pid
+`, 0o755)
+	writeFile(t, systemctl, `#!/bin/bash
+[ "$1" = stop ] && [ "$2" = "$(cat `+dir+`/unit)" ] && kill $(cat `+dir+`/queued.pid)
+`, 0o755)
+	queued := func() bool {
+		pid, _ := os.ReadFile(filepath.Join(dir, "queued.pid"))
+		state, _ := exec.Command("ps", "-o", "stat=", "-p", strings.TrimSpace(string(pid))).Output()
+		return len(state) > 0 && state[0] != 'Z'
+	}
+	t.Cleanup(func() { exec.Command("sh", "-c", "kill $(cat "+dir+"/queued.pid)").Run() })
+	b := startProgram(t, installed(t, "v1.2.0", ""), data, music, "-status-dir", t.TempDir(),
+		"-systemd-run", starter, "-systemctl", systemctl)
+
+	if code, body := newBrowser(t).post(b, "/api/update/install", "version", "v2.0.0"); code != 500 {
+		t.Fatalf("install: %d %s", code, body)
+	}
+	if queued() {
+		t.Error("the updater can still start, after uploads are allowed again")
+	}
+}
+
+func TestEveryClientHearsOfTheRestartBeforeIt(t *testing.T) {
+	site := newReleaseSite(t)
+	site.publish("v2.0.0", newRelease(t, "v2.0.0", nil))
+	b := webBox(t, site)
+	br := newBrowser(t)
+	restarting := func(s state) bool { return s.Update.Operation != nil && s.Update.Operation.Phase == "restarting" }
+
+	ev := b.client().events()
+	install(t, br, b, "v2.0.0")
+	waitFor(t, ev, "restarting", restarting)
+	b.waitResult("updated")
+
+	ev = b.client().events()
+	goBack(t, br, b)
+	waitFor(t, ev, "restarting to go back", restarting)
+	b.waitResult("rolled_back")
+}

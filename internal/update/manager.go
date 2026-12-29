@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -202,14 +203,26 @@ func (m *Manager) start(command string, args ...string) error {
 		}
 		defer done()
 	}
-	before := m.runID()
-	full := append([]string{command, "-dir", m.Dir, "-status-dir", m.StatusDir}, args...)
-	if err := m.Starter.Start(full...); err != nil {
+	// Tells the run of this request from one that was started over SSH.
+	request := strconv.FormatInt(time.Now().UnixNano(), 10)
+	full := append([]string{command, "-dir", m.Dir, "-status-dir", m.StatusDir, "-request", request}, args...)
+	cancel, err := m.Starter.Start(full...)
+	if err != nil {
 		return err
 	}
 	// Until the run is recorded, another request would start a second one.
-	for end := time.Now().Add(startTimeout); m.runID() == before; time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(startTimeout); ; time.Sleep(20 * time.Millisecond) {
+		if s, _ := readStatusFile(m.StatusDir); s != nil && s.Request == request {
+			break
+		}
+		if b, _ := os.ReadFile(filepath.Join(m.StatusDir, refusedFile)); string(b) == request {
+			return ErrRunning
+		}
 		if time.Now().After(end) {
+			// It must not start later, when an upload may be running.
+			if err := cancel(); err != nil {
+				return fmt.Errorf("the updater didn't start and can't be cancelled: %w", err)
+			}
 			return errors.New("the updater didn't start")
 		}
 	}

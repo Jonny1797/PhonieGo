@@ -18,6 +18,7 @@ const (
 	StatusFile       = "status.json" // the last run, replaced in one step
 	OutputFile       = "output.log"  // everything the last run printed
 	lockFile         = "lock"        // locked while the updater runs
+	refusedFile      = "refused"     // the last request that found the lock taken
 )
 
 // Status.Operation
@@ -53,7 +54,8 @@ type Status struct {
 	To        string `json:"to,omitempty"`   // the version to switch to, once known
 	Phase     string `json:"phase,omitempty"`
 	Result    string `json:"result,omitempty"` // empty while running
-	Running   bool   `json:"-"`                // the updater holds the lock
+	Request   string `json:"request,omitempty"`
+	Running   bool   `json:"-"` // the updater holds the lock
 }
 
 // ReadStatus returns what is recorded in dir, nil if nothing is. A run without
@@ -124,6 +126,8 @@ func locked(dir string) (bool, error) {
 	return l.Type != syscall.F_UNLCK, nil
 }
 
+var errBusy = errors.New("another update or rollback is already running, try again when it has finished")
+
 // lock takes the lock of dir until the returned file is closed.
 func lock(dir string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -136,7 +140,7 @@ func lock(dir string) (*os.File, error) {
 	l := wholeFile()
 	err = syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &l)
 	if errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EACCES) {
-		err = errors.New("another update or rollback is already running, try again when it has finished")
+		err = errBusy
 	}
 	if err != nil {
 		f.Close()
@@ -185,10 +189,16 @@ func (c *Config) run(op string, do func() error) error {
 	c.defaults()
 	l, err := lock(c.StatusDir)
 	if err != nil {
+		// The request that started this run waits for its record.
+		if errors.Is(err, errBusy) && c.Request != "" {
+			if e := writeReplacing(filepath.Join(c.StatusDir, refusedFile), []byte(c.Request)); e != nil {
+				c.say("Can't write the status: %v", e)
+			}
+		}
 		return err
 	}
 	defer l.Close()
-	c.status = Status{Operation: op}
+	c.status = Status{Operation: op, Request: c.Request}
 	c.status.From, _ = target(c.Dir, "current")
 	if op == OpRollback {
 		c.status.To, _ = target(c.Dir, "previous")
@@ -206,6 +216,7 @@ func (c *Config) run(op string, do func() error) error {
 	c.Out = io.MultiWriter(out, c.Out)
 
 	err = do()
+	c.restoreReadOnly()
 	var re resultError
 	switch {
 	case errors.As(err, &re):
