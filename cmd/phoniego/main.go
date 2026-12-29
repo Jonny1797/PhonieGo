@@ -35,7 +35,15 @@ func main() {
 	powerOff := flag.String("power-off", "", "program that switches the system off (default: none)")
 	minFree := flag.Int("min-free-mb", 200, "space in MB that uploads leave free on the data partition")
 	logBytes := flag.Int("log-bytes", app.DefaultLogBytes, "size of the log that is kept in memory for download")
+	releaseURL := flag.String("release-url", "", "where checking for updates looks (default: the GitHub releases)")
+	statusDir := flag.String("status-dir", update.DefaultStatusDir, "where the updater keeps progress, lock and output")
+	systemdRun := flag.String("systemd-run", "systemd-run", "program that starts the updater outside the service")
+	systemctl := flag.String("systemctl", "systemctl", "program that cancels an updater that doesn't start")
 	flag.Parse()
+	exe, err := os.Executable()
+	if err != nil {
+		log.Printf("updating is unavailable: %v", err)
+	}
 	logs := logbuf.New(*logBytes)
 	log.SetOutput(io.MultiWriter(os.Stderr, logs))
 	if *music == "" {
@@ -48,6 +56,7 @@ func main() {
 	}
 	abs(data)
 	abs(music)
+	abs(statusDir) // the updater starts in another folder
 	if err := os.MkdirAll(*music, 0o755); err != nil {
 		log.Fatal(err)
 	}
@@ -60,11 +69,12 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
+	err = app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
 		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, SoundRoot: *soundRoot,
 		// Not a flag: the service of a newer version must also start an older program.
 		StartedFile: os.Getenv("PHONIEGO_STARTED_FILE"),
-		PowerOff:    *powerOff, MinFreeMB: *minFree, Log: logs},
+		PowerOff:    *powerOff, MinFreeMB: *minFree, Log: logs,
+		Program: exe, ReleaseURL: *releaseURL, StatusDir: *statusDir, SystemdRun: *systemdRun, Systemctl: *systemctl},
 		func(addr string) {
 			note := ""
 			if *spi == "" {
@@ -90,6 +100,8 @@ func manage(command string, args []string) {
 	fs.StringVar(&c.Apt, "apt", "apt-get", "apt-get program")
 	fs.StringVar(&c.Mount, "mount", "mount", "mount program")
 	fs.StringVar(&c.ProcMounts, "proc-mounts", "/proc/mounts", "list of mounts")
+	fs.StringVar(&c.StatusDir, "status-dir", update.DefaultStatusDir, "where progress, lock and output are kept")
+	fs.StringVar(&c.Request, "request", "", "set by the web UI: names the request that started this run")
 	if command == "update" {
 		fs.StringVar(&c.Version, "version", "", "release to install, such as v1.2.3 (default: the latest)")
 		fs.StringVar(&c.BaseURL, "url", "", "where the release files are (default: the GitHub releases)")

@@ -26,6 +26,7 @@ type updateBox struct {
 	proc    string // fake /proc/mounts
 	apt     string
 	mount   string
+	status  string // folder of the updater's status file, lock and output
 }
 
 func freePort(t *testing.T) int {
@@ -60,7 +61,8 @@ func installedBox(t *testing.T) *updateBox {
 	t.Helper()
 	dir := t.TempDir()
 	b := &updateBox{t: t, root: filepath.Join(dir, "opt"), data: filepath.Join(dir, "data"), port: freePort(t),
-		systemd: filepath.Join(dir, "systemctl"), proc: filepath.Join(dir, "mounts"), apt: filepath.Join(dir, "apt-get"), mount: filepath.Join(dir, "mount")}
+		systemd: filepath.Join(dir, "systemctl"), proc: filepath.Join(dir, "mounts"), apt: filepath.Join(dir, "apt-get"), mount: filepath.Join(dir, "mount"),
+		status: filepath.Join(dir, "run")}
 	exe, err := os.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
@@ -82,11 +84,12 @@ alive() { s=$(ps -o stat= -p "$(cat $pid 2>/dev/null)" 2>/dev/null) && [ "${s:0:
 case $1 in
 restart)
   if alive; then
-    kill $(cat $pid)
+    # Like systemd, which ends everything that belongs to the service.
+    kill -- -$(cat $pid)
     while alive; do sleep 0.05; done
   fi
   readlink `+b.root+`/current >>`+dir+`/restarts
-  setsid `+b.root+`/current/phoniego -data `+b.data+` -listen 127.0.0.1:`+fmt.Sprint(b.port)+` -mpd `+b.root+`/current/mpd >/dev/null 2>&1 </dev/null &
+  setsid `+b.root+`/current/phoniego -data `+b.data+` -listen 127.0.0.1:`+fmt.Sprint(b.port)+` -mpd `+b.root+`/current/mpd $(cat `+dir+`/flags 2>/dev/null) >/dev/null 2>&1 </dev/null &
   echo $! >$pid
   ;;
 is-active) alive ;;
@@ -96,7 +99,7 @@ esac
 	writeFile(t, b.mount, "#!/bin/sh\necho \"$@\" >>"+dir+"/mount.log\n", 0o755)
 	t.Cleanup(func() {
 		if pid, err := os.ReadFile(filepath.Join(dir, "pid")); err == nil {
-			exec.Command("kill", strings.TrimSpace(string(pid))).Run()
+			exec.Command("kill", "--", "-"+strings.TrimSpace(string(pid))).Run()
 		}
 	})
 	if out, err := exec.Command(b.systemd, "restart", "phoniego").CombinedOutput(); err != nil {
@@ -145,10 +148,16 @@ func (b *updateBox) link(name string) string {
 // run runs "phoniego update" or "phoniego rollback" and returns its output.
 func (b *updateBox) run(args ...string) (string, error) {
 	b.t.Helper()
-	full := append(args, "-dir", b.root, "-systemctl", b.systemd, "-health-url", b.url(), "-health-wait", "10s", "-stable", "1s",
-		"-apt", b.apt, "-mount", b.mount, "-proc-mounts", b.proc)
-	out, err := exec.Command(binary, full...).CombinedOutput()
+	out, err := b.command(args...).CombinedOutput()
 	return string(out), err
+}
+
+// command is "phoniego update" or "phoniego rollback" for this box. A flag in
+// args wins over the same one given here.
+func (b *updateBox) command(args ...string) *exec.Cmd {
+	full := []string{args[0], "-dir", b.root, "-status-dir", b.status, "-systemctl", b.systemd, "-health-url", b.url(),
+		"-health-wait", "10s", "-stable", "1s", "-apt", b.apt, "-mount", b.mount, "-proc-mounts", b.proc}
+	return exec.Command(binary, append(full, args[1:]...)...)
 }
 
 func (b *updateBox) dataSnapshot() string {
