@@ -72,7 +72,7 @@ func TestFinishedUploadIsOnTheStorage(t *testing.T) {
 	}
 	trace := stop()
 	answer := findCall(t, trace, -1, "write(", "HTTP/1.1 200", `\"files\":2`)
-	before := func(what string, line int) {
+	beforeAnswer := func(what string, line int) {
 		t.Helper()
 		if line > answer {
 			t.Errorf("%s only after the upload was reported as finished", what)
@@ -85,12 +85,12 @@ func TestFinishedUploadIsOnTheStorage(t *testing.T) {
 		if synced > moved {
 			t.Errorf("%s was moved into the music before its content was synced", name)
 		}
-		before("the name of "+name+" was synced", findCall(t, trace, moved, "fsync(", "<"+filepath.Dir(target)+">"))
+		beforeAnswer("the name of "+name+" was synced", findCall(t, trace, moved, "fsync(", "<"+filepath.Dir(target)+">"))
 	}
 	for _, folder := range []string{"New", "New/Part 1"} {
 		p := filepath.Join(music, folder)
 		made := findCall(t, trace, -1, "mkdir", `"`+p+`"`)
-		before("the new folder "+folder+" was synced", findCall(t, trace, made, "fsync(", "<"+filepath.Dir(p)+">"))
+		beforeAnswer("the new folder "+folder+" was synced", findCall(t, trace, made, "fsync(", "<"+filepath.Dir(p)+">"))
 	}
 }
 
@@ -121,4 +121,34 @@ func TestUploadThatCannotBeSyncedFailsAndLeavesNothing(t *testing.T) {
 		t.Errorf("leftovers: %v", left)
 	}
 	findCall(t, stop(), -1, "fsync(", "<"+music+">", "INJECTED")
+}
+
+func TestUploadFailsIfASongCannotBeSynced(t *testing.T) {
+	data, music := setup(t)
+	known := filepath.Join(data, "known.flac")
+	b, stop := startTraced(t, data, music, "-P", known, "-e", "trace=fsync", "-e", "inject=fsync:error=EIO")
+	u := startSlowUpload(t, b, data, "New", "a.flac")
+	// strace needs the exact path of the file whose sync fails, but the
+	// temporary folder has a random name. So give the open file a known name,
+	// and link it back: without the failing sync, the upload would succeed.
+	received, err := filepath.Glob(filepath.Join(data, "uploads/up-*/a.flac"))
+	if err != nil || len(received) != 1 {
+		t.Fatalf("want one file being received, got %v (%v)", received, err)
+	}
+	if err := os.Rename(received[0], known); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(known, received[0]); err != nil {
+		t.Fatal(err)
+	}
+	if r := u.finish(t); r.Status != http.StatusInternalServerError {
+		t.Errorf("want the upload reported as failed: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(music, "New")); err == nil {
+		t.Errorf("the failed upload is in the music: %v", tree(t, music))
+	}
+	if left := tree(t, filepath.Join(data, "uploads")); len(left) != 0 {
+		t.Errorf("leftovers: %v", left)
+	}
+	findCall(t, stop(), -1, "fsync(", "<"+known+">", "INJECTED")
 }
