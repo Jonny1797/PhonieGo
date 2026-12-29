@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // dryRun runs install/install.sh --dry-run against a temporary boot folder
@@ -13,7 +14,12 @@ import (
 // the script succeeded.
 func dryRun(t *testing.T, config string, args ...string) (string, bool) {
 	t.Helper()
-	boot := t.TempDir()
+	return dryRunIn(t, t.TempDir(), config, args...)
+}
+
+// dryRunIn is dryRun with the given boot folder.
+func dryRunIn(t *testing.T, boot, config string, args ...string) (string, bool) {
+	t.Helper()
 	if config != "" {
 		writeFile(t, filepath.Join(boot, "config.txt"), config, 0o644)
 	}
@@ -21,6 +27,18 @@ func dryRun(t *testing.T, config string, args ...string) (string, bool) {
 	cmd.Env = append(os.Environ(), "PHONIEGO_BOOT="+boot)
 	out, err := cmd.CombinedOutput()
 	return string(out), err == nil
+}
+
+// dryRunCmdline is dryRun with a cmdline.txt too. The script must succeed.
+func dryRunCmdline(t *testing.T, config, cmdline string, args ...string) string {
+	t.Helper()
+	boot := t.TempDir()
+	writeFile(t, filepath.Join(boot, "cmdline.txt"), cmdline, 0o644)
+	out, ok := dryRunIn(t, boot, config, args...)
+	if !ok {
+		t.Fatal(out)
+	}
+	return out
 }
 
 const piConfig = "dtparam=audio=on\n"
@@ -32,7 +50,7 @@ func TestInstallWithoutSoundOptionsSetsUpTheTestedBox(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dtparam=audio=on\n",
-		"# PhonieGo begin\n[all]\ndtparam=spi=on\ndtoverlay=max98357a,sdmode-pin=8\ndtoverlay=spi0-1cs,cs0_pin=7\ngpio=25=op,dh\n# PhonieGo end\n",
+		"# PhonieGo begin\n[all]\ndtparam=spi=on\ndtoverlay=max98357a,sdmode-pin=8\ndtoverlay=spi0-1cs,cs0_pin=7\ngpio=25=op,dh\ndtoverlay=disable-bt\ndisable_splash=1\nboot_delay=0\n# PhonieGo end\n",
 		"sound card: MAX98357A\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -123,5 +141,179 @@ func TestInstallAgainWithAnotherSoundCardReplacesTheOldSetup(t *testing.T) {
 	}
 	if strings.Contains(out, "max98357a") || strings.Count(out, "# PhonieGo begin") != 1 || !strings.Contains(out, "dtparam=audio=on\n") {
 		t.Errorf("the old block should be replaced and the rest kept:\n%s", out)
+	}
+}
+
+// stockConfig has the lines of a fresh Raspberry Pi OS that the trims touch.
+const stockConfig = `dtparam=audio=on
+camera_auto_detect=1
+display_auto_detect=1
+auto_initramfs=1
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+arm_boost=1
+`
+
+const stockCmdline = "console=serial0,115200 console=tty1 root=PARTUUID=19a001b4-02 rootfstype=ext4 fsck.repair=yes rootwait cfg80211.ieee80211_regdom=DE\n"
+
+func TestInstallTrimsTheBoot(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	for _, want := range []string{
+		"\n#PhonieGo off# auto_initramfs=1\n",
+		"\nconsole=tty1 root=PARTUUID=19a001b4-02 rootfstype=ext4 fsck.repair=yes rootwait cfg80211.ieee80211_regdom=DE quiet loglevel=3\n",
+		"\nsnd_soc_bcm2835_i2s\nsnd_soc_max98357a\nsnd_soc_simple_card\nspi_bcm2835\nspidev\n",
+		"rpi-swap-generator",
+		"NetworkManager-wait-online",
+		"\n#PhonieGo off# dtparam=audio=on\n",
+		"\n#PhonieGo off# camera_auto_detect=1\n",
+		"\n#PhonieGo off# display_auto_detect=1\n",
+		"\n#PhonieGo off# dtoverlay=vc4-kms-v3d\n",
+		"\narm_boost=1\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestInstallLoadsOnlyTheReadersDriversEarlyForAnotherSoundCard(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline, "--sound-card", "Headphones")
+	if strings.Contains(out, "snd_soc") || !strings.Contains(out, "\nspi_bcm2835\nspidev\n") {
+		t.Errorf("wrong drivers:\n%s", out)
+	}
+}
+
+func TestInstallCanLeaveUnusedHardwareOn(t *testing.T) {
+	section := func(out, name string) string {
+		_, rest, ok := strings.Cut(out, "/"+name+"\n")
+		if !ok {
+			t.Fatalf("no %s in the output:\n%s", name, out)
+		}
+		body, _, _ := strings.Cut(rest, "\n== ")
+		return body + "\n"
+	}
+	off := dryRunCmdline(t, stockConfig, stockCmdline)
+	// Also when an earlier run has turned it off.
+	for name, config := range map[string]string{"fresh": stockConfig, "turned off before": section(off, "config.txt")} {
+		on := section(dryRunCmdline(t, config, section(off, "cmdline.txt"), "--hardware-on"), "config.txt")
+		for _, line := range strings.Split(strings.TrimSpace(stockConfig), "\n") {
+			if line != "auto_initramfs=1" && !strings.Contains("\n"+on, "\n"+line+"\n") {
+				t.Errorf("%s: config.txt lacks %q:\n%s", name, line, on)
+			}
+		}
+		if strings.Contains(on, "disable-bt") {
+			t.Errorf("%s: Bluetooth is off:\n%s", name, on)
+		}
+	}
+	if again := dryRunCmdline(t, section(off, "config.txt"), section(off, "cmdline.txt")); section(again, "config.txt") != section(off, "config.txt") ||
+		section(again, "cmdline.txt") != section(off, "cmdline.txt") {
+		t.Errorf("a second run changes the result:\n%s", again)
+	}
+}
+
+func TestInstallKeepsTheOnboardSoundItIsToldToUse(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline, "--sound-card", "Headphones")
+	if !strings.Contains(out, "\ndtparam=audio=on\n") {
+		t.Errorf("the sound card in use is turned off:\n%s", out)
+	}
+}
+
+// waitCommand is the command that holds back the drivers of the other
+// hardware, empty if they aren't held back.
+func waitCommand(out string) string {
+	_, rest, _ := strings.Cut(out, "ExecStartPre=-/usr/bin/timeout 10 /bin/sh -c '")
+	command, _, _ := strings.Cut(rest, "'\n")
+	return command
+}
+
+func TestOtherDriversLoadAfterTheStartupSound(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	_, rest, _ := strings.Cut(out, "Environment=PHONIEGO_STARTED_FILE=")
+	started, _, _ := strings.Cut(rest, "\n")
+	command := waitCommand(out)
+	if started == "" || !strings.Contains(command, started) {
+		t.Fatalf("nothing waits for the program's file:\n%s", out)
+	}
+	file := filepath.Join(t.TempDir(), "started")
+	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(command, started, file))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+		t.Fatal("it doesn't wait")
+	case <-time.After(300 * time.Millisecond):
+	}
+	writeFile(t, file, "", 0o644)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("it still waits after the startup sound")
+	}
+}
+
+// Another sound card may need the drivers that are held back.
+func TestDriversAreNotHeldBackForAnotherSoundCard(t *testing.T) {
+	for _, args := range [][]string{{"--sound-card", "Headphones"}, {"--sound-card", "X", "--sound-overlay", "hifiberry-dac"}} {
+		if out := dryRunCmdline(t, stockConfig, stockCmdline, args...); waitCommand(out) != "" {
+			t.Errorf("%v: the drivers are held back:\n%s", args, out)
+		}
+	}
+}
+
+// mountData runs the command that the service mounts the data partition with,
+// on a system where the check of the partition ends with the given exit code.
+// It returns the commands that ran, and whether it succeeded.
+func mountData(t *testing.T, mounted bool, checkExit string) (string, bool) {
+	t.Helper()
+	_, rest, ok := strings.Cut(dryRunCmdline(t, stockConfig, stockCmdline), "ExecStartPre=/bin/sh -c '")
+	command, _, end := strings.Cut(rest, "'\n")
+	if !ok || !end {
+		t.Fatal("the service has no command that mounts the data partition")
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	mountpoint := "exit 1"
+	if mounted {
+		mountpoint = "exit 0"
+	}
+	writeFile(t, filepath.Join(dir, "mountpoint"), "#!/bin/sh\n"+mountpoint+"\n", 0o755)
+	writeFile(t, filepath.Join(dir, "fsck.ext4"), "#!/bin/sh\necho check \"$@\" >>"+log+"\nexit "+checkExit+"\n", 0o755)
+	writeFile(t, filepath.Join(dir, "mount"), "#!/bin/sh\necho mount \"$@\" >>"+log+"\n", 0o755)
+	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(command, "$$", "$")) // as systemd does
+	cmd.Env = []string{"PATH=" + dir}
+	err := cmd.Run()
+	ran, _ := os.ReadFile(log)
+	return string(ran), err == nil
+}
+
+func TestTheServiceMountsTheDataPartitionItself(t *testing.T) {
+	const check, mount = "check -p /dev/mmcblk0p3\n", "mount -t ext4 -o noatime /dev/mmcblk0p3 /data\n"
+	for name, c := range map[string]struct {
+		mounted   bool
+		checkExit string
+		ran       string
+		ok        bool
+	}{
+		"clean":                {false, "0", check + mount, true},
+		"errors were repaired": {false, "1", check + mount, true},
+		"cannot be repaired":   {false, "4", check, false},
+		"already mounted":      {true, "0", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if ran, ok := mountData(t, c.mounted, c.checkExit); ran != c.ran || ok != c.ok {
+				t.Errorf("ok=%v, ran:\n%s", ok, ran)
+			}
+		})
+	}
+	// Waiting for systemd to find the partition took seconds.
+	if out := dryRunCmdline(t, stockConfig, stockCmdline); strings.Contains(out, "RequiresMountsFor") {
+		t.Errorf("the service still waits for systemd's mount:\n%s", out)
 	}
 }

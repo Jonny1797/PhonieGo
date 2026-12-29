@@ -2,6 +2,11 @@
 
 `internal/box` owns the state. Every event runs on its one goroutine, so change state only there: from outside, through `Box.Do`.
 
+## Start
+
+- With `-sound-card`, the scan of the music folder and the file named by `PHONIEGO_STARTED_FILE` wait until the startup sound plays (or can't), see [Boot time](../boot-time.md#after-the-startup-sound). Don't add work before that. Without a sound card, both happen at once.
+- Settings for the program that only `install.sh` sets must not be new flags: after `phoniego rollback`, the same service starts an older program, which would refuse them.
+
 ## Commands
 
 - `POST /api/command` runs the command given as `name`: `play_pause`, `next`, `previous`, `volume_up`, `volume_down` or `shutdown`.
