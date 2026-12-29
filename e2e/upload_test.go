@@ -265,12 +265,9 @@ func (u *slowUpload) finish(t *testing.T) upResult {
 	return <-u.done
 }
 
-func TestInterruptedUploadLeavesNothing(t *testing.T) {
-	data, music := setup(t)
-	b := start(t, data, music)
-	u := startSlowUpload(t, b, data, "Half", "a.flac")
-	u.pw.CloseWithError(io.ErrUnexpectedEOF) // the phone lost the connection
-	<-u.done
+// waitForNoUpload waits until the box has cleared its temporary folder.
+func waitForNoUpload(t *testing.T, data string) {
+	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for len(tree(t, filepath.Join(data, "uploads"))) != 0 {
 		if time.Now().After(deadline) {
@@ -278,6 +275,15 @@ func TestInterruptedUploadLeavesNothing(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+func TestInterruptedUploadLeavesNothing(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	u := startSlowUpload(t, b, data, "Half", "a.flac")
+	u.pw.CloseWithError(io.ErrUnexpectedEOF) // the phone lost the connection
+	<-u.done
+	waitForNoUpload(t, data)
 	if _, err := os.Stat(filepath.Join(music, "Half")); err == nil {
 		t.Fatalf("the music folder has the half upload: %v", tree(t, music))
 	}

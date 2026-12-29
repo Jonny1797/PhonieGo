@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/hw"
@@ -79,6 +78,8 @@ type State struct {
 	PinSet bool `json:"pin_set"`
 	// Assign is set while a card is being assigned from the web UI.
 	Assign *AssignState `json:"assign"`
+	// Update is what the web UI shows about the box's software.
+	Update UpdateState `json:"update"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
@@ -120,6 +121,12 @@ type Config struct {
 	Library       *library.Library
 	Clock         hw.Clock
 	Power         hw.Power
+
+	// Update is what the state says about the software, and UpdaterRunning,
+	// if set, asks whether an updater runs right now, which the state may not
+	// say yet.
+	Update         UpdateState
+	UpdaterRunning func() bool
 
 	// WaitForSound returns when the sound card can play. The box handles no
 	// events before that, but its state can already be read.
@@ -177,8 +184,10 @@ type Box struct {
 	// idleSince is the box clock's time from which the box counts as idle:
 	// the last use or the last moment something played.
 	idleSince time.Time
-	// uploads counts the uploads that are running.
-	uploads atomic.Int32
+	// uploads counts the uploads that are running, and startingUpdate is set
+	// while an updater is being started from the web UI.
+	uploads        int
+	startingUpdate bool
 	// pad turns the buttons into commands.
 	pad *buttonPad
 
@@ -249,6 +258,7 @@ func New(cfg Config) (*Box, error) {
 	b.state.StartupSound = cfg.Settings.StartupSound
 	b.state.Language = cfg.Settings.Language
 	b.state.PinSet = cfg.Settings.PinHash != ""
+	b.state.Update = cfg.Update
 	b.idleSince = cfg.Clock.Now()
 	b.refresh()
 	return b, nil
@@ -321,21 +331,29 @@ func (b *Box) Used() { b.idleSince = b.cfg.Clock.Now() }
 func (b *Box) UsedByAPI() { b.Do(b.Used) }
 
 // UploadStarted tells the box that an upload runs, which keeps it from
-// shutting down as idle. The returned function ends it and restarts the idle
-// time.
-func (b *Box) UploadStarted() (done func()) {
-	b.uploads.Add(1)
+// shutting down as idle. It is refused (false) during an update. The returned
+// function ends it and restarts the idle time.
+func (b *Box) UploadStarted() (done func(), ok bool) {
+	// Looking and claiming in one event: an update can't start in between.
+	b.Do(func() {
+		if ok = !b.startingUpdate && !b.Updating(); ok {
+			b.uploads++
+		}
+	})
 	return func() {
-		b.uploads.Add(-1)
-		b.UsedByAPI()
-	}
+		b.Do(func() {
+			b.uploads--
+			b.Used()
+		})
+	}, ok
 }
 
 // idleDue says whether the box has been idle for the configured time.
 func (b *Box) idleDue() bool {
 	m := b.cfg.Settings.IdleShutdownMinutes
-	return m > 0 && b.uploads.Load() == 0 && !b.state.PowerOff && !b.state.ShuttingDown && !b.state.Starting &&
-		!b.cfg.Clock.Now().Before(b.idleSince.Add(time.Duration(m)*time.Minute))
+	// Updating comes last: it may have to look at the updater's lock.
+	return m > 0 && b.uploads == 0 && !b.state.PowerOff && !b.state.ShuttingDown && !b.state.Starting &&
+		!b.cfg.Clock.Now().Before(b.idleSince.Add(time.Duration(m)*time.Minute)) && !b.Updating()
 }
 
 // checkIdle shuts the box down once it was idle long enough. Playing, and

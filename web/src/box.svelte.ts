@@ -12,6 +12,17 @@ export interface Song {
   duration: number
 }
 
+/** A running or finished update or going back. */
+export interface UpdateRun {
+  operation: 'update' | 'rollback'
+  from?: string
+  /** The version to switch to, once known. */
+  to?: string
+  /** Empty when the run has ended, or has only just started. */
+  phase?: '' | 'downloading' | 'installing' | 'restarting' | 'going_back'
+  result?: 'updated' | 'already_running' | 'rolled_back' | 'no_connection' | 'damaged_download' | 'start_failed' | 'failed'
+}
+
 export interface State {
   playback: 'play' | 'pause' | 'stop'
   volume: number
@@ -32,6 +43,8 @@ export interface State {
   settings_error?: string
   pin_set?: boolean
   cards_version: number
+  /** The box's software: the running version and the one to go back to. */
+  update: { available: boolean; version: string; previous: string; operation: UpdateRun | null; result: UpdateRun | null }
   /** The last placed card that isn't registered: the offer to register it. */
   unknown_card: string
   /** Set while a card is being assigned from the music screen. */
@@ -40,6 +53,7 @@ export interface State {
 
 const empty: State = {
   playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null,
+  update: { available: false, version: '', previous: '', operation: null, result: null },
 }
 
 class Box {
@@ -50,6 +64,10 @@ class Box {
   /** The elapsed seconds of the song now: counts on between two states. */
   elapsed = $state(0)
   private receivedAt = 0
+  /** The version of the box that this page came from. */
+  private version = ''
+  /** The reload that waits until a version from before updating has kept running. */
+  private settling: ReturnType<typeof setTimeout> | undefined
   /** The cover of the current song as an object URL, or null if it has none. */
   cover = $state<string | null>(null)
   /** The colours of the player, from the cover. */
@@ -59,21 +77,51 @@ class Box {
   constructor() {
     const es = new EventSource('api/events')
     es.addEventListener('state', (e) => {
-      this.state = { ...empty, ...JSON.parse((e as MessageEvent).data) }
+      // A version from before updating sends no `update`: the last one stays.
+      const sent = JSON.parse((e as MessageEvent).data)
+      this.state = { ...empty, update: this.state.update, ...sent }
       this.receivedAt = performance.now()
+      this.reloadAfterUpdate(!sent.update)
       this.elapsed = this.state.elapsed
       useLanguage(this.state.language)
       this.loadCover(this.state.song?.file ?? null)
     })
     // The browser reconnects by itself and then gets the full state again.
     es.onopen = () => (this.connected = true)
-    es.onerror = () => (this.connected = false)
+    es.onerror = () => {
+      this.connected = false
+      this.stopSettling()
+    }
     setInterval(() => {
       if (this.state.playback === 'play') {
         const now = this.state.elapsed + (performance.now() - this.receivedAt) / 1000
         this.elapsed = this.state.duration ? Math.min(now, this.state.duration) : now
       }
     }, 250)
+  }
+
+  /**
+   * Loads the page of the new version after an update or going back. It waits
+   * for the end of the run: a version that stops again would leave the browser
+   * with its own error page, which never reconnects. A version from before
+   * updating can't say when the run ends, so it has to stay connected for
+   * longer than the updater checks it (5 s).
+   */
+  private reloadAfterUpdate(older: boolean) {
+    if (older) {
+      // Without a version of its own, this page is the older one already.
+      if (this.version) this.settling ??= setTimeout(() => location.reload(), 10_000)
+      return
+    }
+    this.stopSettling()
+    const { version, operation } = this.state.update
+    this.version ||= version
+    if (version !== this.version && !operation) location.reload()
+  }
+
+  private stopSettling() {
+    clearTimeout(this.settling)
+    this.settling = undefined
   }
 
   /**
@@ -136,6 +184,7 @@ class Box {
     }
   }
   dismissUnknown = () => this.post('api/unknown/dismiss', {})
+  dismissUpdate = () => this.post('api/update/dismiss', {})
   /** Plays a folder or album (and from a song of it) of the music screen. */
   play = (params: Record<string, string>) => this.post('api/play', params)
 }

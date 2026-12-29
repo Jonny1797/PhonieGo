@@ -8,7 +8,8 @@
 //	previous -> releases/<version>   what "rollback" returns to
 //
 // Every step is a rename or a symlink swap, so a power cut leaves either the
-// old or the new version, never half of one.
+// old or the new version, never half of one. Only one update or rollback runs at
+// a time, and each records what it does in the status folder.
 package update
 
 import (
@@ -18,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -43,7 +45,11 @@ type Config struct {
 	Apt        string        // default: apt-get
 	Mount      string        // default: mount
 	ProcMounts string        // default: /proc/mounts
+	StatusDir  string        // where progress is recorded, default: DefaultStatusDir
+	Request    string        // names the request of the web UI that started the run
 	Out        io.Writer
+
+	status Status
 }
 
 func (c *Config) defaults() {
@@ -59,6 +65,7 @@ func (c *Config) defaults() {
 	set(&c.Apt, "apt-get")
 	set(&c.Mount, "mount")
 	set(&c.ProcMounts, "/proc/mounts")
+	set(&c.StatusDir, DefaultStatusDir)
 	if c.HealthWait == 0 {
 		c.HealthWait = 20 * time.Second
 	}
@@ -74,17 +81,16 @@ func (c *Config) say(format string, a ...any) { fmt.Fprintf(c.Out, format+"\n", 
 
 // Update installs the release and restarts. If the new version doesn't run
 // properly, the old one is restored and an error is returned.
-func Update(c Config) error {
-	c.defaults()
+func Update(c Config) error { return c.run(OpUpdate, c.update) }
+
+func (c *Config) update() error {
 	if _, err := target(c.Dir, "current"); err != nil {
 		return fmt.Errorf("no installed version found in %s: %w", c.Dir, err)
 	}
 	// The download goes into the program folder, so it must be writable first.
-	restoreRO, err := c.makeWritable()
-	if err != nil {
+	if err := c.makeWritable(); err != nil {
 		return err
 	}
-	defer restoreRO()
 	tmp := filepath.Join(c.Dir, "download")
 	os.RemoveAll(tmp) // leftovers of an earlier try
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
@@ -99,8 +105,10 @@ func Update(c Config) error {
 	old, _ := target(c.Dir, "current")
 	if old == version {
 		c.say("Already running %s, nothing to do.", version)
+		c.status.Result = ResultAlreadyRunning
 		return nil
 	}
+	c.phase(PhaseInstalling)
 	if err := c.unpack(tmp, mpdArchive); err != nil {
 		return err
 	}
@@ -113,8 +121,7 @@ func Update(c Config) error {
 		for _, args := range [][]string{{"update"}, {"-y", "upgrade"}} {
 			cmd := exec.Command(c.Apt, args...)
 			cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-			cmd.Stdout, cmd.Stderr = c.Out, c.Out
-			if err := cmd.Run(); err != nil {
+			if err := c.runLogged(cmd); err != nil {
 				os.RemoveAll(c.release(version))
 				return fmt.Errorf("the OS updates failed, PhonieGo was not changed: %w", err)
 			}
@@ -124,9 +131,11 @@ func Update(c Config) error {
 	if err := c.switchTo(version, old); err != nil {
 		return err
 	}
+	c.phase(PhaseRestarting)
 	if err := c.restartAndCheck(); err != nil {
 		c.say("The new version doesn't start properly: %v", err)
 		c.say("Going back to %s", old)
+		c.phase(PhaseGoingBack)
 		if e := c.switchTo(old, oldPrevious); e != nil {
 			return fmt.Errorf("going back failed: %w (after: %v)", e, err)
 		}
@@ -135,16 +144,18 @@ func Update(c Config) error {
 		}
 		os.RemoveAll(c.release(version))
 		c.prune()
-		return fmt.Errorf("%s doesn't start properly, %s runs again: %w", version, old, err)
+		return resultError{ResultStartFailed, fmt.Errorf("%s doesn't start properly, %s runs again: %w", version, old, err)}
 	}
+	c.status.Result = ResultUpdated
 	c.prune()
 	c.say("Now running %s. Go back with: sudo phoniego rollback", version)
 	return nil
 }
 
 // Rollback goes back to the previous version.
-func Rollback(c Config) error {
-	c.defaults()
+func Rollback(c Config) error { return c.run(OpRollback, c.rollback) }
+
+func (c *Config) rollback() error {
 	cur, err := target(c.Dir, "current")
 	if err != nil {
 		return fmt.Errorf("no installed version found in %s: %w", c.Dir, err)
@@ -153,26 +164,27 @@ func Rollback(c Config) error {
 	if err != nil {
 		return errors.New("there is no previous version to go back to")
 	}
-	restoreRO, err := c.makeWritable()
-	if err != nil {
+	if err := c.makeWritable(); err != nil {
 		return err
 	}
-	defer restoreRO()
 	c.say("Going back to %s", prev)
 	// The two swap places, so that going back again returns to this version.
 	if err := c.switchTo(prev, cur); err != nil {
 		return err
 	}
+	c.phase(PhaseRestarting)
 	if err := c.restartAndCheck(); err != nil {
 		c.say("%s doesn't start properly: %v", prev, err)
+		c.phase(PhaseGoingBack)
 		if e := c.switchTo(cur, prev); e != nil {
 			return fmt.Errorf("undoing failed: %w (after: %v)", e, err)
 		}
 		if e := c.restartAndCheck(); e != nil {
 			return fmt.Errorf("%s doesn't start either: %w (after: %v)", cur, e, err)
 		}
-		return fmt.Errorf("%s doesn't start properly, %s runs again: %w", prev, cur, err)
+		return resultError{ResultStartFailed, fmt.Errorf("%s doesn't start properly, %s runs again: %w", prev, cur, err)}
 	}
+	c.status.Result = ResultRolledBack
 	c.say("Now running %s.", prev)
 	return nil
 }
@@ -196,15 +208,9 @@ func target(dir, link string) (string, error) {
 
 // download fetches the checksums and the files into tmp and verifies them.
 func (c *Config) download(tmp string) (version, binary, mpdArchive string, err error) {
-	base := strings.TrimSuffix(c.BaseURL, "/")
-	if strings.HasSuffix(base, "/releases") {
-		if c.Version == "" {
-			base += "/latest/download"
-		} else {
-			base += "/download/" + c.Version
-		}
-	}
+	base := filesURL(c.BaseURL, c.Version)
 	c.say("Downloading the release from %s", base)
+	c.phase(PhaseDownloading)
 	_, err = fetch(base+"/SHA256SUMS", filepath.Join(tmp, "SHA256SUMS"))
 	if err != nil {
 		return "", "", "", fmt.Errorf("can't download the release: %w", err)
@@ -225,10 +231,10 @@ func (c *Config) download(tmp string) (version, binary, mpdArchive string, err e
 		if strings.Contains(name, "/") {
 			continue
 		}
+		v, isPhoniego := versionOf(name)
 		switch {
-		case strings.HasPrefix(name, "phoniego-") && strings.HasSuffix(name, "_linux_arm64"):
-			binary = name
-			version = strings.TrimSuffix(strings.TrimPrefix(name, "phoniego-"), "_linux_arm64")
+		case isPhoniego:
+			binary, version = name, v
 		case strings.HasPrefix(name, "mpd-") && strings.HasSuffix(name, "_linux_arm64.tar.xz"):
 			mpdArchive = name
 		default:
@@ -239,13 +245,15 @@ func (c *Config) download(tmp string) (version, binary, mpdArchive string, err e
 	if binary == "" || mpdArchive == "" || version == "" || strings.ContainsAny(version, "/\\") || strings.HasPrefix(version, ".") {
 		return "", "", "", errors.New("the release has no PhonieGo or no MPD for this system")
 	}
+	c.status.To = version
+	c.record()
 	for _, name := range []string{binary, mpdArchive} {
 		sum, err := fetch(base+"/"+name, filepath.Join(tmp, name))
 		if err != nil {
 			return "", "", "", fmt.Errorf("can't download %s: %w", name, err)
 		}
 		if !strings.EqualFold(sum, want[name]) {
-			return "", "", "", fmt.Errorf("%s is damaged or incomplete (checksum mismatch), nothing was changed", name)
+			return "", "", "", resultError{ResultDamaged, fmt.Errorf("%s is damaged or incomplete (checksum mismatch), nothing was changed", name)}
 		}
 	}
 	return version, binary, mpdArchive, nil
@@ -256,7 +264,7 @@ func (c *Config) download(tmp string) (version, binary, mpdArchive string, err e
 func fetch(url, path string) (string, error) {
 	resp, err := http.Get(url)
 	if err != nil {
-		return "", err
+		return "", resultError{ResultNoConnection, err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -273,6 +281,10 @@ func fetch(url, path string) (string, error) {
 		err = cerr
 	}
 	if err != nil {
+		var disk *fs.PathError // writing failed, not the download
+		if !errors.As(err, &disk) {
+			err = resultError{ResultDamaged, err}
+		}
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -340,9 +352,19 @@ func (c *Config) installPackages(tmp string) error {
 	args := append([]string{"-y", "install", "--no-install-recommends"}, strings.Fields(string(b))...)
 	cmd := exec.Command(c.Apt, args...)
 	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-	cmd.Stdout, cmd.Stderr = c.Out, c.Out
-	if err := cmd.Run(); err != nil {
+	if err := c.runLogged(cmd); err != nil {
 		return fmt.Errorf("can't install the packages MPD needs: %w", err)
+	}
+	return nil
+}
+
+// runLogged runs cmd with its output going where the updater's goes.
+func (c *Config) runLogged(cmd *exec.Cmd) error {
+	cmd.Stdout, cmd.Stderr = c.Out, c.Out
+	// A package may leave a program running that keeps the output open.
+	cmd.WaitDelay = 10 * time.Second
+	if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
+		return err
 	}
 	return nil
 }
@@ -418,12 +440,16 @@ func (c *Config) prune() {
 	}
 }
 
-// makeWritable remounts the system partition read-write if it is read-only
-// and returns what puts it back.
-func (c *Config) makeWritable() (func(), error) {
+// madeWritableFile in the status folder says that an updater made the system
+// partition writable and hasn't put it back yet, maybe because it was killed.
+const madeWritableFile = "made_writable"
+
+// makeWritable remounts the system partition read-write if it is read-only.
+// restoreReadOnly puts it back.
+func (c *Config) makeWritable() error {
 	b, err := os.ReadFile(c.ProcMounts)
 	if err != nil {
-		return func() {}, nil
+		return nil
 	}
 	ro := false
 	for _, line := range strings.Split(string(b), "\n") {
@@ -438,15 +464,33 @@ func (c *Config) makeWritable() (func(), error) {
 		}
 	}
 	if !ro {
-		return func() {}, nil
+		return nil
+	}
+	// Noted first: a run that is killed right after the remount leaves it too.
+	marker := filepath.Join(c.StatusDir, madeWritableFile)
+	if err := writeReplacing(marker, nil); err != nil {
+		c.say("Can't note that the system is made writable: %v", err)
 	}
 	if out, err := exec.Command(c.Mount, "-o", "remount,rw", "/").CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("can't make the system writable: %v: %s", err, strings.TrimSpace(string(out)))
+		os.Remove(marker)
+		return fmt.Errorf("can't make the system writable: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	return func() {
-		exec.Command("sync").Run()
-		exec.Command(c.Mount, "-o", "remount,ro", "/").Run()
-	}, nil
+	return nil
+}
+
+// restoreReadOnly makes the system partition read-only again if this run or a
+// killed one made it writable.
+func (c *Config) restoreReadOnly() {
+	marker := filepath.Join(c.StatusDir, madeWritableFile)
+	if _, err := os.Stat(marker); err != nil {
+		return
+	}
+	exec.Command("sync").Run()
+	if out, err := exec.Command(c.Mount, "-o", "remount,ro", "/").CombinedOutput(); err != nil {
+		c.say("Can't make the system read-only again: %v: %s", err, strings.TrimSpace(string(out)))
+		return
+	}
+	os.Remove(marker)
 }
 
 func (c *Config) active() bool {
@@ -472,6 +516,9 @@ func (c *Config) healthy() error {
 // restartAndCheck restarts the service and waits until it runs properly and
 // keeps running for a while.
 func (c *Config) restartAndCheck() error {
+	// Without a pause the restart would come before the running program has
+	// told its web pages that the box restarts.
+	time.Sleep(2 * watchInterval)
 	if out, err := exec.Command(c.Systemctl, "restart", c.Service).CombinedOutput(); err != nil {
 		return fmt.Errorf("can't restart %s: %v: %s", c.Service, err, strings.TrimSpace(string(out)))
 	}

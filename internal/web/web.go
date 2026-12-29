@@ -24,6 +24,7 @@ import (
 	"github.com/Jonny1797/PhonieGo/internal/logbuf"
 	"github.com/Jonny1797/PhonieGo/internal/remove"
 	"github.com/Jonny1797/PhonieGo/internal/store"
+	"github.com/Jonny1797/PhonieGo/internal/update"
 )
 
 // dist is the built web UI (see web/), which is committed so that the program
@@ -45,10 +46,11 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer, software *update.Manager) http.Handler {
 	mux := http.NewServeMux()
 	gate := &pinGate{b: b}
 	gate.register(mux)
+	registerUpdate(mux, software)
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {
@@ -373,6 +375,10 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		w.Header().Set("Content-Disposition", `attachment; filename="phoniego.log"`)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(logs.Bytes())
+		// The restart empties the log, so the updater's output is kept apart.
+		if out := software.Output(); out != "" {
+			fmt.Fprintf(w, "\n--- Output of the last update or rollback ---\n%s", out)
+		}
 	})
 	mux.HandleFunc("POST /api/seek", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.ParseFloat(r.FormValue("value"), 64)

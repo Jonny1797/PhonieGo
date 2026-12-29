@@ -121,6 +121,20 @@ Until the web UI can do this, cards are registered by hand:
 
 ## Updating and going back
 
+### In the web UI
+
+Under **More**, **Software** shows the version the box runs. **Check for updates** asks GitHub for the latest release; the box never asks by itself. If there is a newer one, **Install version …** installs it after a confirmation. The music then stops and the box restarts.
+
+Every open page shows the progress, and you can close it or lock the phone meanwhile. After the restart the page says which version runs, or what went wrong: no connection, a damaged download, or a new version that didn't start, in which case the previous one runs again by itself. The message stays until you dismiss it or the box is switched off. The log download contains the details. With a PIN set, checking, installing and going back need it.
+
+**Go back to version …** returns to the version the box ran before, for example to undo an update you don't like. It asks first, because the music stops and the box restarts. The progress and the result are shown as for an update, and if that version doesn't start properly, the box returns to the current one by itself. Going back again returns to the newer version. The button is missing while there is no previous version.
+
+A version older than this feature has no **Software** section. After going back to one, the only way forward is `sudo phoniego update` over SSH.
+
+**A box whose version is older than this feature** needs one last update over SSH (below). The install script doesn't have to run again for it.
+
+### Over SSH
+
 Connect over SSH and run:
 
 ```sh
@@ -136,6 +150,8 @@ sudo phoniego rollback
 ```
 
 Running it again returns to the newer version. Only the current and the previous version are kept.
+
+Only one of the two runs at a time: a second one says so and changes nothing.
 
 | Option of `update` | Meaning |
 |---|---|

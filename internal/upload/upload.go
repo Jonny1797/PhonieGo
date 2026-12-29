@@ -39,9 +39,10 @@ type Uploader struct {
 	MinFree uint64
 	// Rescan makes the library notice new files and returns when it is done.
 	Rescan func() error
-	// Begin is called when an upload starts; the function it returns, when it
-	// ends. The box doesn't count as idle in between.
-	Begin func() (end func())
+	// Begin is called when an upload starts, and refuses it during an update;
+	// the function it returns, when it ends. The box doesn't count as idle in
+	// between.
+	Begin func() (end func(), ok bool)
 }
 
 // Clean removes the leftovers of uploads that were interrupted by a power cut
@@ -69,17 +70,24 @@ func bad(code, format string, args ...any) *problem {
 var errFull = &problem{status: http.StatusInsufficientStorage, Code: "storage_full",
 	Msg: "There is not enough space left on the box."}
 
+var errUpdating = &problem{status: http.StatusConflict, Code: "update_running",
+	Msg: "The box is updating. Upload again when it has finished."}
+
 // ServeHTTP receives a multipart form: first the field "folder" (the folder
 // of the music folder to add to, new or existing, empty for the top), then
 // files. A file's name may be a relative path such as "Album/01.mp3", which
 // is what a browser sends for a whole folder.
 func (u *Uploader) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	end := func() {}
+	var n int
+	var err error = errUpdating
+	end, ok := func() {}, true
 	if u.Begin != nil {
-		end = u.Begin()
+		end, ok = u.Begin()
 	}
-	defer end()
-	n, err := u.receive(r)
+	if ok {
+		defer end()
+		n, err = u.receive(r)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	var p *problem
 	if errors.As(err, &p) {
