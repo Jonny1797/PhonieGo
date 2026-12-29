@@ -34,6 +34,7 @@ var (
 	ErrUnavailable    = errors.New("updating is unavailable here")
 	ErrRunning        = errors.New("an update or rollback is running")
 	ErrInvalidVersion = errors.New("not a version that can be installed")
+	ErrUploading      = errors.New("an upload is running")
 )
 
 // Progress is what the running program knows about updates of its box.
@@ -53,6 +54,9 @@ type Manager struct {
 	Starter    Starter
 	// OnChange is told the progress whenever it changed.
 	OnChange func(Progress)
+	// Claim, if set, is asked before an updater starts, and refuses during an
+	// upload. The function it returns is called once the run is recorded.
+	Claim func() (done func(), ok bool)
 
 	starting sync.Mutex // one request starts the updater at a time
 	mu       sync.Mutex // guards last
@@ -132,6 +136,18 @@ func (m *Manager) Watch(ctx context.Context) {
 	}
 }
 
+// Running says whether an updater runs right now, also one started over SSH.
+func (m *Manager) Running() bool {
+	if !m.Available {
+		return false
+	}
+	running, err := locked(m.StatusDir)
+	if err != nil {
+		log.Printf("update lock: %v", err)
+	}
+	return running
+}
+
 // Install starts the update to version, which must be a release tag that
 // isn't older than the running version. It returns once the updater has
 // recorded its run.
@@ -163,6 +179,13 @@ func (m *Manager) start(command string, args ...string) error {
 	}
 	if busy {
 		return ErrRunning
+	}
+	if m.Claim != nil {
+		done, ok := m.Claim()
+		if !ok {
+			return ErrUploading
+		}
+		defer done()
 	}
 	before := m.runID()
 	full := append([]string{command, "-dir", m.Dir, "-status-dir", m.StatusDir}, args...)

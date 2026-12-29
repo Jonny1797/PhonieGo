@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -101,6 +101,14 @@ async function install(page: Page, t: ReturnType<typeof words>, version: string)
   await sheet.getByRole('button', { name: t('software.installConfirm'), exact: true }).click()
 }
 
+/** Starts an upload that doesn't end until the returned function cuts it off. */
+function startUpload() {
+  const req = request(url + '/api/upload', { method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=x' } })
+  req.on('error', () => {})
+  req.write('--x\r\nContent-Disposition: form-data; name="files"; filename="a.flac"\r\n\r\nhalf')
+  return () => req.destroy()
+}
+
 test('an update is confirmed, followed and reported after the restart', async ({ page, locale }) => {
   const t = words(locale)
   release('v1.3.0', join(dir, 'app/releases/v1.2.0/phoniego'))
@@ -108,12 +116,27 @@ test('an update is confirmed, followed and reported after the restart', async ({
   held = new Promise((ok) => (open = ok))
   await page.goto(url + '/#/settings')
   await page.evaluate(() => ((window as any).loadedBefore = true))
+  // Refused while someone uploads music.
+  const stopUpload = startUpload()
+  await expect.poll(() => readdirSync(join(dir, 'data/uploads')).length).toBe(1)
+  await install(page, t, 'v1.3.0')
+  await expect(software(page, t).getByRole('alert')).toHaveText(t('software.uploadRunning'))
+  await expectFits(page)
+  stopUpload()
+  await expect.poll(() => readdirSync(join(dir, 'data/uploads')).length).toBe(0)
   await install(page, t, 'v1.3.0')
   const progress = page.getByRole('status').filter({ hasText: t('software.updatingTo', { version: 'v1.3.0' }) })
   await expect(progress).toContainText(t('software.phase.downloading'))
   await expect(software(page, t).getByRole('button', { name: t('software.check') })).toBeDisabled()
   await expectFits(page)
   await page.screenshot({ path: 'test-results/update-running.png' })
+  // Uploading has to wait.
+  await page.goto(url + '/#/music')
+  await page.getByRole('button', { name: t('upload.open') }).click()
+  await page.getByTestId('pick-files').setInputFiles([{ name: 'a.flac', mimeType: 'audio/flac', buffer: Buffer.from('x') }])
+  await expect(page.getByRole('alert')).toHaveText(t('upload.error.update_running'))
+  await expect(page.getByRole('button', { name: t('upload.start') })).toBeDisabled()
+  await expectFits(page)
   // Another screen shows it too.
   await page.goto(url + '/#/player')
   await expect(progress).toBeVisible()
