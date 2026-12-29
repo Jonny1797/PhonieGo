@@ -12,10 +12,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Install MPD and ffmpeg
+      - name: Install MPD, ffmpeg and strace
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mpd ffmpeg
+          sudo apt-get install -y --no-install-recommends mpd ffmpeg strace
           sudo systemctl disable --now mpd mpd.socket || true
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...

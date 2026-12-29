@@ -19,7 +19,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
+
+	"github.com/Jonny1797/PhonieGo/internal/store"
 )
 
 // audioExtensions are the formats the box's MPD can play.
@@ -43,6 +46,10 @@ type Uploader struct {
 	// the function it returns, when it ends. The box doesn't count as idle in
 	// between.
 	Begin func() (end func(), ok bool)
+
+	// moving lets one upload at a time put files into the music folder, so
+	// that none overwrites or undoes the files of another.
+	moving sync.Mutex
 }
 
 // Clean removes the leftovers of uploads that were interrupted by a power cut
@@ -186,7 +193,7 @@ func (u *Uploader) receive(r *http.Request) (int, error) {
 		if len(unsupported) > 0 {
 			continue
 		}
-		if err := u.store(work, rel, part); err != nil {
+		if err := u.receiveFile(work, rel, part); err != nil {
 			return 0, err
 		}
 		files = append(files, rel)
@@ -211,8 +218,17 @@ func (u *Uploader) receive(r *http.Request) (int, error) {
 	return len(files), nil
 }
 
-// store streams one file into the temporary folder.
-func (u *Uploader) store(work, rel string, src io.Reader) error {
+// orFull turns the error of a full disk into the answer for it.
+func orFull(err error) error {
+	if errors.Is(err, syscall.ENOSPC) {
+		return errFull
+	}
+	return err
+}
+
+// receiveFile streams one file into the temporary folder and flushes it to disk, so
+// that a power cut after move leaves the whole file.
+func (u *Uploader) receiveFile(work, rel string, src io.Reader) error {
 	dst := filepath.Join(work, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
@@ -238,13 +254,13 @@ func (u *Uploader) store(work, rel string, src io.Reader) error {
 				sinceCheck = n % (1 << 20)
 			}
 			if _, err := f.Write(buf[:n]); err != nil {
-				if errors.Is(err, syscall.ENOSPC) {
-					return errFull
-				}
-				return err
+				return orFull(err)
 			}
 		}
 		if rerr == io.EOF {
+			if err := f.Sync(); err != nil {
+				return orFull(err)
+			}
 			return f.Close()
 		}
 		if rerr != nil {
@@ -253,8 +269,11 @@ func (u *Uploader) store(work, rel string, src io.Reader) error {
 	}
 }
 
-// move puts the received files into the music folder.
-func (u *Uploader) move(work, folder string, files []string) error {
+// move puts the received files into the music folder. When it returns without
+// an error, their names and new folders are on disk.
+func (u *Uploader) move(work, folder string, files []string) (err error) {
+	u.moving.Lock()
+	defer u.moving.Unlock()
 	// Check all first: a bad name adds nothing.
 	for _, rel := range files {
 		ok, err := u.inside(path.Dir(path.Join(folder, rel)))
@@ -281,22 +300,58 @@ func (u *Uploader) move(work, folder string, files []string) error {
 		return &problem{status: http.StatusConflict, Code: "exists", Files: exist,
 			Msg: "These files already exist: " + strings.Join(exist, ", ") + ". Delete them first to replace them."}
 	}
-	var moved []string
+	root := filepath.Clean(u.MusicDir)
+	var moved, made []string
+	defer func() {
+		if err != nil {
+			undo(moved, made)
+		}
+	}()
 	for _, rel := range files {
-		target := filepath.Join(u.MusicDir, filepath.FromSlash(path.Join(folder, rel)))
+		target := filepath.Join(root, filepath.FromSlash(path.Join(folder, rel)))
 		// The names were checked already; this is the last line of defence.
-		if !strings.HasPrefix(target, filepath.Clean(u.MusicDir)+string(filepath.Separator)) {
+		if !strings.HasPrefix(target, root+string(filepath.Separator)) {
 			return bad("bad_path", "The name %q leads outside the music folder.", rel)
 		}
+		made = append(made, missingFolders(filepath.Dir(target))...)
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			u.undo(moved)
 			return err
 		}
 		if err := moveFile(filepath.Join(work, filepath.FromSlash(rel)), target); err != nil {
-			u.undo(moved)
 			return err
 		}
 		moved = append(moved, target)
+	}
+	return syncFolders(root, moved)
+}
+
+// missingFolders lists the folders that must be created for dir to exist,
+// outermost first.
+func missingFolders(dir string) []string {
+	var missing []string
+	for ; ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			slices.Reverse(missing)
+			return missing
+		}
+		missing = append(missing, dir)
+	}
+}
+
+// syncFolders flushes the folders that hold the files, up to the music folder
+// root: any of them may be new, also from another upload that hasn't synced it yet.
+func syncFolders(root string, files []string) error {
+	synced := map[string]bool{}
+	for _, f := range files {
+		for dir := filepath.Dir(f); !synced[dir]; dir = filepath.Dir(dir) {
+			if err := store.SyncDir(dir); err != nil {
+				return err
+			}
+			synced[dir] = true
+			if dir == root {
+				break
+			}
+		}
 	}
 	return nil
 }
@@ -324,8 +379,13 @@ func (u *Uploader) inside(rel string) (bool, error) {
 	}
 }
 
-func (u *Uploader) undo(moved []string) {
+// undo removes the moved files and the folders made for them. A folder that
+// something else was put into in the meantime stays.
+func undo(moved, made []string) {
 	for _, p := range moved {
+		os.Remove(p)
+	}
+	for _, p := range slices.Backward(made) {
 		os.Remove(p)
 	}
 }
@@ -346,6 +406,9 @@ func moveFile(from, to string) error {
 		return err
 	}
 	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
