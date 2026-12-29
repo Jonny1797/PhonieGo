@@ -22,7 +22,7 @@ startup sound playing 5.22 s after kernel start (program 4.83, MPD 5.14, sound c
 
 `install/install.sh` applies the trims of the boot test: no initramfs, no swap, cloud-init and unused systemd generators and services off, sound and reader drivers loaded early, no serial console and few kernel messages. `--dry-run` lists them. A box that was installed before needs the script run again, because `phoniego update` doesn't change the system.
 
-Turning off HDMI, onboard audio, Bluetooth and camera detection made booting slower in the boot test, so it is off by default. To measure it on the final system, run the install script with `--hardware-off` in addition to your other options, restart, and measure. Running it again without the option undoes this. (The Bluetooth service stays off either way.)
+Turning off HDMI, onboard audio, Bluetooth and camera detection made booting slower in the boot test, but it helps on the final system (see [Results](#results)). It is an option of the install script, `--hardware-off`. Running the script again without it undoes this. (The Bluetooth service stays off either way.)
 
 ## Data partition
 
@@ -30,6 +30,23 @@ Turning off HDMI, onboard audio, Bluetooth and camera detection made booting slo
 
 ## Results
 
-**Not measured yet with the trims.**
+Measured on 2026-12-29 on a Raspberry Pi 3A+ with the Loud HAT, kernel 6.18, 56 files with 140 MB of music, and `--hardware-off`. **The median is 6.88 s, within the 7 s, but with only 0.12 s to spare.** Seconds from kernel start, five cold boots:
 
-Before the trims, one boot of a Raspberry Pi 3A+ (kernel 6.18, 56 files with 140 MB of music) on 2026-12-29, not measured as described above: systemd started PhonieGo at 12.2 s, and MPD had played the startup sound to its end at 14.9 s. 157 of 415 MB of memory were used.
+| Milestone | Median | Worst |
+|---|---|---|
+| Program starts | 5.86 | 5.87 |
+| MPD ready | 6.47 | 6.51 |
+| Sound card ready | 6.60 | 6.63 |
+| Startup sound playing | 6.88 | 6.94 |
+
+**Memory:** 153 of 414 MB used, 261 MB available, no swap. PhonieGo and MPD take 8 MB each.
+
+What the last steps brought, one boot each, so only roughly:
+
+| Step | Startup sound |
+|---|---|
+| Trims of the boot test, data partition in `/etc/fstab` (this boot also repaired the system partition after a power cut) | 9.67 s |
+| Data partition mounted by the service (system log saved to the SD card) | 8.54 s |
+| `--hardware-off` (log in memory again) | 6.87 s |
+
+**Not covered: a large library.** On the running box, MPD was ready within 0.11 s with a database of 5,600 songs and 0.13 s with 11,200, read from memory. At boot, the database (1.8 and 3.6 MB) also has to come from the SD card, and the library is scanned while the startup sound is prepared. That could use up the margin.
