@@ -140,6 +140,7 @@ const (
 	regMode       = 0x11
 	regTxControl  = 0x14
 	regTxASK      = 0x15
+	regRFCfg      = 0x26
 	regTMode      = 0x2A
 	regTPrescaler = 0x2B
 	regTReloadHi  = 0x2C
@@ -151,6 +152,9 @@ const (
 	cmdSoftReset  = 0x0F
 
 	antennaOn = 0x03
+	// gain38dB is one step above the default of 33 dB, which lost cards lying
+	// on the tested box. 43 and 48 dB were worse than 38 (issue #77).
+	gain38dB = 0x58
 )
 
 // Commands to cards from ISO 14443-3.
@@ -221,6 +225,7 @@ func (d *rc522) init() error {
 	d.write(regTReloadLo, 0xE8)
 	d.write(regTxASK, 0x40)
 	d.write(regMode, 0x3D)
+	d.write(regRFCfg, gain38dB)
 	d.write(regTxControl, d.read(regTxControl)|antennaOn)
 	return d.err
 }
