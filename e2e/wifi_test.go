@@ -250,7 +250,7 @@ func TestSavingANetworkKeepsTheCurrentConnection(t *testing.T) {
 		t.Fatalf("want %v, got %v", want, got)
 	}
 	s := rawState(t, b)
-	if !strings.Contains(s, `"network":"Home"`) || strings.Contains(s, "password") {
+	if !strings.Contains(s, `"network":"Home"`) || strings.Contains(s, "-password") {
 		t.Fatalf("the connection changed or the state shows a password: %s", s)
 	}
 }

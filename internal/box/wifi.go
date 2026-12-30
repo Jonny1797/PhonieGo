@@ -19,6 +19,15 @@ type WifiState struct {
 	Connection string `json:"connection"`
 	// Network is the Wi-Fi in use, empty without a connection.
 	Network string `json:"network"`
+	// Hotspot says whether the hotspot is on and has a password, never the
+	// password itself.
+	Hotspot HotspotState `json:"hotspot"`
+}
+
+// HotspotState is what the web UI may know about the hotspot's settings.
+type HotspotState struct {
+	Enabled     bool `json:"enabled"`
+	PasswordSet bool `json:"password_set"`
 }
 
 // ErrNoWifi means the box has no radio implementation.
@@ -150,7 +159,7 @@ func (b *Box) watchWifi() {
 		}
 		b.Do(func() {
 			b.observeWifi(st)
-			b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network}
+			b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network, Hotspot: b.hotspotState()}
 		})
 		select {
 		case <-radio.Changes():
@@ -159,4 +168,68 @@ func (b *Box) watchWifi() {
 			return
 		}
 	}
+}
+
+// hotspotState is the hotspot's settings as far as the state shows them.
+func (b *Box) hotspotState() HotspotState {
+	return HotspotState{Enabled: b.hs.conf.enabled, PasswordSet: b.hs.conf.password != ""}
+}
+
+// ErrHotspotFile means the hotspot file exists but can't be read, so it isn't
+// overwritten.
+var ErrHotspotFile = errors.New("the hotspot file can't be read")
+
+// HotspotError is a hotspot setting that can't be saved. Code is
+// password_too_short or password_too_long.
+type HotspotError struct{ Code string }
+
+func (e *HotspotError) Error() string { return "hotspot: " + e.Code }
+
+// HotspotChange turns the hotspot on or off (enabled) and sets its password
+// (password), each only if given. The file is written before the state
+// changes, and the open hotspot follows on the next tick. Call it outside Do.
+func (b *Box) HotspotChange(enabled *bool, password *string) error {
+	if b.cfg.Wifi == nil {
+		return ErrNoWifi
+	}
+	if password != nil {
+		switch {
+		case len(*password) < 8:
+			return &HotspotError{"password_too_short"}
+		case len(*password) > 63:
+			return &HotspotError{"password_too_long"}
+		}
+	}
+	var err error
+	b.Do(func() {
+		conf, rerr := readHotspotConfig(b.cfg.HotspotFile)
+		if rerr != nil {
+			err = ErrHotspotFile
+			return
+		}
+		if enabled != nil {
+			conf.enabled = *enabled
+		}
+		if password != nil {
+			conf.password = *password
+		}
+		if b.cfg.HotspotFile != "" {
+			if err = writeHotspotConfig(b.cfg.HotspotFile, conf); err != nil {
+				log.Printf("wifi: saving the hotspot settings: %v", err)
+				return
+			}
+		}
+		h := &b.hs
+		wasOn := h.conf.enabled
+		h.conf = conf
+		b.state.Wifi.Hotspot = b.hotspotState()
+		if enabled != nil && *enabled && !wasOn {
+			// Turned on without a Wi-Fi: it opens at once.
+			h.closedIdle, h.openNow = false, h.offline
+		}
+		if h.offline && !h.open {
+			h.schedule(b.cfg.Clock.Now())
+		}
+	})
+	return err
 }

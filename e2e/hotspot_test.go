@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -308,4 +309,169 @@ func TestCardPlaysAtOnceWhileTheHotspotOpens(t *testing.T) {
 	waitFor(t, ev, "playing", func(s state) bool { return s.Playback == "play" && s.Card == "04A1" })
 	b.post("/dev/wifi", "busy", "false")
 	waitFor(t, ev, "hotspot", isHotspot)
+}
+
+func hotspotFile(t *testing.T, data string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(data, "hotspot.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestTurningTheHotspotOffClosesItAndItStaysOffAfterARestart(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false,"idle_shutdown_minutes":0}`)
+	writeHotspot(t, data, hotspotOn)
+	b := start(t, data, music)
+	ev := b.events()
+	next(t, ev)
+	advance(b, "1m")
+	s := waitFor(t, ev, "hotspot", isHotspot)
+	if !s.Wifi.Hotspot.Enabled || !s.Wifi.Hotspot.PasswordSet {
+		t.Fatalf("%+v", s.Wifi)
+	}
+	br := newBrowser(t)
+	if code, body := br.post(b, "/api/wifi/hotspot", "enabled", "false"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	s = waitFor(t, ev, "closed", func(s state) bool { return s.Wifi.Connection == "none" })
+	if s.Wifi.Hotspot.Enabled || !s.Wifi.Hotspot.PasswordSet {
+		t.Fatalf("%+v", s.Wifi)
+	}
+	advance(b, "1h")
+	quiet()
+	if r := radio(t, b); r.Opens != 1 || r.Hotspot {
+		t.Fatalf("it opened again: %+v", r)
+	}
+	if f := hotspotFile(t, data); !strings.Contains(f, `"version": 1`) && !strings.Contains(f, `"version":1`) {
+		t.Fatalf("no format version: %s", f)
+	}
+	b.stop()
+
+	b2 := start(t, data, music)
+	ev2 := b2.events()
+	s = next(t, ev2)
+	if s.Wifi.Hotspot.Enabled || !s.Wifi.Hotspot.PasswordSet {
+		t.Fatalf("after a restart: %+v", s.Wifi)
+	}
+}
+
+func TestTurningTheHotspotOnWithoutWifiOpensItAtOnce(t *testing.T) {
+	b, _, ev := hotspotBox(t, `{"version":1,"enabled":false,"password":"Sunny-Meadow-42"}`)
+	advance(b, "1m")
+	quiet()
+	br := newBrowser(t)
+	if code, body := br.post(b, "/api/wifi/hotspot", "enabled", "true"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	waitFor(t, ev, "hotspot", isHotspot)
+	if r := radio(t, b); r.Password != "Sunny-Meadow-42" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestTurningTheHotspotOnWhileConnectedOpensNothing(t *testing.T) {
+	b, _, ev := hotspotBox(t, `{"version":1,"enabled":false,"password":"Sunny-Meadow-42"}`)
+	b.post("/dev/wifi", "known", "Home", "nearby", "Home")
+	waitFor(t, ev, "connected", func(s state) bool { return s.Wifi.Connection == "connected" })
+	if code, _ := newBrowser(t).post(b, "/api/wifi/hotspot", "enabled", "true"); code != 200 {
+		t.Fatal(code)
+	}
+	advance(b, "1h")
+	quiet()
+	if r := radio(t, b); r.Opens != 0 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestHotspotPasswordIsCheckedStoredAndRestartsAnOpenHotspot(t *testing.T) {
+	b, data, ev := hotspotBox(t, hotspotOn)
+	advance(b, "1m")
+	waitFor(t, ev, "hotspot", isHotspot)
+	br := newBrowser(t)
+	for name, pw := range map[string]string{"short": "1234567", "long": strings.Repeat("a", 64)} {
+		if code, body := br.post(b, "/api/wifi/hotspot", "password", pw); code != 400 {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
+	}
+	if r := radio(t, b); r.Opens != 1 || r.Password != "Sunny-Meadow-42" {
+		t.Fatalf("a refused password changed something: %+v", r)
+	}
+	if code, body := br.post(b, "/api/wifi/hotspot", "password", "Green-Tree-77"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	r := radioEventually(t, b, "the restart", func(r radioLog) bool { return r.Opens == 2 && r.Hotspot })
+	if r.Password != "Green-Tree-77" {
+		t.Fatalf("%+v", r)
+	}
+	if f := hotspotFile(t, data); !strings.Contains(f, "Green-Tree-77") || strings.Contains(f, "Sunny") {
+		t.Fatalf("%s", f)
+	}
+}
+
+func TestHotspotFileIsReplacedAtomicallyAndOnlyTheOwnerCanRead(t *testing.T) {
+	b, data, _ := hotspotBox(t, "")
+	before, _ := os.ReadFile(filepath.Join(data, "settings.json"))
+	if code, body := newBrowser(t).post(b, "/api/wifi/hotspot", "password", "Green-Tree-77"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	fi, err := os.Stat(filepath.Join(data, "hotspot.json"))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v", fi, err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "hotspot.json.tmp")); err == nil {
+		t.Fatal("temporary file left over")
+	}
+	after, _ := os.ReadFile(filepath.Join(data, "settings.json"))
+	if string(before) != string(after) {
+		t.Fatalf("the settings file changed:\n%s", after)
+	}
+}
+
+func TestWithoutAPasswordTheStateSaysSoAndSettingOneLetsItOpen(t *testing.T) {
+	b, _, ev := hotspotBox(t, "")
+	if raw := rawState(t, b); !strings.Contains(raw, `"hotspot":{"enabled":true,"password_set":false}`) {
+		t.Fatalf("%s", raw)
+	}
+	advance(b, "10m")
+	quiet()
+	if code, _ := newBrowser(t).post(b, "/api/wifi/hotspot", "password", "Green-Tree-77"); code != 200 {
+		t.Fatal(code)
+	}
+	waitFor(t, ev, "password set", func(s state) bool { return s.Wifi.Hotspot.PasswordSet })
+	waitFor(t, ev, "hotspot", isHotspot)
+}
+
+func TestHotspotPasswordNeverAppearsInStateOrLog(t *testing.T) {
+	b, _, ev := hotspotBox(t, hotspotOn)
+	advance(b, "1m")
+	waitFor(t, ev, "hotspot", isHotspot)
+	br := newBrowser(t)
+	br.post(b, "/api/wifi/hotspot", "password", "Green-Tree-77")
+	radioEventually(t, b, "restart", func(r radioLog) bool { return r.Opens == 2 })
+	for _, p := range []string{"/api/state", "/api/log", "/api/wifi/known"} {
+		_, body := br.get(b, p)
+		if p == "/api/state" {
+			body = rawState(t, b)
+		}
+		if strings.Contains(body, "Green-Tree-77") || strings.Contains(body, "Sunny-Meadow-42") {
+			t.Errorf("%s shows a password: %s", p, body)
+		}
+	}
+}
+
+func TestLockedBrowserCannotChangeTheHotspot(t *testing.T) {
+	b, data, _, _ := pinBox(t)
+	writeHotspot(t, data, hotspotOn)
+	locked := newBrowser(t)
+	for _, kv := range [][]string{{"enabled", "false"}, {"password", "Green-Tree-77"}} {
+		if code, _ := locked.post(b, "/api/wifi/hotspot", kv...); code != http.StatusForbidden {
+			t.Fatalf("%v: %d", kv, code)
+		}
+	}
+	if f := hotspotFile(t, data); f != hotspotOn {
+		t.Fatalf("changed: %s", f)
+	}
 }

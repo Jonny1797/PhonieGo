@@ -14,6 +14,7 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 - Settings shows which Wi-Fi the box is connected to and which networks it knows, and can remove a known network. Removing the one in use asks first. This works only with a simulated radio for now: a real box says that Wi-Fi can't be managed.
 - Settings can add a Wi-Fi while the box is connected, from the networks nearby or by typing its name (also hidden ones), and change the password of a known network. The box saves the login without trying it and keeps its connection. The password can be shown while typing; stored passwords are never shown. Also simulated only for now.
 - A box without a known Wi-Fi opens its own hotspot, named like the box: 1 minute after the start, or 5 minutes after losing the connection. It closes after 10 minutes without a device, and the box then looks for a known Wi-Fi at once and every 3 minutes. Whether it is on and its password are read from `hotspot.json` in the data folder; without a password it never opens. Simulated only for now, and Settings only shows that it is open.
+- Settings can turn the hotspot off (after a warning) and on, and change its password (8 to 63 characters; an open hotspot restarts, which the page announces first). Without a password Settings asks for one. Stored passwords are never shown. Simulated only for now.
 
 ## [0.1.0] - 2026-12-29
 

@@ -100,6 +100,57 @@
     saving = false
   }
 
+  const hotspot = $derived(wifi?.hotspot)
+  /** What waits to be confirmed: turning the hotspot off, or a new password while it is open. */
+  let hsConfirm = $state<'off' | 'password' | null>(null)
+  let hsPassword = $state('')
+  let hsVisible = $state(false)
+  let hsRefused = $state<string | null>(null)
+  let hsDone = $state(false)
+
+  async function hotspotRequest(body: Record<string, string>): Promise<boolean> {
+    hsRefused = null
+    hsDone = false
+    try {
+      const r = await fetch('api/wifi/hotspot', { method: 'POST', body: new URLSearchParams(body) })
+      if (r.ok) return true
+      const e = await r.json().catch(() => ({}))
+      hsRefused = e.error ?? 'failed'
+    } catch {
+      hsRefused = 'failed'
+    }
+    return false
+  }
+
+  async function turn(on: boolean) {
+    hsConfirm = null
+    await hotspotRequest({ enabled: String(on) })
+  }
+
+  function askPassword() {
+    hsRefused = null
+    if (hsPassword.length < 8) return void (hsRefused = 'password_too_short')
+    if (hsPassword.length > 63) return void (hsRefused = 'password_too_long')
+    if (wifi?.connection === 'hotspot') hsConfirm = 'password'
+    else changePassword()
+  }
+
+  async function changePassword() {
+    hsConfirm = null
+    if (await hotspotRequest({ password: hsPassword })) {
+      hsPassword = ''
+      hsDone = true
+    }
+  }
+
+  function hsReason(code: string) {
+    return code === 'password_too_short'
+      ? t('wifi.refused.password_too_short')
+      : code === 'password_too_long'
+        ? t('wifi.refused.password_too_long')
+        : t('wifi.hotspot.failed')
+  }
+
   async function remove(name: string) {
     confirming = null
     try {
@@ -145,6 +196,40 @@
       {#if !adding}
         <button type="button" class="btn" onclick={() => openForm()}>{t('wifi.add')}</button>
       {/if}
+    {/if}
+    {#if !locked && hotspot}
+      <div class="hotspot" role="group" aria-label={t('wifi.hotspot.title')}>
+        <strong>{t('wifi.hotspot.title')}</strong>
+        <p role="status">{hotspot.enabled ? t('wifi.hotspot.on') : t('wifi.hotspot.off')}</p>
+        {#if !hotspot.password_set}
+          <p class="problem" role="alert">{t('wifi.hotspot.noPassword')}</p>
+        {/if}
+        <button type="button" class="btn"
+          onclick={() => (hotspot.enabled ? (hsConfirm = 'off') : turn(true))}>{hotspot.enabled ? t('wifi.hotspot.turnOff') : t('wifi.hotspot.turnOn')}</button>
+        <form class="add" onsubmit={(e) => { e.preventDefault(); askPassword() }}>
+          <label class="field">
+            <span>{hotspot.password_set ? t('wifi.hotspot.newPassword') : t('wifi.hotspot.password')}</span>
+            <input type={hsVisible ? 'text' : 'password'} bind:value={hsPassword} maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <small>{t('wifi.passwordHint')}</small>
+          </label>
+          <label class="check"><input type="checkbox" bind:checked={hsVisible} /> {t('wifi.show')}</label>
+          {#if wifi?.connection === 'hotspot'}<small>{t('wifi.hotspot.restartNote')}</small>{/if}
+          {#if hsRefused}<p class="problem" role="alert">{hsReason(hsRefused)}</p>{/if}
+          {#if hsDone}<p role="status">{t('wifi.hotspot.passwordSaved')}</p>{/if}
+          <button type="submit" class="btn primary" disabled={hsPassword === ''}>{t('wifi.hotspot.savePassword')}</button>
+        </form>
+        <small>{t('wifi.hotspot.mobileData')}</small>
+      </div>
+    {/if}
+    {#if hsConfirm}
+      <div class="sheet" role="alertdialog" aria-label={hsConfirm === 'off' ? t('wifi.hotspot.offQuestion') : t('wifi.hotspot.restartQuestion')}>
+        <p><strong>{hsConfirm === 'off' ? t('wifi.hotspot.offQuestion') : t('wifi.hotspot.restartQuestion')}</strong></p>
+        <p>{hsConfirm === 'off' ? t('wifi.hotspot.offWarning') : t('wifi.hotspot.restartWarning')}</p>
+        <div class="actions">
+          <button type="button" class="btn" onclick={() => (hsConfirm = null)}>{t('settings.cancel')}</button>
+          <button type="button" class="btn danger" onclick={() => (hsConfirm === 'off' ? turn(false) : changePassword())}>{hsConfirm === 'off' ? t('wifi.hotspot.turnOff') : t('wifi.hotspot.savePassword')}</button>
+        </div>
+      </div>
     {/if}
     {#if saved}<p role="status">{t('wifi.saved', { network: saved })}</p>{/if}
     {#if adding}

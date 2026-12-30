@@ -102,6 +102,7 @@ var protectedRequests = []struct{ method, path string }{
 	{"POST", "/api/wifi/forget"},
 	{"GET", "/api/wifi/nearby"},
 	{"POST", "/api/wifi/save"},
+	{"POST", "/api/wifi/hotspot"},
 	{"POST", "/api/pin/set"},
 	{"POST", "/api/pin/remove"},
 	{"POST", "/api/update/check"},

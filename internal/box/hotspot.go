@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/hw"
+	"github.com/Jonny1797/PhonieGo/internal/store"
 )
 
 // The times of the hotspot rules, see the spec "Wi-Fi setup and hotspot".
@@ -49,14 +50,16 @@ type hotspotConfig struct {
 
 func (c hotspotConfig) canOpen() bool { return c.enabled && c.password != "" }
 
-func loadHotspotConfig(path string) hotspotConfig {
+// readHotspotConfig reads the file. Without one the hotspot is on and has no
+// password. The error never holds the content: it has the password.
+func readHotspotConfig(path string) (hotspotConfig, error) {
 	c := hotspotConfig{enabled: true}
 	if path == "" {
-		return c
+		return c, nil
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return c
+		return c, nil
 	}
 	var f hotspotSettings
 	if err == nil {
@@ -66,15 +69,30 @@ func loadHotspotConfig(path string) hotspotConfig {
 		err = errors.New("unknown version")
 	}
 	if err != nil {
-		// Never the content in the log: it holds the password.
-		log.Printf("hotspot file ignored: it can't be read")
-		return c
+		return c, errors.New("the hotspot file can't be read")
 	}
 	if f.Enabled != nil {
 		c.enabled = *f.Enabled
 	}
 	c.password = f.Password
+	return c, nil
+}
+
+func loadHotspotConfig(path string) hotspotConfig {
+	c, err := readHotspotConfig(path)
+	if err != nil {
+		log.Printf("hotspot file ignored: it can't be read")
+	}
 	return c
+}
+
+// writeHotspotConfig replaces the file atomically, readable by its owner only.
+func writeHotspotConfig(path string, c hotspotConfig) error {
+	data, err := json.MarshalIndent(hotspotSettings{Version: hotspotFileVersion, Enabled: &c.enabled, Password: c.password}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return store.WriteFileAtomicPerm(path, data, 0o600)
 }
 
 // hotspotRules decides when the box opens and closes its hotspot and when it
@@ -103,6 +121,10 @@ type hotspotRules struct {
 	lastActive time.Time
 	// nearby is what the search just before opening the hotspot found.
 	nearby []hw.NearbyWifi
+	// openPassword is the password the open hotspot was opened with.
+	openPassword string
+	// openNow: the hotspot was turned on, so it opens without waiting.
+	openNow bool
 }
 
 // start is called when the box starts running.
@@ -137,7 +159,7 @@ func (b *Box) observeWifi(st hw.WifiStatus) {
 	h.open = st.Connection == hw.WifiHotspot
 	switch st.Connection {
 	case hw.WifiConnected:
-		h.everConnected, h.offline, h.closedIdle = true, false, false
+		h.everConnected, h.offline, h.closedIdle, h.openNow = true, false, false, false
 	case hw.WifiHotspot:
 		// Counted from opening, or from the last device leaving.
 		if !wasOpen || st.Devices > 0 || h.devices > 0 {
@@ -161,6 +183,40 @@ func (b *Box) checkHotspot() {
 	}
 	now := b.cfg.Clock.Now()
 	switch {
+	case h.open && !h.conf.canOpen():
+		// Turned off, or its password is gone.
+		h.busy = true
+		go func() {
+			if err := radio.CloseHotspot(); err != nil {
+				log.Printf("wifi: closing the hotspot: %v", err)
+			}
+			b.Do(func() {
+				h.busy = false
+				h.schedule(b.cfg.Clock.Now())
+				h.next = b.cfg.Clock.Now() // look for a known Wi-Fi at once
+			})
+			b.WifiRefresh()
+		}()
+	case h.open && h.openPassword != "" && h.openPassword != h.conf.password:
+		// A new password: the phone has to connect again.
+		h.busy = true
+		name, password := b.cfg.HotspotName, h.conf.password
+		go func() {
+			err := radio.CloseHotspot()
+			if err == nil {
+				err = radio.OpenHotspot(name, password)
+			}
+			if err != nil {
+				log.Printf("wifi: restarting the hotspot: %v", err)
+			}
+			b.Do(func() {
+				h.busy = false
+				if err == nil {
+					h.openPassword = password
+				}
+			})
+			b.WifiRefresh()
+		}()
 	case h.open:
 		if h.devices > 0 {
 			h.lastActive = now
@@ -182,7 +238,7 @@ func (b *Box) checkHotspot() {
 			b.WifiRefresh()
 		}()
 	case h.offline && b.state.Wifi.Connection == hw.WifiNone:
-		if h.conf.canOpen() && !h.closedIdle && !now.Before(h.offlineSince.Add(h.openAfter())) {
+		if h.conf.canOpen() && (h.openNow || !h.closedIdle && !now.Before(h.offlineSince.Add(h.openAfter()))) {
 			b.openHotspot()
 		} else if !now.Before(h.next) {
 			h.busy = true
@@ -204,6 +260,7 @@ func (b *Box) openHotspot() {
 	radio, h := b.cfg.Wifi, &b.hs
 	h.busy = true
 	password := h.conf.password
+	h.openNow = false
 	go func() {
 		found, err := radio.Nearby()
 		if err != nil {
@@ -220,12 +277,16 @@ func (b *Box) openHotspot() {
 		if !still {
 			return
 		}
-		if err := radio.OpenHotspot(b.cfg.HotspotName, password); err != nil {
+		err = radio.OpenHotspot(b.cfg.HotspotName, password)
+		if err != nil {
 			log.Printf("wifi: opening the hotspot: %v", err)
 		}
 		b.Do(func() {
 			h.busy = false
 			h.next = b.cfg.Clock.Now().Add(searchEvery) // not before it closed
+			if err == nil {
+				h.openPassword = password
+			}
 		})
 		b.WifiRefresh()
 	}()

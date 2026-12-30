@@ -297,6 +297,7 @@ func (b *Box) Run() {
 	go b.watchMPD()
 	if b.cfg.Wifi != nil {
 		b.hs.start(b.cfg.Clock.Now(), loadHotspotConfig(b.cfg.HotspotFile))
+		b.state.Wifi.Hotspot = b.hotspotState()
 	}
 	go b.watchWifi()
 	b.start()

@@ -236,5 +236,22 @@
   "wifi.refused.password_too_long": "The password has at most 63 characters.",
   "wifi.refused.unsupported_network": "This kind of network can't be joined. Only WPA2 or WPA3 passwords and open networks work.",
   "wifi.refused.wifi_unmanageable": "Wi-Fi can't be managed on this box.",
-  "wifi.refused.failed": "Saving didn't work. Try again later."
+  "wifi.refused.failed": "Saving didn't work. Try again later.",
+  "wifi.hotspot.title": "Hotspot",
+  "wifi.hotspot.on": "The hotspot is on. The box opens it when it finds no known Wi-Fi.",
+  "wifi.hotspot.off": "The hotspot is off. The box never opens a network of its own.",
+  "wifi.hotspot.noPassword": "The hotspot has no password yet, so it can't open. Set one below.",
+  "wifi.hotspot.turnOn": "Turn the hotspot on",
+  "wifi.hotspot.turnOff": "Turn the hotspot off",
+  "wifi.hotspot.offQuestion": "Turn the hotspot off?",
+  "wifi.hotspot.offWarning": "Without the hotspot, you can only open this web UI when the box is in a known Wi-Fi. If the box is in its hotspot now, this page stops answering.",
+  "wifi.hotspot.password": "Hotspot password",
+  "wifi.hotspot.newPassword": "New hotspot password",
+  "wifi.hotspot.savePassword": "Save the password",
+  "wifi.hotspot.passwordSaved": "The hotspot password is saved.",
+  "wifi.hotspot.restartNote": "The hotspot is open: with a new password it restarts, and your phone has to connect to it again.",
+  "wifi.hotspot.restartQuestion": "Restart the hotspot with a new password?",
+  "wifi.hotspot.restartWarning": "The hotspot restarts and this page stops answering. Connect your phone to the hotspot again with the new password.",
+  "wifi.hotspot.mobileData": "To open the web UI in the hotspot, mobile data may have to be turned off on the phone.",
+  "wifi.hotspot.failed": "The hotspot settings could not be saved. Try again later."
 }

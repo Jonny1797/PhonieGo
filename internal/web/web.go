@@ -429,6 +429,48 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			w.Write([]byte(`{"tried":false}` + "\n"))
 		}
 	})
+	// Turns the hotspot on or off and sets its password; each only if given.
+	mux.HandleFunc("POST /api/wifi/hotspot", func(w http.ResponseWriter, r *http.Request) {
+		var enabled *bool
+		var password *string
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if r.PostForm.Has("enabled") {
+			switch r.PostForm.Get("enabled") {
+			case "true":
+				v := true
+				enabled = &v
+			case "false":
+				v := false
+				enabled = &v
+			default:
+				http.Error(w, "enabled must be true or false", http.StatusBadRequest)
+				return
+			}
+		}
+		if r.PostForm.Has("password") {
+			v := r.PostForm.Get("password")
+			password = &v
+		}
+		if enabled == nil && password == nil {
+			http.Error(w, "enabled or password is required", http.StatusBadRequest)
+			return
+		}
+		err := b.HotspotChange(enabled, password)
+		var bad *box.HotspotError
+		switch {
+		case errors.Is(err, box.ErrNoWifi):
+			writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
+		case errors.As(err, &bad):
+			writeError(w, http.StatusBadRequest, bad.Code, 0)
+		case errors.Is(err, box.ErrHotspotFile):
+			writeError(w, http.StatusConflict, "hotspot_file", 0)
+		case err != nil:
+			http.Error(w, "saving the hotspot settings failed", 500)
+		}
+	})
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="phoniego.log"`)
