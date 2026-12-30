@@ -343,6 +343,11 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		w.Write(c.Data)
 	})
 	mux.Handle("POST /api/upload", up)
+	if r, ok := up.(interface {
+		Refusal(http.ResponseWriter, *http.Request)
+	}); ok {
+		mux.HandleFunc("GET /api/upload/refusal", r.Refusal)
+	}
 	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.FormValue("value"))
 		if err != nil {

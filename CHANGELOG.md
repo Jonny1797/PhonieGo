@@ -19,6 +19,7 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 
 ### Changed
 
+- Uploading a whole folder skips hidden files (such as `.gitkeep` and `.DS_Store`), hidden folders and files the box can't use (such as `Thumbs.db`) instead of refusing everything, adds the rest, and lists what was left out. A folder without any supported file says so. Files picked one by one are still refused if they are unsupported or hidden. The web UI names a refused file, and shows the box's reason when a refused upload only looks like a lost connection (as in Firefox).
 - "Choose music" in a card's form shows the Music screen (folders and albums with covers, opening them, the same search) instead of plain lists. "Choose" replaces playing, upload, rescan, delete and assign are left out, and the form keeps its entries.
 
 ## [0.1.0] - 2026-12-29
