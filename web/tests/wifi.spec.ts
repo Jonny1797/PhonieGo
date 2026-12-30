@@ -40,7 +40,7 @@ test('known networks are shown, the one in use can only be removed after confirm
   // The one in use asks first.
   await section.getByRole('button', { name: t('wifi.remove', { network: 'Grandma' }) }).click()
   const dialog = page.getByRole('alertdialog', { name: t('wifi.removeQuestion', { network: 'Grandma' }) })
-  await expect(dialog).toBeVisible()
+  await expect(dialog).toBeInViewport({ ratio: 1 })
   await expectFits(page)
   await page.screenshot({ path: shot('wifi-confirm.png'), fullPage: true })
   await dialog.getByRole('button', { name: t('settings.cancel') }).click()
@@ -122,6 +122,7 @@ test('the hotspot is turned off after a warning, and gets a new password', async
   await hotspot.getByRole('button', { name: t('wifi.hotspot.turnOff') }).click()
   const dialog = page.getByRole('alertdialog', { name: t('wifi.hotspot.offQuestion') })
   await expect(dialog.getByText(t('wifi.hotspot.offWarning'))).toBeVisible()
+  await expect(dialog).toBeInViewport({ ratio: 1 })
   await expectFits(page)
   await page.screenshot({ path: shot('wifi-hotspot-off.png'), fullPage: true })
   await dialog.getByRole('button', { name: t('settings.cancel') }).click()
@@ -152,6 +153,8 @@ test('a Wi-Fi is joined from the hotspot, and a wrong password shows its error',
   // The box answers first; the hotspot comes back with the reason.
   const alert = section.getByRole('alert').filter({ hasText: t('wifi.join.error.wrong_password', { network: 'Home' }) })
   await expect(alert).toBeVisible()
+  // The phone stays in the hotspot: nothing sends it to the other network.
+  await expect(section.getByText(t('wifi.join.next', { network: 'Home', address: `${hostname()}.local` }))).toHaveCount(0)
   await expectFits(page)
   await page.screenshot({ path: shot('wifi-join-failed.png'), fullPage: true })
   await alert.locator('xpath=..').getByRole('button', { name: t('wifi.join.dismiss') }).click()
@@ -204,6 +207,7 @@ test('a new password for the open hotspot is confirmed first', async ({ page, lo
   await hotspot.getByRole('button', { name: t('wifi.hotspot.savePassword') }).click()
   const dialog = page.getByRole('alertdialog', { name: t('wifi.hotspot.restartQuestion') })
   await expect(dialog.getByText(t('wifi.hotspot.restartWarning'))).toBeVisible()
+  await expect(dialog).toBeInViewport({ ratio: 1 })
   await expectFits(page)
   await page.screenshot({ path: shot('wifi-hotspot-restart.png'), fullPage: true })
   await dialog.getByRole('button', { name: t('wifi.hotspot.savePassword') }).click()

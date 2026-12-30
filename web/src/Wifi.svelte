@@ -14,6 +14,11 @@
   /** The network whose removal waits to be confirmed. */
   let confirming = $state<string | null>(null)
 
+  /** Scrolls to what a button has just opened: it may be below the screen. */
+  function reveal(node: HTMLElement) {
+    node.scrollIntoView({ block: 'nearest' })
+  }
+
   async function load() {
     try {
       const r = await fetch('api/wifi/known', { cache: 'no-store' })
@@ -114,6 +119,8 @@
   let jInfo = $state<{ network: string; address: string } | null>(null)
   const jChosen = $derived(jNearby.find((n) => n.name === jName))
   const result = $derived(wifi?.join)
+  /** The phone has to change to the new network, unless the box came back with an error. */
+  const moving = $derived(jInfo && result?.status !== 'failed' ? jInfo : null)
 
   function joinError(kind: string | undefined, network: string) {
     switch (kind) {
@@ -164,8 +171,8 @@
   // Once the phone has left the hotspot it can't reach this page any more: try
   // the box's name until it answers, then go there.
   $effect(() => {
-    if (!jInfo) return
-    const url = `http://${jInfo.address}/`
+    if (!moving) return
+    const url = `http://${moving.address}/`
     const timer = setInterval(async () => {
       try {
         await fetch(url, { mode: 'no-cors', cache: 'no-store' })
@@ -261,7 +268,7 @@
         <ul class="known">
           {#each known as n (n.name)}
             <li>
-              <span class="name">{n.name}{#if n.in_use} <em>({t('wifi.inUse')})</em>{/if}</span>
+              <span class="name">{n.name}{#if n.in_use}{' '}<em>({t('wifi.inUse')})</em>{/if}</span>
               <button type="button" class="btn" aria-label={t('wifi.change', { network: n.name })}
                 onclick={() => openForm(n.name)}>{t('wifi.changeButton')}</button>
               <button type="button" class="btn" aria-label={t('wifi.remove', { network: n.name })}
@@ -283,8 +290,8 @@
         {:else}
           <p class="problem" role="alert">{joinError(result.error, result.network)} {t('wifi.join.again')}</p>
         {/if}
-        {#if jInfo}
-          <p role="status">{t('wifi.join.next', { network: jInfo.network, address: jInfo.address })}</p>
+        {#if moving}
+          <p role="status">{t('wifi.join.next', { network: moving.network, address: moving.address })}</p>
         {/if}
         {#if result.status !== 'trying'}
           <button type="button" class="btn" onclick={dismiss}>{t('wifi.join.dismiss')}</button>
@@ -295,7 +302,7 @@
       <button type="button" class="btn" onclick={openJoin}>{t('wifi.join.button')}</button>
     {/if}
     {#if joining && !locked}
-      <form class="add" onsubmit={(e) => { e.preventDefault(); join() }}>
+      <form class="add" {@attach reveal} onsubmit={(e) => { e.preventDefault(); join() }}>
         <strong>{t('wifi.join.title')}</strong>
         <small>{t('wifi.join.explain')}</small>
         {#if jNearby.length > 0}
@@ -357,7 +364,7 @@
       </div>
     {/if}
     {#if hsConfirm}
-      <div class="sheet" role="alertdialog" aria-label={hsConfirm === 'off' ? t('wifi.hotspot.offQuestion') : t('wifi.hotspot.restartQuestion')}>
+      <div class="sheet" {@attach reveal} role="alertdialog" aria-label={hsConfirm === 'off' ? t('wifi.hotspot.offQuestion') : t('wifi.hotspot.restartQuestion')}>
         <p><strong>{hsConfirm === 'off' ? t('wifi.hotspot.offQuestion') : t('wifi.hotspot.restartQuestion')}</strong></p>
         <p>{hsConfirm === 'off' ? t('wifi.hotspot.offWarning') : t('wifi.hotspot.restartWarning')}</p>
         <div class="actions">
@@ -366,9 +373,9 @@
         </div>
       </div>
     {/if}
-    {#if saved}<p role="status">{t('wifi.saved', { network: saved })}</p>{/if}
+    {#if saved}<p {@attach reveal} role="status">{t('wifi.saved', { network: saved })}</p>{/if}
     {#if adding}
-      <form class="add" onsubmit={(e) => { e.preventDefault(); save() }}>
+      <form class="add" {@attach reveal} onsubmit={(e) => { e.preventDefault(); save() }}>
         <strong>{replacing ? t('wifi.change', { network: name }) : t('wifi.add')}</strong>
         {#if !replacing}
           {#if nearby.length > 0}
@@ -405,7 +412,7 @@
       </form>
     {/if}
     {#if confirming}
-      <div class="sheet" role="alertdialog" aria-label={t('wifi.removeQuestion', { network: confirming })}>
+      <div class="sheet" {@attach reveal} role="alertdialog" aria-label={t('wifi.removeQuestion', { network: confirming })}>
         <p><strong>{t('wifi.removeQuestion', { network: confirming })}</strong></p>
         <p>{t('wifi.removeInUse')}</p>
         <div class="actions">
