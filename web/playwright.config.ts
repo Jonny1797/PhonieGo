@@ -9,5 +9,8 @@ export default defineConfig({
   projects: [
     { name: 'light-en', use: { colorScheme: 'light', locale: 'en-US' } },
     { name: 'dark-de', use: { colorScheme: 'dark', locale: 'de-DE' } },
+    // The rest of language and colour, for the screens whose layout was checked in all four.
+    { name: 'dark-en', testMatch: 'wifi.spec.ts', use: { colorScheme: 'dark', locale: 'en-US' } },
+    { name: 'light-de', testMatch: 'wifi.spec.ts', use: { colorScheme: 'light', locale: 'de-DE' } },
   ],
 })

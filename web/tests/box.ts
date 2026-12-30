@@ -1,7 +1,7 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { expect, type Page } from '@playwright/test'
 
 export interface RunningBox { url: string; data: string; music: string; stop(): void }
@@ -9,8 +9,19 @@ export interface RunningBox { url: string; data: string; music: string; stop(): 
 /** Runs the program as an installed box of this version, looking for releases at releaseUrl. */
 export interface Installed { version: string; previous?: string; releaseUrl: string }
 
+let built = ''
+/** The program, built once for all tests of this process. */
+function program(root: string): string {
+  if (!built) {
+    const out = join(mkdtempSync(join(tmpdir(), 'phoniego-build-')), 'phoniego')
+    execFileSync('go', ['build', '-o', out, './cmd/phoniego'], { cwd: root })
+    built = out
+  }
+  return built
+}
+
 /** Builds and starts the whole program with a real MPD (silent) and two 20 s songs in the folder Story. */
-export async function startBox(settings = '{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}', installed?: Installed): Promise<RunningBox> {
+export async function startBox(settings = '{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false}', installed?: Installed, flags: string[] = []): Promise<RunningBox> {
   const dir = mkdtempSync(join(tmpdir(), 'phoniego-web-'))
   const data = join(dir, 'data'), music = join(dir, 'music')
   mkdirSync(data); mkdirSync(join(music, 'Story'), { recursive: true })
@@ -23,8 +34,9 @@ export async function startBox(settings = '{"version":1,"startup_volume":30,"max
   // An installed program lies in releases/<version> of the program folder.
   const app = join(dir, 'app')
   const bin = installed ? join(app, 'releases', installed.version, 'phoniego') : join(dir, 'phoniego')
-  execFileSync('go', ['build', '-o', bin, './cmd/phoniego'], { cwd: root })
-  const args = ['-data', data, '-music', music, '-listen', '127.0.0.1:0']
+  mkdirSync(dirname(bin), { recursive: true })
+  copyFileSync(program(root), bin)
+  const args = ['-data', data, '-music', music, '-listen', '127.0.0.1:0', ...flags]
   if (installed) {
     symlinkSync(`releases/${installed.version}`, join(app, 'current'))
     if (installed.previous) {

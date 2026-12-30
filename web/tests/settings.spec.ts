@@ -50,7 +50,7 @@ test('shutting down asks first', async ({ page, locale }) => {
   await page.getByRole('button', { name: /Cancel|Abbrechen/ }).click()
   expect((await currentState(box.url)).shutting_down).toBe(false)
   await page.getByRole('button', { name: x.shutdown }).click()
-  await page.getByRole('button', { name: x.confirm }).click()
+  await page.getByRole('button', { name: x.confirm, exact: true }).click()
   await expect.poll(async () => (await currentState(box.url)).shutting_down || (await currentState(box.url)).power_off).toBe(true)
 })
 
