@@ -37,6 +37,7 @@ off_mark='#PhonieGo off# ' # before the lines of config.txt that we turn off
 nm_etc=/etc/NetworkManager/system-connections
 nm_run=/run/NetworkManager/system-connections # netplan's logins, generated at every start
 netplan_etc=/etc/netplan
+units=/etc/systemd/system
 
 # What the boot test found to delay the startup sound, see docs/boot-test.md.
 trim_generators=(cloud-init-generator rpi-swap-generator zram-generator
@@ -402,11 +403,11 @@ move_wifi_logins() {
     local f dest=$data/network ssid uuid ok=1 converted=''
     install -d -m 700 "$dest"
     for f in "$nm_etc"/*.nmconnection; do
-        [ -e "$f" ] && is_wifi_login "$f" || continue
+        { [ -e "$f" ] && is_wifi_login "$f"; } || continue
         copy_login "$f" "$(basename "$f")" && rm -f "$f"
     done
     for f in "$nm_run"/netplan-*.nmconnection; do
-        [ -e "$f" ] && is_wifi_login "$f" || continue
+        { [ -e "$f" ] && is_wifi_login "$f"; } || continue
         ssid=$(keyfile_value "$f" ssid)
         uuid=$(keyfile_value "$f" uuid)
         if [ -z "$ssid" ] || [ -z "$uuid" ]; then
@@ -426,13 +427,21 @@ move_wifi_logins() {
     sync "$dest"
     # The file of netplan goes only once its logins are safe.
     for f in "$netplan_etc"/*.yaml; do
-        [ -e "$f" ] && grep -q '^[[:space:]]*wifis:' "$f" || continue
+        { [ -e "$f" ] && grep -q '^[[:space:]]*wifis:' "$f"; } || continue
         if [ -n "$ok" ] && [ -n "$converted" ]; then
             rm -f "$f"
         else
             echo "install.sh: $f stays: its Wi-Fi login couldn't be moved (NetworkManager hasn't generated it)" >&2
         fi
     done
+}
+
+# remove_wifi_timer removes the timer of earlier versions: PhonieGo itself tries
+# to reconnect now, and the timer would get in its way.
+remove_wifi_timer() {
+    systemctl disable --now phoniego-wifi.timer >/dev/null 2>&1 || true
+    systemctl stop phoniego-wifi.service >/dev/null 2>&1 || true
+    rm -f "$units/phoniego-wifi.timer" "$units/phoniego-wifi.service" "$units/timers.target.wants/phoniego-wifi.timer"
 }
 
 keep_wifi() {
@@ -444,12 +453,7 @@ keep_wifi() {
     new_nm_order
     mkdir -p $order_dir
     put 644 "$tmp/nm-order.conf" $order_dir/phoniego.conf
-    # PhonieGo itself tries to reconnect now, and the timer of earlier versions
-    # would get in its way.
-    systemctl disable --now phoniego-wifi.timer >/dev/null 2>&1 || true
-    systemctl stop phoniego-wifi.service >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/phoniego-wifi.timer /etc/systemd/system/phoniego-wifi.service \
-        /etc/systemd/system/timers.target.wants/phoniego-wifi.timer
+    remove_wifi_timer
     systemctl daemon-reload
 }
 

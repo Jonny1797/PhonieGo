@@ -444,13 +444,37 @@ func TestInstallLeavesNoTimerThatReconnectsTheWifi(t *testing.T) {
 	if strings.Contains(out, "phoniego-wifi.service\n") || strings.Contains(out, "[Timer]") || strings.Contains(out, "OnUnitInactiveSec") {
 		t.Fatalf("PhonieGo reconnects by itself, the timer would get in its way:\n%s", out)
 	}
-	script, err := os.ReadFile("../install/install.sh")
-	if err != nil {
+}
+
+func TestInstallRemovesTheTimerOfABoxInstalledEarlier(t *testing.T) {
+	units, bin := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(units, "timers.target.wants"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"disable --now phoniego-wifi.timer", "/etc/systemd/system/phoniego-wifi.timer", "/etc/systemd/system/phoniego-wifi.service"} {
-		if !strings.Contains(string(script), want) {
-			t.Errorf("boxes installed earlier keep their timer: %q isn't removed", want)
+	for _, f := range []string{"phoniego-wifi.timer", "phoniego-wifi.service", "timers.target.wants/phoniego-wifi.timer", "phoniego.service"} {
+		writeFile(t, filepath.Join(units, f), "[Unit]\n", 0o644)
+	}
+	calls := filepath.Join(bin, "calls")
+	writeFile(t, filepath.Join(bin, "systemctl"), "#!/bin/bash\necho \"$*\" >>\""+calls+"\"\n", 0o755)
+	cmd := exec.Command("bash", "-c", "source ../install/install.sh\nunits="+units+"\nremove_wifi_timer")
+	cmd.Env = append(os.Environ(), "PHONIEGO_LIB=1", "PATH="+bin+":"+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	var left []string
+	filepath.WalkDir(units, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			left = append(left, filepath.Base(path))
+		}
+		return err
+	})
+	if len(left) != 1 || left[0] != "phoniego.service" {
+		t.Errorf("only the timer and its service go, left: %v", left)
+	}
+	log, _ := os.ReadFile(calls)
+	for _, want := range []string{"disable --now phoniego-wifi.timer", "stop phoniego-wifi.service"} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("the timer still runs until the restart: %q is missing in\n%s", want, log)
 		}
 	}
 }
