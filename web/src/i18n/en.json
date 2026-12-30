@@ -253,5 +253,21 @@
   "wifi.hotspot.restartQuestion": "Restart the hotspot with a new password?",
   "wifi.hotspot.restartWarning": "The hotspot restarts and this page stops answering. Connect your phone to the hotspot again with the new password.",
   "wifi.hotspot.mobileData": "To open the web UI in the hotspot, mobile data may have to be turned off on the phone.",
-  "wifi.hotspot.failed": "The hotspot settings could not be saved. Try again later."
+  "wifi.hotspot.failed": "The hotspot settings could not be saved. Try again later.",
+  "wifi.join.title": "Join a Wi-Fi",
+  "wifi.join.button": "Join a Wi-Fi",
+  "wifi.join.explain": "Your phone will lose the connection to the hotspot. This page then tells you which network to join on the phone and where to find the box.",
+  "wifi.join.outdated": "The list shows the networks found just before the hotspot opened. It may be out of date. You can also type a name.",
+  "wifi.join.go": "Join",
+  "wifi.join.next": "Now join {network} on your phone. The box can then be found at http://{address}. This page opens it by itself once your phone can reach the box.",
+  "wifi.join.trying": "The box is trying to join {network}…",
+  "wifi.join.joined": "The box joined {network}.",
+  "wifi.join.again": "The hotspot is open again.",
+  "wifi.join.dismiss": "Dismiss",
+  "wifi.join.notInHotspot": "The hotspot isn't open, so the box can't join a Wi-Fi from here.",
+  "wifi.join.busy": "The box is busy with the Wi-Fi. Try again in a moment.",
+  "wifi.join.error.wrong_password": "The password for {network} is wrong.",
+  "wifi.join.error.not_found": "The box didn't find {network}.",
+  "wifi.join.error.no_address": "The box logged in to {network} but got no address from it.",
+  "wifi.join.error.other": "Joining {network} didn't work."
 }

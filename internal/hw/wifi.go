@@ -1,6 +1,7 @@
 package hw
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -63,6 +64,19 @@ func (n NearbyWifi) Supported() bool {
 	return n.Security == SecurityOpen || n.Security == SecurityWPA2 || n.Security == SecurityWPA3
 }
 
+// Why a login failed.
+const (
+	JoinWrongPassword = "wrong_password"
+	JoinNotFound      = "not_found"
+	JoinNoAddress     = "no_address"
+	JoinOther         = "other"
+)
+
+// JoinError says why the radio could not join a network.
+type JoinError struct{ Kind string }
+
+func (e *JoinError) Error() string { return "wifi: joining failed: " + e.Kind }
+
 // Wifi is the Wi-Fi radio. Its calls may be slow: callers never make the
 // box's event goroutine wait for them.
 type Wifi interface {
@@ -82,6 +96,12 @@ type Wifi interface {
 	// returns when the attempt is over, and must not be called while the
 	// hotspot is open: the radio can't search then.
 	Connect() error
+	// Join logs in to a network and stores the login if that works, replacing
+	// that of a known network of the same name; a failed login stores nothing
+	// and leaves a previous login as it was. The hotspot must be closed. It
+	// returns when the attempt is over or the context ends, with a *JoinError
+	// for the reasons the web UI tells apart.
+	Join(ctx context.Context, name, password string) error
 	// OpenHotspot opens the box's own network, which ends any connection.
 	// The password is that of a WPA2 network; the box never opens one without.
 	OpenHotspot(name, password string) error
@@ -117,6 +137,9 @@ type SimWifi struct {
 	hsPassword string
 	devices    int
 	radio      SimRadio
+	// joinFail is the kind of failure the next logins have, "hang" for one
+	// that never ends by itself, "" for success.
+	joinFail string
 }
 
 // SimRadio is what the simulated radio has been asked to do, for tests.
@@ -135,6 +158,8 @@ type SimRadio struct {
 	Name     string `json:"name"`
 	Password string `json:"password"`
 	Devices  int    `json:"devices"`
+	// Joins is the number of logins tried.
+	Joins int `json:"joins"`
 }
 
 // Radio says what the radio has been asked to do.
@@ -407,4 +432,43 @@ func (w *SimWifi) CloseHotspot() error {
 	w.mu.Unlock()
 	w.notify()
 	return nil
+}
+
+// SetJoinFailure makes logins fail with a kind of failure (the Join
+// constants), or hang until their context ends ("hang"), or succeed ("").
+func (w *SimWifi) SetJoinFailure(kind string) {
+	w.mu.Lock()
+	w.joinFail = kind
+	w.mu.Unlock()
+}
+
+func (w *SimWifi) Join(ctx context.Context, name, password string) error {
+	w.mu.Lock()
+	w.wait()
+	fail := w.joinFail
+	w.radio.Joins++
+	w.mu.Unlock()
+	switch fail {
+	case "":
+	case "hang":
+		<-ctx.Done()
+		return &JoinError{JoinOther}
+	default:
+		return &JoinError{fail}
+	}
+	w.mu.Lock()
+	if !slices.Contains(w.known, name) {
+		w.known = append(w.known, name)
+	}
+	w.passwords[name] = password
+	if !w.isNearby(name) {
+		w.nearby = append(w.nearby, NearbyWifi{Name: name, Signal: 70, Security: SecurityWPA2})
+	}
+	err := w.store()
+	w.hotspot = false
+	w.current = name
+	w.settle()
+	w.mu.Unlock()
+	w.notify()
+	return err
 }

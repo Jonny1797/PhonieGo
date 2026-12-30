@@ -69,7 +69,7 @@ The state of a box on which nothing is playing, nobody is using a card, button o
 _Avoid_: Inactive, standby
 
 **Hotspot**:
-The Wi-Fi network that the box opens itself, with the name of the box and a password, when it finds no known Wi-Fi. An adult joins it with a phone to reach the web UI. It closes by itself when no device uses it.
+The Wi-Fi network that the box opens itself, with the name of the box and a password, when it finds no known Wi-Fi. An adult joins it with a phone to reach the web UI, and can choose a Wi-Fi there for the box to join: the hotspot closes for the attempt and comes back if it fails. It closes by itself when no device uses it.
 _Avoid_: Access point, AP mode, setup network
 
 **Known Wi-Fi**:

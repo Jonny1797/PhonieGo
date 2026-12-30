@@ -78,6 +78,11 @@ type state struct {
 			Enabled     bool `json:"enabled"`
 			PasswordSet bool `json:"password_set"`
 		} `json:"hotspot"`
+		Join *struct {
+			Network string `json:"network"`
+			Status  string `json:"status"`
+			Error   string `json:"error"`
+		} `json:"join"`
 	} `json:"wifi"`
 
 	SettingsError string `json:"settings_error"`

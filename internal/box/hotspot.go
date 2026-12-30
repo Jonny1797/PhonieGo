@@ -125,6 +125,10 @@ type hotspotRules struct {
 	openPassword string
 	// openNow: the hotspot was turned on, so it opens without waiting.
 	openNow bool
+	// joining is the attempt to join a Wi-Fi that runs now; join is the last
+	// one, which the state shows.
+	joining *joinAttempt
+	join    *JoinState
 }
 
 // start is called when the box starts running.
@@ -178,7 +182,11 @@ func (b *Box) observeWifi(st hw.WifiStatus) {
 // checkHotspot runs on every tick, on the event goroutine.
 func (b *Box) checkHotspot() {
 	radio, h := b.cfg.Wifi, &b.hs
-	if radio == nil || h.busy {
+	if radio == nil {
+		return
+	}
+	b.checkJoin()
+	if h.busy {
 		return
 	}
 	now := b.cfg.Clock.Now()

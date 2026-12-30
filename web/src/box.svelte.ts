@@ -46,7 +46,7 @@ export interface State {
   /** The box's software: the running version and the one to go back to. */
   update: { available: boolean; version: string; previous: string; operation: UpdateRun | null; result: UpdateRun | null }
   /** The Wi-Fi radio: never has a password. Missing from versions before it existed. */
-  wifi?: { manageable: boolean; connection: 'connected' | 'hotspot' | 'none'; network: string; hotspot: { enabled: boolean; password_set: boolean } }
+  wifi?: { manageable: boolean; connection: 'connected' | 'hotspot' | 'none'; network: string; hotspot: { enabled: boolean; password_set: boolean }; join?: { network: string; status: 'trying' | 'failed' | 'joined'; error?: string } }
   /** The last placed card that isn't registered: the offer to register it. */
   unknown_card: string
   /** Set while a card is being assigned from the music screen. */

@@ -253,5 +253,21 @@
   "wifi.hotspot.restartQuestion": "Hotspot mit neuem Passwort neu starten?",
   "wifi.hotspot.restartWarning": "Der Hotspot startet neu, und diese Seite antwortet nicht mehr. Verbinde dein Handy mit dem neuen Passwort erneut mit dem Hotspot.",
   "wifi.hotspot.mobileData": "Um die Weboberfläche im Hotspot zu öffnen, muss am Handy eventuell die mobile Datenverbindung ausgeschaltet werden.",
-  "wifi.hotspot.failed": "Die Hotspot-Einstellungen konnten nicht gespeichert werden. Versuche es später noch einmal."
+  "wifi.hotspot.failed": "Die Hotspot-Einstellungen konnten nicht gespeichert werden. Versuche es später noch einmal.",
+  "wifi.join.title": "Mit einem WLAN verbinden",
+  "wifi.join.button": "Mit einem WLAN verbinden",
+  "wifi.join.explain": "Dein Handy verliert die Verbindung zum Hotspot. Diese Seite sagt dir dann, welches Netz du am Handy wählen musst und wo du die Box findest.",
+  "wifi.join.outdated": "Die Liste zeigt die Netze, die kurz vor dem Öffnen des Hotspots gefunden wurden. Sie kann veraltet sein. Du kannst auch einen Namen eintippen.",
+  "wifi.join.go": "Verbinden",
+  "wifi.join.next": "Verbinde dein Handy jetzt mit {network}. Die Box findest du dann unter http://{address}. Diese Seite öffnet sie von selbst, sobald dein Handy die Box erreicht.",
+  "wifi.join.trying": "Die Box versucht, sich mit {network} zu verbinden …",
+  "wifi.join.joined": "Die Box ist mit {network} verbunden.",
+  "wifi.join.again": "Der Hotspot ist wieder offen.",
+  "wifi.join.dismiss": "Ausblenden",
+  "wifi.join.notInHotspot": "Der Hotspot ist nicht offen, die Box kann sich von hier aus nicht mit einem WLAN verbinden.",
+  "wifi.join.busy": "Die Box ist gerade mit dem WLAN beschäftigt. Versuch es gleich noch einmal.",
+  "wifi.join.error.wrong_password": "Das Passwort für {network} ist falsch.",
+  "wifi.join.error.not_found": "Die Box hat {network} nicht gefunden.",
+  "wifi.join.error.no_address": "Die Box hat sich bei {network} angemeldet, aber keine Adresse bekommen.",
+  "wifi.join.error.other": "Die Verbindung mit {network} hat nicht geklappt."
 }

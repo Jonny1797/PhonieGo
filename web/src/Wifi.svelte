@@ -58,6 +58,8 @@
       case 'password_too_long': return t('wifi.refused.password_too_long')
       case 'unsupported_network': return t('wifi.refused.unsupported_network')
       case 'wifi_unmanageable': return t('wifi.refused.wifi_unmanageable')
+      case 'not_in_hotspot': return t('wifi.join.notInHotspot')
+      case 'busy': return t('wifi.join.busy')
       default: return t('wifi.refused.failed')
     }
   }
@@ -99,6 +101,81 @@
     }
     saving = false
   }
+
+  // Joining a Wi-Fi from the hotspot.
+  let joining = $state(false)
+  let jNearby = $state<Nearby[]>([])
+  let jName = $state('')
+  let jPassword = $state('')
+  let jVisible = $state(false)
+  let jBusy = $state(false)
+  let jRefused = $state<string | null>(null)
+  /** What the box answered: the network to join and where the box will be. */
+  let jInfo = $state<{ network: string; address: string } | null>(null)
+  const jChosen = $derived(jNearby.find((n) => n.name === jName))
+  const result = $derived(wifi?.join)
+
+  function joinError(kind: string | undefined, network: string) {
+    switch (kind) {
+      case 'wrong_password': return t('wifi.join.error.wrong_password', { network })
+      case 'not_found': return t('wifi.join.error.not_found', { network })
+      case 'no_address': return t('wifi.join.error.no_address', { network })
+      default: return t('wifi.join.error.other', { network })
+    }
+  }
+
+  async function openJoin() {
+    joining = true
+    jName = ''
+    jPassword = ''
+    jVisible = false
+    jRefused = null
+    jNearby = []
+    try {
+      const r = await fetch('api/wifi/nearby', { cache: 'no-store' })
+      if (r.ok) jNearby = await r.json()
+    } catch {
+      /* the name can still be typed */
+    }
+  }
+
+  async function join() {
+    jBusy = true
+    jRefused = null
+    try {
+      const r = await fetch('api/wifi/join', { method: 'POST', body: new URLSearchParams({ name: jName, password: jPassword }) })
+      if (r.ok) {
+        jInfo = await r.json()
+        joining = false
+      } else {
+        jRefused = (await r.json().catch(() => ({}))).error ?? 'failed'
+      }
+    } catch {
+      jRefused = 'failed'
+    }
+    jBusy = false
+  }
+
+  async function dismiss() {
+    jInfo = null
+    await fetch('api/wifi/join/dismiss', { method: 'POST' }).catch(() => {})
+  }
+
+  // Once the phone has left the hotspot it can't reach this page any more: try
+  // the box's name until it answers, then go there.
+  $effect(() => {
+    if (!jInfo) return
+    const url = `http://${jInfo.address}/`
+    const timer = setInterval(async () => {
+      try {
+        await fetch(url, { mode: 'no-cors', cache: 'no-store' })
+        location.href = url
+      } catch {
+        /* not reachable yet */
+      }
+    }, 3000)
+    return () => clearInterval(timer)
+  })
 
   const hotspot = $derived(wifi?.hotspot)
   /** What waits to be confirmed: turning the hotspot off, or a new password while it is open. */
@@ -196,6 +273,64 @@
       {#if !adding}
         <button type="button" class="btn" onclick={() => openForm()}>{t('wifi.add')}</button>
       {/if}
+    {/if}
+    {#if result}
+      <div class="join" role="group" aria-label={t('wifi.join.title')}>
+        {#if result.status === 'trying'}
+          <p role="status">{t('wifi.join.trying', { network: result.network })}</p>
+        {:else if result.status === 'joined'}
+          <p role="status">{t('wifi.join.joined', { network: result.network })}</p>
+        {:else}
+          <p class="problem" role="alert">{joinError(result.error, result.network)} {t('wifi.join.again')}</p>
+        {/if}
+        {#if jInfo}
+          <p role="status">{t('wifi.join.next', { network: jInfo.network, address: jInfo.address })}</p>
+        {/if}
+        {#if result.status !== 'trying'}
+          <button type="button" class="btn" onclick={dismiss}>{t('wifi.join.dismiss')}</button>
+        {/if}
+      </div>
+    {/if}
+    {#if !locked && wifi.connection === 'hotspot' && !joining && result?.status !== 'trying'}
+      <button type="button" class="btn" onclick={openJoin}>{t('wifi.join.button')}</button>
+    {/if}
+    {#if joining && !locked}
+      <form class="add" onsubmit={(e) => { e.preventDefault(); join() }}>
+        <strong>{t('wifi.join.title')}</strong>
+        <small>{t('wifi.join.explain')}</small>
+        {#if jNearby.length > 0}
+          <fieldset>
+            <legend>{t('wifi.nearby')}</legend>
+            <small>{t('wifi.join.outdated')}</small>
+            {#each jNearby as n (n.name)}
+              <label class="choice">
+                <input type="radio" name="join-network" value={n.name} disabled={!n.supported} bind:group={jName} />
+                <span class="name">{n.name}</span>
+                <small>{t('wifi.signal', { percent: String(n.signal) })}, {n.secured ? t('wifi.secured') : t('wifi.open')}</small>
+                {#if !n.supported}<small>{t('wifi.unsupported')}</small>{/if}
+              </label>
+            {/each}
+          </fieldset>
+        {:else}
+          <small>{t('wifi.join.outdated')}</small>
+        {/if}
+        <label class="field">
+          <span>{t('wifi.name')}</span>
+          <input type="text" bind:value={jName} maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <small>{t('wifi.nameHint')}</small>
+        </label>
+        <label class="field">
+          <span>{t('wifi.password')}</span>
+          <input type={jVisible ? 'text' : 'password'} bind:value={jPassword} maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <small>{jChosen ? (jChosen.secured ? t('wifi.passwordHint') : t('wifi.passwordOpen')) : t('wifi.passwordHint')}</small>
+        </label>
+        <label class="check"><input type="checkbox" bind:checked={jVisible} /> {t('wifi.show')}</label>
+        {#if jRefused}<p class="problem" role="alert">{reason(jRefused)}</p>{/if}
+        <div class="actions">
+          <button type="button" class="btn" onclick={() => (joining = false)}>{t('settings.cancel')}</button>
+          <button type="submit" class="btn primary" disabled={jBusy || jName === ''}>{t('wifi.join.go')}</button>
+        </div>
+      </form>
     {/if}
     {#if !locked && hotspot}
       <div class="hotspot" role="group" aria-label={t('wifi.hotspot.title')}>

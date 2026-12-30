@@ -429,6 +429,29 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			w.Write([]byte(`{"tried":false}` + "\n"))
 		}
 	})
+	// Joins a Wi-Fi from the hotspot. The answer comes before the hotspot
+	// closes, and says which network to join and where the box will be.
+	mux.HandleFunc("POST /api/wifi/join", func(w http.ResponseWriter, r *http.Request) {
+		info, err := b.WifiJoin(r.FormValue("name"), r.FormValue("password"))
+		var bad *box.WifiError
+		switch {
+		case errors.Is(err, box.ErrNoWifi):
+			writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
+		case errors.As(err, &bad):
+			writeError(w, http.StatusBadRequest, bad.Code, 0)
+		case errors.Is(err, box.ErrNotInHotspot):
+			writeError(w, http.StatusConflict, "not_in_hotspot", 0)
+		case errors.Is(err, box.ErrJoinBusy):
+			writeError(w, http.StatusConflict, "busy", 0)
+		case err != nil:
+			http.Error(w, "joining failed", 500)
+		default:
+			writeJSON(w, info, nil)
+		}
+	})
+	mux.HandleFunc("POST /api/wifi/join/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		b.WifiJoinDismiss()
+	})
 	// Turns the hotspot on or off and sets its password; each only if given.
 	mux.HandleFunc("POST /api/wifi/hotspot", func(w http.ResponseWriter, r *http.Request) {
 		var enabled *bool
@@ -614,6 +637,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			if r.PostForm.Has("devices") {
 				n, _ := strconv.Atoi(r.PostForm.Get("devices"))
 				wifi.SetDevices(n)
+			}
+			if r.PostForm.Has("join") {
+				wifi.SetJoinFailure(r.PostForm.Get("join"))
 			}
 			if r.PostForm.Has("busy") {
 				wifi.SetBusy(r.PostForm.Get("busy") == "true")

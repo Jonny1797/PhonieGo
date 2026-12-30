@@ -15,6 +15,7 @@ type radioLog struct {
 	Opens                int    `json:"opens"`
 	Unprotected          int    `json:"unprotected"`
 	SearchesWhileHotspot int    `json:"searches_while_hotspot"`
+	Joins                int    `json:"joins"`
 	Hotspot              bool   `json:"hotspot"`
 	Name                 string `json:"name"`
 	Password             string `json:"password"`

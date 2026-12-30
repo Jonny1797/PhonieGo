@@ -22,6 +22,9 @@ type WifiState struct {
 	// Hotspot says whether the hotspot is on and has a password, never the
 	// password itself.
 	Hotspot HotspotState `json:"hotspot"`
+	// Join is the last attempt to join a Wi-Fi from the hotspot, kept until the
+	// next attempt or until it is dismissed.
+	Join *JoinState `json:"join,omitempty"`
 }
 
 // HotspotState is what the web UI may know about the hotspot's settings.
@@ -104,6 +107,17 @@ func (b *Box) nearbyRaw() ([]hw.NearbyWifi, error) {
 // WifiSave stores the login of a network without trying it, so the current
 // connection stays. An empty password is an open network. Call it outside Do.
 func (b *Box) WifiSave(name, password string) error {
+	if err := b.checkLogin(name, password); err != nil {
+		return err
+	}
+	err := b.cfg.Wifi.Save(name, password)
+	b.WifiRefresh()
+	return err
+}
+
+// checkLogin refuses a login that can't work, with a *WifiError, or with
+// ErrNoWifi on a box without a radio.
+func (b *Box) checkLogin(name, password string) error {
 	if b.cfg.Wifi == nil {
 		return ErrNoWifi
 	}
@@ -127,9 +141,7 @@ func (b *Box) WifiSave(name, password string) error {
 			}
 		}
 	}
-	err := b.cfg.Wifi.Save(name, password)
-	b.WifiRefresh()
-	return err
+	return nil
 }
 
 // WifiManageable says whether the box has a radio.
@@ -159,7 +171,7 @@ func (b *Box) watchWifi() {
 		}
 		b.Do(func() {
 			b.observeWifi(st)
-			b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network, Hotspot: b.hotspotState()}
+			b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network, Hotspot: b.hotspotState(), Join: b.hs.join}
 		})
 		select {
 		case <-radio.Changes():

@@ -114,3 +114,31 @@ test('the hotspot is turned off after a warning, and gets a new password', async
   await expect(hotspot.getByText(t('wifi.hotspot.off'))).toBeVisible()
   expect((await currentState(box.url)).wifi.hotspot).toEqual({ enabled: false, password_set: true })
 })
+
+test('a Wi-Fi is joined from the hotspot, and a wrong password shows its error', async ({ page, locale }) => {
+  const t = words(locale)
+  // Open the hotspot: it needs a password, and a minute without Wi-Fi.
+  await post(box.url, '/dev/wifi', { known: '', nearby: 'Home|80|wpa2,Cafe|50|open', join: 'wrong_password' })
+  await post(box.url, '/api/wifi/hotspot', { enabled: 'true', password: 'Green-Tree-77' })
+  await post(box.url, '/dev/clock', { advance: '1m' })
+  await page.goto(box.url + '/#/settings')
+  const section = page.getByRole('region', { name: t('wifi.title') })
+  await expect(section.getByText(/Hotspot|hotspot/).first()).toBeVisible()
+
+  await section.getByRole('button', { name: t('wifi.join.button') }).click()
+  await expect(section.getByText(t('wifi.join.outdated'))).toBeVisible()
+  await expect(section.getByText(t('wifi.join.explain'))).toBeVisible()
+  await section.getByRole('radio', { name: /^Home/ }).check()
+  await section.getByLabel(t('wifi.password'), { exact: true }).fill('wrong-password')
+  await expectFits(page)
+  await page.screenshot({ path: 'test-results/wifi-join.png', fullPage: true })
+  await section.getByRole('button', { name: t('wifi.join.go') }).click()
+
+  // The box answers first; the hotspot comes back with the reason.
+  const alert = section.getByRole('alert').filter({ hasText: t('wifi.join.error.wrong_password', { network: 'Home' }) })
+  await expect(alert).toBeVisible()
+  await expectFits(page)
+  await page.screenshot({ path: 'test-results/wifi-join-failed.png', fullPage: true })
+  await alert.locator('xpath=..').getByRole('button', { name: t('wifi.join.dismiss') }).click()
+  await expect(alert).toHaveCount(0)
+})
