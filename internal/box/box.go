@@ -183,6 +183,8 @@ type Box struct {
 	powerOnUntil time.Time
 	// lift is a card that was removed in hold mode and may be placed again.
 	lift *pendingLift
+	// gone is the card that is no longer read, for the log.
+	gone *pendingLift
 	// errSound is set while the error sound plays over the music.
 	errSound *errorSound
 	// queue is the files of the music a card started, in playing order.
@@ -579,6 +581,9 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	if !ev.Present {
 		if b.state.CardOnReader == ev.ID {
 			b.state.CardOnReader = ""
+			now := b.cfg.Clock.Now()
+			b.gone = &pendingLift{id: ev.ID, at: now}
+			log.Printf("card %q: no longer read", ev.ID)
 		}
 		// Hold mode: the card counts as removed after liftDelay.
 		if b.cfg.Settings.CardMode == settings.HoldMode && b.state.Card == ev.ID {
@@ -588,6 +593,12 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	}
 	if b.lift != nil && b.lift.id == ev.ID {
 		b.lift = nil // a misread
+	}
+	if g := b.gone; g != nil {
+		if g.id == ev.ID {
+			log.Printf("card %q: read again after %s", ev.ID, b.cfg.Clock.Now().Sub(g.at).Round(time.Millisecond))
+		}
+		b.gone = nil
 	}
 	b.state.CardOnReader = ev.ID
 	if b.state.PowerOff {
@@ -677,6 +688,8 @@ func (b *Box) checkLift() {
 	if st, err := b.cfg.MPD.Map("status"); err == nil && st["state"] == "play" {
 		if _, err := b.cfg.MPD.Do("pause", "1"); err != nil {
 			log.Printf("pausing after card %q was removed: %v", l.id, err)
+		} else {
+			log.Printf("card %q: music paused, the card is gone", l.id)
 		}
 	}
 }
