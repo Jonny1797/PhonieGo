@@ -61,6 +61,10 @@ type Options struct {
 	// StartedFile is created once the startup sound plays, or won't. The rest
 	// of the system waits for it. Empty: none.
 	StartedFile string
+	// NetworkManager turns on the real Wi-Fi radio, which keeps the logins in
+	// <DataDir>/network. It is set by the environment, not a flag: after
+	// "phoniego rollback", an older program starts with the same service.
+	NetworkManager bool
 	// GPIO is the GPIO chip that the buttons are read from, such as
 	// /dev/gpiochip0. Empty: the buttons are simulated on the developer page
 	// (only with a simulated reader).
@@ -173,12 +177,19 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		buttons    hw.Buttons
 		simButtons *hw.SimButtons
 		simClock   *hw.SimClock
+		simWifi    *hw.SimWifi // nil on a real box
+		wifi       hw.Wifi
 	)
 	if o.SPI != "" {
 		reader = hw.NewMFRC522(ctx, o.SPI)
 	} else {
 		simReader, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
 		reader, clock = simReader, simClock
+		simWifi = hw.NewSimWifi(filepath.Join(o.DataDir, "wifi-simulated.json"))
+		wifi = simWifi
+	}
+	if o.NetworkManager {
+		wifi, simWifi = hw.NewNMWifi(ctx, filepath.Join(o.DataDir, "network")), nil
 	}
 	if o.GPIO != "" {
 		pins := map[string]int{}
@@ -230,7 +241,8 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		Settings:      cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
-		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power,
+		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power, Wifi: wifi,
+		HotspotName: hotspotName(), HotspotFile: filepath.Join(o.DataDir, "hotspot.json"),
 		WaitForSound:   waitForSound,
 		UpdaterRunning: software.Running,
 		Update: box.UpdateState{Available: installed.Available, Version: installed.Version,
@@ -257,7 +269,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err := up.Clean(); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log, software)}
+	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, simWifi, o.Log, software)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {
@@ -355,4 +367,13 @@ func ParseUsedPins(s string) (map[int]string, error) {
 		m[n] = what
 	}
 	return m, nil
+}
+
+// hotspotName is the name of the box, which the install script sets as the
+// host name.
+func hotspotName() string {
+	if name, err := os.Hostname(); err == nil && name != "" {
+		return name
+	}
+	return "phoniego"
 }

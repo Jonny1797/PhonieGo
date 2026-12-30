@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -44,9 +45,33 @@ var app = func() fs.FS {
 //go:embed dev.html
 var devPage []byte
 
+// wifiFailed answers for an error of the box's Wi-Fi calls, and says whether
+// there was one.
+func wifiFailed(w http.ResponseWriter, err error) bool {
+	var bad *box.WifiError
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, box.ErrNoWifi):
+		writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
+	case errors.As(err, &bad):
+		writeError(w, http.StatusBadRequest, bad.Code, 0)
+	case errors.Is(err, box.ErrNotInHotspot):
+		writeError(w, http.StatusConflict, "not_in_hotspot", 0)
+	case errors.Is(err, box.ErrJoinBusy):
+		writeError(w, http.StatusConflict, "busy", 0)
+	case errors.Is(err, box.ErrHotspotFile):
+		writeError(w, http.StatusConflict, "hotspot_file", 0)
+	default:
+		log.Printf("wifi: a request failed: %v", err)
+		http.Error(w, "the Wi-Fi request failed", http.StatusInternalServerError)
+	}
+	return true
+}
+
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer, software *update.Manager) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, wifi *hw.SimWifi, logs *logbuf.Buffer, software *update.Manager) http.Handler {
 	mux := http.NewServeMux()
 	gate := &pinGate{b: b}
 	gate.register(mux)
@@ -370,6 +395,93 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	// The radio may be slow: these calls wait for it, not the box.
+	mux.HandleFunc("GET /api/wifi/known", func(w http.ResponseWriter, r *http.Request) {
+		list, err := b.WifiKnown()
+		if wifiFailed(w, err) {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, list, nil)
+	})
+	mux.HandleFunc("POST /api/wifi/forget", func(w http.ResponseWriter, r *http.Request) {
+		name := r.FormValue("name")
+		if name == "" {
+			http.Error(w, "name is required", http.StatusBadRequest)
+			return
+		}
+		wifiFailed(w, b.WifiForget(name))
+	})
+	mux.HandleFunc("GET /api/wifi/nearby", func(w http.ResponseWriter, r *http.Request) {
+		list, err := b.WifiNearby()
+		if wifiFailed(w, err) {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		type entry struct {
+			hw.NearbyWifi
+			Secured   bool `json:"secured"`
+			Supported bool `json:"supported"`
+		}
+		out := []entry{}
+		for _, n := range list {
+			out = append(out, entry{n, n.Secured(), n.Supported()})
+		}
+		writeJSON(w, out, nil)
+	})
+	// The login is saved, not tried: the answer says so.
+	mux.HandleFunc("POST /api/wifi/save", func(w http.ResponseWriter, r *http.Request) {
+		if wifiFailed(w, b.WifiSave(r.FormValue("name"), r.FormValue("password"))) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"tried":false}` + "\n"))
+
+	})
+	// Joins a Wi-Fi from the hotspot. The answer comes before the hotspot
+	// closes, and says which network to join and where the box will be.
+	mux.HandleFunc("POST /api/wifi/join", func(w http.ResponseWriter, r *http.Request) {
+		info, err := b.WifiJoin(r.FormValue("name"), r.FormValue("password"))
+		if !wifiFailed(w, err) {
+			writeJSON(w, info, nil)
+		}
+
+	})
+	mux.HandleFunc("POST /api/wifi/join/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		b.WifiJoinDismiss()
+	})
+	// Turns the hotspot on or off and sets its password; each only if given.
+	mux.HandleFunc("POST /api/wifi/hotspot", func(w http.ResponseWriter, r *http.Request) {
+		var enabled *bool
+		var password *string
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if r.PostForm.Has("enabled") {
+			switch r.PostForm.Get("enabled") {
+			case "true":
+				v := true
+				enabled = &v
+			case "false":
+				v := false
+				enabled = &v
+			default:
+				http.Error(w, "enabled must be true or false", http.StatusBadRequest)
+				return
+			}
+		}
+		if r.PostForm.Has("password") {
+			v := r.PostForm.Get("password")
+			password = &v
+		}
+		if enabled == nil && password == nil {
+			http.Error(w, "enabled or password is required", http.StatusBadRequest)
+			return
+		}
+		wifiFailed(w, b.HotspotChange(enabled, password))
+
+	})
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="phoniego.log"`)
@@ -481,6 +593,51 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 				b.Do(func() {})
 			}
 		})
+		if wifi != nil { // the real radio can run with a simulated reader
+			// Sets what the simulated radio knows: known ("name" or
+			// "name=password", separated by commas), nearby, drop and busy. Only
+			// the fields that are present change.
+			mux.HandleFunc("GET /dev/wifi", func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, wifi.Entries(), nil)
+			})
+			mux.HandleFunc("GET /dev/wifi/radio", func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, wifi.Radio(), nil)
+			})
+			mux.HandleFunc("POST /dev/wifi", func(w http.ResponseWriter, r *http.Request) {
+				list := func(v string) []string {
+					if v == "" {
+						return nil
+					}
+					return strings.Split(v, ",")
+				}
+				r.ParseForm()
+				if r.PostForm.Has("known") {
+					wifi.SetKnown(list(r.PostForm.Get("known")))
+				}
+				if r.PostForm.Has("nearby") {
+					wifi.SetNearby(list(r.PostForm.Get("nearby")))
+				}
+				if r.PostForm.Has("drop") {
+					wifi.SetDropped(r.PostForm.Get("drop") == "true")
+				}
+				if r.PostForm.Has("manual") {
+					wifi.SetManual(r.PostForm.Get("manual") == "true")
+				}
+				if r.PostForm.Has("devices") {
+					n, _ := strconv.Atoi(r.PostForm.Get("devices"))
+					wifi.SetDevices(n)
+				}
+				if r.PostForm.Has("join") {
+					wifi.SetJoinFailure(r.PostForm.Get("join"))
+				}
+				if r.PostForm.Has("hotspot") {
+					wifi.SetHotspotSupported(r.PostForm.Get("hotspot") != "unsupported")
+				}
+				if r.PostForm.Has("busy") {
+					wifi.SetBusy(r.PostForm.Get("busy") == "true")
+				}
+			})
+		}
 		mux.HandleFunc("POST /dev/clock", func(w http.ResponseWriter, r *http.Request) {
 			d, err := time.ParseDuration(r.FormValue("advance"))
 			if err != nil {

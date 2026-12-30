@@ -9,6 +9,18 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 
 ## [Unreleased]
 
+### Added
+
+- The log records when a card is no longer read, when it is read again (with how long it was gone, also for losses under 1 second), and when hold mode pauses the music because the card is gone.
+- Settings shows which Wi-Fi the box is connected to and which networks it knows. It can add a network (from those nearby or by typing its name, also hidden ones), change a password and remove a network; removing the one in use asks first. The box saves a login without trying it and keeps its connection. Stored passwords are never shown. The hint that Wi-Fi is changed over SSH is gone.
+- A box without a known Wi-Fi opens its own hotspot, named like the box, 1 minute after the start or 5 minutes after losing the connection. It uses WPA2 on 2.4 GHz and the fixed address `10.42.0.1`, and gives phones no internet access. It closes after 10 minutes without a device, and the box then looks for a known Wi-Fi at once and every 3 minutes. Settings can turn it off and on and change its password.
+- A phone in the hotspot can choose a Wi-Fi for the box and enter its password. The page says which network to join and where the box will be (`http://<box name>.local`), and goes there by itself. If joining fails or takes 45 seconds, the hotspot comes back, and Settings tells a wrong password, a network that wasn't found, a missing address and other errors apart. A failed login isn't saved.
+- **Breaking:** boxes installed earlier need the install script once more for all this. It moves the known networks to the data partition (`/data/network`), including the one from Raspberry Pi Imager, makes a random hotspot password and prints it, warns if no Wi-Fi country is set, and removes `phoniego-wifi.timer`: PhonieGo itself tries to reconnect now.
+
+### Changed
+
+- "Choose music" in a card's form shows the Music screen (folders and albums with covers, opening them, the same search) instead of plain lists. "Choose" replaces playing, upload, rescan, delete and assign are left out, and the form keeps its entries.
+
 ## [0.1.0] - 2026-12-29
 
 The first release. It is tested on one box: a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT and an MFRC-522 card reader. Early in testing, that box twice didn't come back after a restart until its power was cut, and the cause is unknown ([#59](https://github.com/Jonny1797/PhonieGo/issues/59)).

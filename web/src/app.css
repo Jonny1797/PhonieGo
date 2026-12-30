@@ -89,6 +89,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .tile .name { display: block; margin-top: 6px; font-weight: 600; }
 .tile small { display: block; color: var(--muted); }
 .tile .tileplay { position: absolute; right: 8px; top: calc(100cqw - 48px); width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.tile .tilechoose { position: absolute; right: 8px; top: calc(100cqw - 44px); padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.choosebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
 .here { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
 /* The title shares the first line with the back button only (40 px and the gap). */
 .here h2 { flex: 1 0 calc(100% - 48px); margin: 0; }
@@ -125,9 +127,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .cards .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cards .chosen .cut { flex: 1 1 100%; }
 .cards .check { display: flex; align-items: center; gap: 10px; min-height: 36px; }
-.cards .picks { display: grid; gap: 2px; max-height: 40vh; overflow-y: auto; }
-.cards .picks button { display: grid; width: 100%; padding: 8px 10px; border-radius: 10px; text-align: left; }
-.cards .picks small { color: var(--muted); }
 .cards .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 .cards .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .cards .problem { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
@@ -160,3 +159,15 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .pin-dialog .bad { color: var(--danger); font-weight: 600; }
 .pin-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .pin-dialog .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.settings .known { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.settings .known li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.settings .known .name { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
+.settings .wifi .add { display: grid; gap: 10px; min-width: 0; }
+.settings .wifi .add fieldset { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.settings .wifi .add .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 36px; }
+.settings .wifi .add .choice .name { flex: 1 1 6em; }
+.settings .wifi .add .choice small { flex-basis: 100%; padding-left: 30px; }
+.settings .wifi .add input[type='text'], .settings .wifi .add input[type='password'] { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.settings .wifi .add .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.settings .wifi .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.settings .wifi .hotspot > * + *, .settings .wifi .join > * + * { margin-top: 8px; }

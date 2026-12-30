@@ -33,6 +33,11 @@ config=$boot/config.txt
 cmdline=$boot/cmdline.txt
 fstab=${PHONIEGO_FSTAB:-/etc/fstab} # for the tests too
 off_mark='#PhonieGo off# ' # before the lines of config.txt that we turn off
+# Where NetworkManager and netplan keep Wi-Fi logins. The logins move to $data/network.
+nm_etc=/etc/NetworkManager/system-connections
+nm_run=/run/NetworkManager/system-connections # netplan's logins, generated at every start
+netplan_etc=/etc/netplan
+units=/etc/systemd/system
 
 # What the boot test found to delay the startup sound, see docs/boot-test.md.
 trim_generators=(cloud-init-generator rpi-swap-generator zram-generator
@@ -225,7 +230,8 @@ install_packages() {
     done
     local packages
     mapfile -t packages <"$tmp/mpd/runtime-packages.txt"
-    apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon
+    apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon \
+        network-manager dnsmasq-base nftables wpasupplicant iw
     rm -rf $TMPDIR
     unset TMPDIR
 }
@@ -265,6 +271,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Environment=PHONIEGO_STARTED_FILE=$started_file
+Environment=PHONIEGO_WIFI=networkmanager
 ExecStartPre=/bin/sh -c '$mount_data'
 # Repairing the partition may take long.
 TimeoutStartSec=infinity
@@ -355,44 +362,145 @@ RuntimeMaxUse=16M
 EOF
 }
 
-# new_wifi puts a service that brings an offline box back into its Wi-Fi into
-# $tmp/wifi.service, and the timer that runs it into $tmp/wifi.timer.
+# new_nm_conf puts the setting that makes NetworkManager keep its Wi-Fi logins
+# on the data partition into $tmp/nm.conf. They survive updates and going back
+# to an older version, and can be changed with the system read-only.
+new_nm_conf() {
+    printf '[keyfile]\npath=%s/network\n' $data >"$tmp/nm.conf"
+}
+
+# new_nm_order puts a setting for NetworkManager.service into $tmp/nm-order.conf.
+# The data partition is mounted by phoniego.service, before its program starts,
+# and NetworkManager must not look for its logins earlier. This delays
+# nothing: that service starts early and doesn't wait for anything.
+new_nm_order() {
+    printf '[Unit]\nAfter=phoniego.service\n' >"$tmp/nm-order.conf"
+}
+
+# keyfile_value prints the first value of a key in a NetworkManager login.
+keyfile_value() { sed -n "s/^$2=//p" "$1" | head -n 1; }
+
+# copy_login puts a login into $data/network unless one with that name is
+# already there, readable by root only. A power cut leaves a whole file or none.
+copy_login() {
+    local dest=$data/network/$2
+    [ -e "$dest" ] || { install -m 600 "$1" "$dest.new" && sync "$dest.new" && mv "$dest.new" "$dest"; }
+}
+
+# is_wifi_login tells whether a NetworkManager login is for a Wi-Fi.
+is_wifi_login() { [ "$(keyfile_value "$1" type)" = wifi ] || [ "$(keyfile_value "$1" type)" = 802-11-wireless ]; }
+
+# move_wifi_logins moves the known Wi-Fi networks to $data/network, where
+# PhonieGo and NetworkManager keep them. Running it again keeps what is there.
 #
-# After a few failed attempts, such as while the router starts, NetworkManager
-# asks for a new password and never tries that login again. The read-only
-# system makes this more likely, because NetworkManager forgets at every start
-# which logins have worked. Logins that don't connect by themselves are left
-# alone. A failed attempt isn't an error: the timer tries again.
-new_wifi() {
-    cat >"$tmp/wifi.service" <<'EOF'
-[Unit]
-Description=Bring PhonieGo back into its Wi-Fi
+# Logins of NetworkManager in /etc are moved. The one from Raspberry Pi Imager
+# belongs to netplan, which generates a copy for NetworkManager at every start;
+# that copy is stored as a login of NetworkManager and the netplan file removed,
+# or the login would exist twice. Nothing is removed before its copy is on disk,
+# so an interrupted run loses nothing. The current connection isn't touched:
+# NetworkManager reads the new place at the next start.
+move_wifi_logins() {
+    local f dest=$data/network ssid uuid ok=1 converted=''
+    install -d -m 700 "$dest"
+    for f in "$nm_etc"/*.nmconnection; do
+        { [ -e "$f" ] && is_wifi_login "$f"; } || continue
+        copy_login "$f" "$(basename "$f")" && rm -f "$f"
+    done
+    for f in "$nm_run"/netplan-*.nmconnection; do
+        { [ -e "$f" ] && is_wifi_login "$f"; } || continue
+        ssid=$(keyfile_value "$f" ssid)
+        uuid=$(keyfile_value "$f" uuid)
+        if [ -z "$ssid" ] || [ -z "$uuid" ]; then
+            echo "install.sh: can't move a login of netplan, it stays where it is" >&2
+            ok=''
+            continue
+        fi
+        # The name is the network's, not "netplan-...", and netplan's mark goes.
+        awk -v id="$ssid" '
+            /^\[/ { skip = ($0 == "[user]") }
+            skip { next }
+            /^id=/ && !done { print "id=" id; done = 1; next }
+            { print }' "$f" >"$tmp/login.new"
+        copy_login "$tmp/login.new" "$uuid.nmconnection" && converted=1 || ok=''
+        rm -f "$tmp/login.new"
+    done
+    sync "$dest"
+    # The file of netplan goes only once its logins are safe.
+    for f in "$netplan_etc"/*.yaml; do
+        { [ -e "$f" ] && grep -q '^[[:space:]]*wifis:' "$f"; } || continue
+        if [ -n "$ok" ] && [ -n "$converted" ]; then
+            rm -f "$f"
+        else
+            echo "install.sh: $f stays: its Wi-Fi login couldn't be moved (NetworkManager hasn't generated it)" >&2
+        fi
+    done
+}
 
-[Service]
-Type=oneshot
-Environment=LC_ALL=C
-ExecStart=/bin/sh -c 'nmcli -g TYPE,STATE device | grep -qx wifi:disconnected || exit 0; nmcli -g UUID,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show | grep :802-11-wireless:yes: | sort -t : -k 4,4nr | while IFS=: read -r uuid rest; do nmcli -w 45 connection up uuid "$$uuid" </dev/null && break; done; exit 0'
-EOF
-    cat >"$tmp/wifi.timer" <<'EOF'
-[Unit]
-Description=Bring PhonieGo back into its Wi-Fi
-
-[Timer]
-OnBootSec=60
-OnUnitInactiveSec=60
-AccuracySec=10
-
-[Install]
-WantedBy=timers.target
-EOF
+# remove_wifi_timer removes the timer of earlier versions: PhonieGo itself tries
+# to reconnect now, and the timer would get in its way.
+remove_wifi_timer() {
+    systemctl disable --now phoniego-wifi.timer >/dev/null 2>&1 || true
+    systemctl stop phoniego-wifi.service >/dev/null 2>&1 || true
+    rm -f "$units/phoniego-wifi.timer" "$units/phoniego-wifi.service" "$units/timers.target.wants/phoniego-wifi.timer"
 }
 
 keep_wifi() {
-    new_wifi
-    put 644 "$tmp/wifi.service" /etc/systemd/system/phoniego-wifi.service
-    put 644 "$tmp/wifi.timer" /etc/systemd/system/phoniego-wifi.timer
+    local conf_dir=/etc/NetworkManager/conf.d order_dir=/etc/systemd/system/NetworkManager.service.d
+    move_wifi_logins
+    new_nm_conf
+    mkdir -p $conf_dir
+    put 644 "$tmp/nm.conf" $conf_dir/phoniego.conf
+    new_nm_order
+    mkdir -p $order_dir
+    put 644 "$tmp/nm-order.conf" $order_dir/phoniego.conf
+    remove_wifi_timer
     systemctl daemon-reload
-    systemctl enable phoniego-wifi.timer
+}
+
+# The hotspot's password has no characters that are easily confused: no 0 and O,
+# 1, l and I.
+hotspot_alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+hotspot_address=10.42.0.1
+
+# new_hotspot_password prints a random password of 16 characters.
+new_hotspot_password() {
+    local pw
+    pw=$(LC_ALL=C tr -dc "$hotspot_alphabet" </dev/urandom | head -c 16 || true)
+    [ ${#pw} -eq 16 ] || die "can't make a password for the hotspot"
+    printf '%s' "$pw"
+}
+
+# keep_hotspot makes sure $data/hotspot.json holds a password and prints it
+# in hotspot_password. A box that has one keeps it, and whether the hotspot is
+# turned on, so running the script again changes nothing.
+keep_hotspot() {
+    local file=$data/hotspot.json enabled=true
+    hotspot_password=''
+    if [ -f "$file" ]; then
+        # PhonieGo writes the file as JSON, which escapes ", \, & < and >.
+        hotspot_password=$(sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\(\([^"\\]\|\\.\)*\)".*/\1/p' "$file" | head -n 1 |
+            sed 's/\\\\/\x01/g; s/\\u0026/\&/g; s/\\u003c/</g; s/\\u003e/>/g; s/\\"/"/g; s/\\\//\//g; s/\x01/\\/g')
+        ! grep -q '"enabled"[[:space:]]*:[[:space:]]*false' "$file" || enabled=false
+    fi
+    [ -z "$hotspot_password" ] || return 0
+    hotspot_password=$(new_hotspot_password)
+    printf '{\n  "version": 1,\n  "enabled": %s,\n  "password": "%s"\n}\n' "$enabled" "$hotspot_password" >"$tmp/hotspot.json"
+    put 600 "$tmp/hotspot.json" "$file"
+}
+
+# wifi_country_missing succeeds if no Wi-Fi country is set: without one, the
+# radio may be blocked, or use channels that aren't allowed here.
+wifi_country_missing() {
+    ! grep -qs 'cfg80211\.ieee80211_regdom=[A-Za-z][A-Za-z]' "$cmdline" &&
+        ! grep -qs '^[[:space:]]*country=[A-Za-z][A-Za-z]' /etc/wpa_supplicant/wpa_supplicant.conf
+}
+
+check_wifi_country() {
+    ! wifi_country_missing || cat >&2 <<EOF
+install.sh: warning: no Wi-Fi country is set. The Wi-Fi may stay switched off, and the hotspot may use
+channels that aren't allowed in your country. Set it with: sudo raspi-config nonint do_wifi_country DE
+(DE for Germany, use the code of your country), then restart. Going on.
+EOF
 }
 
 # prepare_read_only changes what couldn't work on a read-only system. The
@@ -522,11 +630,14 @@ main() {
         echo "== phoniego.service"
         cat "$tmp/phoniego.service"
         [ -n "$sound_card" ] || { new_wait; echo "== systemd-udev-trigger.service"; cat "$tmp/wait.conf"; }
-        new_wifi
-        echo "== phoniego-wifi.service"
-        cat "$tmp/wifi.service"
-        echo "== phoniego-wifi.timer"
-        cat "$tmp/wifi.timer"
+        new_nm_conf
+        echo "== /etc/NetworkManager/conf.d/phoniego.conf"
+        cat "$tmp/nm.conf"
+        new_nm_order
+        echo "== /etc/systemd/system/NetworkManager.service.d/phoniego.conf"
+        cat "$tmp/nm-order.conf"
+        echo "== hotspot: name $name, address $hotspot_address, password in $data/hotspot.json"
+        check_wifi_country
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return
@@ -545,12 +656,19 @@ main() {
     set_name
     trim_boot
     keep_wifi
+    keep_hotspot
+    check_wifi_country
     prepare_read_only
     sync
     step "Done. Restart with: sudo reboot"
     echo "   Then open http://$name.local"
+    echo "   Without a known Wi-Fi, the box opens its own network. Join it with a phone:"
+    echo "   Hotspot name:     $name"
+    echo "   Hotspot password: $hotspot_password"
+    echo "   Then open http://$name.local or http://$hotspot_address"
+    echo "   (turn off mobile data on the phone if the page doesn't open)"
 }
 
 # In a function and without input, so that "curl | bash" neither runs half a
 # script nor lets a program swallow the rest of it.
-main "$@" </dev/null
+[ -n "${PHONIEGO_LIB:-}" ] || main "$@" </dev/null # the variable is for the tests

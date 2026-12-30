@@ -67,3 +67,11 @@ _Avoid_: Album, playlist
 **Idle**:
 The state of a box on which nothing is playing, nobody is using a card, button or the web UI, and no upload or update is running. A card lying on the reader or an open web UI page doesn't count as use.
 _Avoid_: Inactive, standby
+
+**Hotspot**:
+The Wi-Fi network that the box opens itself, with the name of the box and a password, when it finds no known Wi-Fi. An adult joins it with a phone to reach the web UI, and can choose a Wi-Fi there for the box to join: the hotspot closes for the attempt and comes back if it fails. It closes by itself when no device uses it.
+_Avoid_: Access point, AP mode, setup network
+
+**Known Wi-Fi**:
+A Wi-Fi network that the box has a login for and joins by itself when it is nearby. Adults see the known networks in the settings, add them (the box saves the login without trying it while it is connected) and remove them.
+_Avoid_: Saved network, remembered Wi-Fi, profile

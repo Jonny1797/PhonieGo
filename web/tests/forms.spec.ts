@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { startBox, post, currentState, expectFits, words, type RunningBox } from './box'
 
@@ -31,6 +32,72 @@ test('the card form changes music, play options and commands', async ({ page, lo
   expect(await cardOf('F1')).toMatchObject({
     name: 'Form', music: { type: 'song', path: 'Story/02.flac' }, shuffle: true, from_beginning: true, volume: 30, commands: ['volume_down'],
   })
+})
+
+test('choosing music for a card looks like the Music screen and keeps the form', async ({ page, locale }) => {
+  const t = words(locale)
+  await post(box.url, '/dev/register', { id: 'F4', folder: 'Story', name: 'Chooser' })
+  await page.goto(box.url + '/#/cards')
+  await page.getByRole('button', { name: 'Chooser' }).click()
+  await page.getByLabel(t('cards.name')).fill('Kept')
+  await page.getByRole('button', { name: t('cards.chooseMusic') }).click()
+  // The Music screen's tabs and tiles, but nothing that changes the library.
+  await expect(page.getByRole('tab', { name: t('music.albums') })).toBeVisible()
+  await expect(page.getByRole('button', { name: t('music.rescan') })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: t('upload.open') })).toHaveCount(0)
+  await expectFits(page)
+  // Cancelling keeps the card's music and the entries.
+  await page.getByRole('button', { name: t('delete.cancel') }).click()
+  await expect(page.getByLabel(t('cards.name'))).toHaveValue('Kept')
+  await page.getByRole('button', { name: t('cards.chooseMusic') }).click()
+  // Opening a folder shows its songs; a song chooses itself.
+  await page.getByRole('button', { name: t('music.chooseFolder', { name: 'Story' }) }).waitFor()
+  await page.locator('.grid .tile').first().locator('.open').click()
+  await expect(page.getByRole('button', { name: t('music.assignName', { name: 'Song 01' }) })).toHaveCount(0)
+  await page.getByRole('button', { name: /^Song 02/ }).click()
+  await expect(page.getByLabel(t('cards.name'))).toHaveValue('Kept')
+  await page.getByRole('button', { name: t('cards.save') }).click()
+  await expect(page.getByRole('button', { name: 'Kept' })).toBeVisible()
+  expect(await cardOf('F4')).toMatchObject({ name: 'Kept', music: { type: 'song', path: 'Story/02.flac' } })
+})
+
+test('a new card gets a folder or an album, chosen like in the Music screen', async ({ page, locale }) => {
+  const t = words(locale)
+  mkdirSync(join(box.music, 'Tales'), { recursive: true })
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=2', '-metadata', 'title=Tale', '-metadata', 'artist=Teller',
+    '-metadata', 'album=Night Tales', '-metadata', 'album_artist=Teller', join(box.music, 'Tales', 'tale.flac')])
+  await post(box.url, '/api/rescan', {})
+  await expect.poll(async () => (await (await fetch(box.url + '/api/library/albums')).json()).length).toBeGreaterThan(0)
+  for (const kind of ['folder', 'album'] as const) {
+    const id = kind === 'folder' ? 'F5' : 'F6'
+    await post(box.url, '/api/cards/remove', { id }).catch(() => {}) // from the other language
+    await page.goto(box.url)
+    await expect(page.getByRole('navigation')).toBeVisible()
+    await post(box.url, '/dev/place', { id })
+    const offer = page.getByRole('region', { name: t('offer.title') })
+    await expect(offer).toContainText(id)
+    await offer.getByRole('button', { name: t('offer.register') }).click()
+    await page.getByLabel(t('cards.name')).fill('New ' + kind)
+    await page.getByRole('button', { name: t('cards.chooseMusic') }).click()
+    if (kind === 'folder') {
+      // Going into a folder and back, then the button on its tile.
+      await page.locator('.grid .tile').filter({ hasText: 'Tales' }).locator('.open').click()
+      await expect(page.getByRole('heading', { name: 'Tales' })).toBeVisible()
+      await page.getByRole('button', { name: t('music.back') }).click()
+      await page.getByRole('button', { name: t('music.chooseFolder', { name: 'Tales' }) }).click()
+    } else {
+      await page.getByRole('tab', { name: t('music.albums') }).click()
+      await expectFits(page)
+      await page.screenshot({ path: 'test-results/cards-choose.png' })
+      await page.locator('.grid .tile').filter({ hasText: 'Night Tales' }).locator('.open').click()
+      await page.getByRole('button', { name: t('music.choose'), exact: true }).click()
+    }
+    await expect(page.getByLabel(t('cards.name'))).toHaveValue('New ' + kind)
+    await page.getByRole('button', { name: t('cards.save') }).click()
+    await expect(page.getByRole('button', { name: 'New ' + kind })).toBeVisible()
+    expect((await cardOf(id)).music).toMatchObject(kind === 'folder' ? { type: 'folder', path: 'Tales' } : { type: 'album', album: 'Night Tales' })
+    await post(box.url, '/dev/lift', { id })
+  }
 })
 
 test('the card form keeps shutdown and music apart', async ({ page, locale }) => {

@@ -105,8 +105,14 @@ func Save(path string, cards Cards) error {
 // WriteFileAtomic writes to a temporary file, flushes it to disk and renames
 // it over the old file, so a crash leaves either the old or the new file.
 func WriteFileAtomic(path string, b []byte) error {
+	return WriteFileAtomicPerm(path, b, 0o644)
+}
+
+// WriteFileAtomicPerm is WriteFileAtomic for a file with the given
+// permissions, such as 0o600 for one that holds a password.
+func WriteFileAtomicPerm(path string, b []byte, perm os.FileMode) error {
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}

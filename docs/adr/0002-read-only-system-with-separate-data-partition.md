@@ -18,5 +18,5 @@ Raspberry Pi OS expands its system partition to the whole card on first boot, tr
 
 - Installing takes one manual step, and forgetting it means flashing again. The install script checks for it and stops with a clear message. An SD card image of our own would remove the step.
 - Changing the layout later means flashing again.
-- Updates, and Wi-Fi changes over SSH, must make the system writable first.
+- Updates must make the system writable first. Wi-Fi logins live on the data partition, so changing them (in the web UI) needs no writable system.
 - Logs and other temporary files of the system live in memory and are lost at power-off.

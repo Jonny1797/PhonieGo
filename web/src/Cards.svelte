@@ -2,13 +2,13 @@
   import { box } from './box.svelte'
   import { t } from './i18n'
   import Icon from './Icon.svelte'
+  import MusicScreen from './Music.svelte'
 
   interface Music { type: 'folder' | 'album' | 'song'; path?: string; album?: string; album_artist?: string }
   interface Card {
     id: string; name?: string; title: string; file?: string; broken: boolean; music?: Music
     shuffle?: boolean; from_beginning?: boolean; volume?: number; commands?: string[]
   }
-  interface Hit { music: Music; title: string; sub: string; file: string }
 
   const commandNames = ['play_pause', 'next', 'previous', 'volume_up', 'volume_down', 'shutdown'] as const
   const maxName = 60
@@ -119,37 +119,16 @@
     }
   }
 
-  // Choosing music: search, or everything when the box is empty.
-  let query = $state('')
-  let hits = $state<{ folders: Hit[]; albums: Hit[]; songs: Hit[] }>({ folders: [], albums: [], songs: [] })
-  let seq = 0
-  $effect(() => {
-    if (!choosing) return
-    const q = query.trim()
-    const mine = ++seq
-    const timer = setTimeout(async () => {
-      try {
-        const r = await fetch('api/library/search?q=' + encodeURIComponent(q))
-        const v = await r.json()
-        if (mine !== seq) return
-        hits = {
-          folders: v.folders.map((f: any) => ({ music: { type: 'folder', path: f.path }, title: f.name, sub: f.path, file: f.file })),
-          albums: v.albums.map((a: any) => ({ music: { type: 'album', album: a.album, album_artist: a.album_artist }, title: a.album, sub: a.album_artist, file: a.file })),
-          songs: v.songs.map((s: any) => ({ music: { type: 'song', path: s.file }, title: s.title || s.file.split('/').pop(), sub: s.artist, file: s.file })),
-        }
-      } catch {
-        error = t('cards.failed')
-      }
-    }, 200)
-    return () => clearTimeout(timer)
-  })
-  const pick = (h: Hit) => { music = h.music; choosing = false; query = '' }
+  // The Music screen takes the whole screen to choose; the form keeps what was entered.
+  function chosen(m: Music) { music = m; choosing = false }
 </script>
 
 <div class="cards">
   {#if failed}<p class="placeholder" role="alert">{t('cards.loadFailed')}</p>{/if}
 
-  {#if editing}
+  {#if editing && choosing}
+    <MusicScreen choosing onchoose={chosen} oncancel={() => (choosing = false)} />
+  {:else if editing}
     <form class="form" onsubmit={(e) => { e.preventDefault(); save() }} aria-label={isNew ? t('cards.new') : t('cards.edit')}>
       <h2 class="cut">{isNew ? t('cards.new') : editing.title}</h2>
       <small class="id">{t('cards.id', { id: editing.id })}</small>
@@ -159,26 +138,11 @@
       </label>
 
       <div class="field">{t('cards.music')}
-        {#if choosing}
-          <input type="search" bind:value={query} placeholder={t('music.search')} aria-label={t('music.search')} />
-          {#each [['music.folders', hits.folders], ['music.albums', hits.albums], ['music.songs', hits.songs]] as [heading, list] (heading)}
-            {#if (list as Hit[]).length}
-              <h3>{t(heading as 'music.folders')}</h3>
-              <ul class="picks">
-                {#each list as Hit[] as h (h.music.type + h.title + h.sub + h.music.path)}
-                  <li><button type="button" onclick={() => pick(h)}><span class="cut">{h.title}</span>{#if h.sub}<small class="cut">{h.sub}</small>{/if}</button></li>
-                {/each}
-              </ul>
-            {/if}
-          {/each}
-          <button type="button" class="btn" onclick={() => (choosing = false)}>{t('delete.cancel')}</button>
-        {:else}
-          <div class="chosen">
+        <div class="chosen">
             <span class="cut">{music ? `${t(`cards.type.${music.type}`)}: ${musicName(music)}` : t('cards.noMusic')}</span>
-            <button type="button" class="btn" disabled={hasShutdown} onclick={() => { choosing = true; query = '' }}>{t('cards.chooseMusic')}</button>
+            <button type="button" class="btn" disabled={hasShutdown} onclick={() => (choosing = true)}>{t('cards.chooseMusic')}</button>
             {#if music}<button type="button" class="btn" onclick={() => (music = null)}>{t('cards.noMusicButton')}</button>{/if}
-          </div>
-        {/if}
+        </div>
       </div>
 
       {#if music}

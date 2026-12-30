@@ -80,6 +80,8 @@ type State struct {
 	Assign *AssignState `json:"assign"`
 	// Update is what the web UI shows about the box's software.
 	Update UpdateState `json:"update"`
+	// Wi-Fi is what the web UI shows about the radio.
+	Wifi WifiState `json:"wifi"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
@@ -121,6 +123,13 @@ type Config struct {
 	Library       *library.Library
 	Clock         hw.Clock
 	Power         hw.Power
+	// Wifi is the Wi-Fi radio. Nil: the box can't manage Wi-Fi.
+	Wifi hw.Wifi
+	// HotspotName is the name of the hotspot, the name of the box.
+	HotspotName string
+	// HotspotFile holds whether the hotspot is on and its password. Empty:
+	// there is none.
+	HotspotFile string
 
 	// Update is what the state says about the software, and UpdaterRunning,
 	// if set, asks whether an updater runs right now, which the state may not
@@ -173,7 +182,9 @@ type Box struct {
 	// powerOnUntil ends the time in which placed cards count as present at power-on.
 	powerOnUntil time.Time
 	// lift is a card that was removed in hold mode and may be placed again.
-	lift *pendingLift
+	lift *liftedCard
+	// gone is the card that is no longer read, for the log.
+	gone *liftedCard
 	// errSound is set while the error sound plays over the music.
 	errSound *errorSound
 	// queue is the files of the music a card started, in playing order.
@@ -195,6 +206,10 @@ type Box struct {
 	// finished are the Do calls whose event has been handled completely.
 	finished []chan struct{}
 	done     chan struct{}
+	// wifiKick asks watchWifi to read the radio again.
+	wifiKick chan struct{}
+	// hs is what the box decides about the hotspot.
+	wifi wifiRules
 
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
@@ -209,7 +224,7 @@ type Box struct {
 	queueVersion string
 }
 
-type pendingLift struct {
+type liftedCard struct {
 	id string
 	at time.Time
 }
@@ -244,7 +259,7 @@ func New(cfg Config) (*Box, error) {
 			positions = store.Positions{Cards: map[string]store.Position{}}
 		}
 	}
-	b := &Box{cfg: cfg, cards: cards, positions: positions, events: make(chan func(), 64), done: make(chan struct{}),
+	b := &Box{cfg: cfg, cards: cards, positions: positions, events: make(chan func(), 64), done: make(chan struct{}), wifiKick: make(chan struct{}, 1),
 		subs: map[chan []byte]struct{}{}}
 	b.pad = newButtonPad(cfg.Settings)
 	b.state.Playback = "stop"
@@ -259,6 +274,7 @@ func New(cfg Config) (*Box, error) {
 	b.state.Language = cfg.Settings.Language
 	b.state.PinSet = cfg.Settings.PinHash != ""
 	b.state.Update = cfg.Update
+	b.state.Wifi = WifiState{Manageable: cfg.Wifi != nil, Connection: hw.WifiNone}
 	b.idleSince = cfg.Clock.Now()
 	b.refresh()
 	return b, nil
@@ -281,6 +297,11 @@ func (b *Box) Run() {
 	b.powerOnUntil = b.cfg.Clock.Now().Add(powerOnWindow)
 	b.idleSince = b.cfg.Clock.Now()
 	go b.watchMPD()
+	if b.cfg.Wifi != nil {
+		b.wifi.start(b.cfg.Clock.Now(), b.withRadio(loadHotspotConfig(b.cfg.HotspotFile)))
+		b.state.Wifi.Hotspot = b.hotspotState()
+	}
+	go b.watchWifi()
 	b.start()
 	b.refresh()
 	tick := time.NewTicker(tickInterval)
@@ -299,6 +320,7 @@ func (b *Box) Run() {
 			b.onButton(ev)
 			b.afterEvent()
 		case <-tick.C:
+			b.checkHotspot()
 			if b.lift != nil || b.errSound != nil || b.assigning() || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
 				b.afterEvent()
 			}
@@ -559,15 +581,24 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	if !ev.Present {
 		if b.state.CardOnReader == ev.ID {
 			b.state.CardOnReader = ""
+			now := b.cfg.Clock.Now()
+			b.gone = &liftedCard{id: ev.ID, at: now}
+			log.Printf("card %q: no longer read", ev.ID)
 		}
 		// Hold mode: the card counts as removed after liftDelay.
 		if b.cfg.Settings.CardMode == settings.HoldMode && b.state.Card == ev.ID {
-			b.lift = &pendingLift{id: ev.ID, at: b.cfg.Clock.Now()}
+			b.lift = &liftedCard{id: ev.ID, at: b.cfg.Clock.Now()}
 		}
 		return
 	}
 	if b.lift != nil && b.lift.id == ev.ID {
 		b.lift = nil // a misread
+	}
+	if g := b.gone; g != nil {
+		if g.id == ev.ID {
+			log.Printf("card %q: read again after %s", ev.ID, b.cfg.Clock.Now().Sub(g.at).Round(time.Millisecond))
+		}
+		b.gone = nil
 	}
 	b.state.CardOnReader = ev.ID
 	if b.state.PowerOff {
@@ -657,6 +688,8 @@ func (b *Box) checkLift() {
 	if st, err := b.cfg.MPD.Map("status"); err == nil && st["state"] == "play" {
 		if _, err := b.cfg.MPD.Do("pause", "1"); err != nil {
 			log.Printf("pausing after card %q was removed: %v", l.id, err)
+		} else {
+			log.Printf("card %q: music paused, the card is gone", l.id)
 		}
 	}
 }

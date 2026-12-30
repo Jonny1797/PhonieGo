@@ -16,29 +16,37 @@ import (
 const unlockCookie = "phoniego_unlock"
 
 // protectedPaths are the requests that need an unlocked browser when a PIN is
-// set: assigning, editing and removing cards, upload, deletion, settings and
+// set: assigning, editing and removing cards, upload, deletion, settings, listing
+// and removing Wi-Fi networks, and
 // shutdown, and checking for, installing and undoing updates. Playback, volume, browsing
 // and search never need it.
 var protectedPaths = map[string]bool{
-	"POST /api/cards/save":      true,
-	"POST /api/cards/register":  true,
-	"POST /api/cards/remove":    true,
-	"POST /api/assign/start":    true,
-	"POST /api/assign/update":   true,
-	"POST /api/assign/confirm":  true,
-	"POST /api/assign/cancel":   true,
-	"POST /api/upload":          true,
-	"POST /api/library/delete":  true,
-	"POST /api/rescan":          true,
-	"POST /api/settings":        true,
-	"POST /api/card-mode":       true,
-	"POST /api/idle-shutdown":   true,
-	"GET /api/log":              true,
-	"POST /api/pin/set":         true,
-	"POST /api/pin/remove":      true,
-	"POST /api/update/check":    true,
-	"POST /api/update/install":  true,
-	"POST /api/update/rollback": true,
+	"POST /api/cards/save":        true,
+	"POST /api/cards/register":    true,
+	"POST /api/cards/remove":      true,
+	"POST /api/assign/start":      true,
+	"POST /api/assign/update":     true,
+	"POST /api/assign/confirm":    true,
+	"POST /api/assign/cancel":     true,
+	"POST /api/upload":            true,
+	"POST /api/library/delete":    true,
+	"POST /api/rescan":            true,
+	"POST /api/settings":          true,
+	"POST /api/card-mode":         true,
+	"POST /api/idle-shutdown":     true,
+	"GET /api/log":                true,
+	"GET /api/wifi/known":         true,
+	"POST /api/wifi/forget":       true,
+	"GET /api/wifi/nearby":        true,
+	"POST /api/wifi/save":         true,
+	"POST /api/wifi/hotspot":      true,
+	"POST /api/wifi/join":         true,
+	"POST /api/wifi/join/dismiss": true,
+	"POST /api/pin/set":           true,
+	"POST /api/pin/remove":        true,
+	"POST /api/update/check":      true,
+	"POST /api/update/install":    true,
+	"POST /api/update/rollback":   true,
 }
 
 // pinGate checks the PIN on the box's behalf.
