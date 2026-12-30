@@ -46,9 +46,18 @@ type hotspotSettings struct {
 type hotspotConfig struct {
 	enabled  bool
 	password string
+	// unavailable: the radio can't open a hotspot, so the box never tries,
+	// whatever the file says.
+	unavailable bool
 }
 
-func (c hotspotConfig) canOpen() bool { return c.enabled && c.password != "" }
+func (c hotspotConfig) canOpen() bool { return !c.unavailable && c.enabled && c.password != "" }
+
+// withRadio marks the settings unavailable if the radio can't open a hotspot.
+func (b *Box) withRadio(c hotspotConfig) hotspotConfig {
+	c.unavailable = b.cfg.Wifi != nil && !b.cfg.Wifi.HotspotSupported()
+	return c
+}
 
 // readHotspotConfig reads the file. Without one the hotspot is on and has no
 // password. The error never holds the content: it has the password.
@@ -172,7 +181,7 @@ func (b *Box) observeWifi(st hw.WifiStatus) {
 	default:
 		if !h.offline {
 			h.offline, h.offlineSince = true, now
-			h.conf = loadHotspotConfig(b.cfg.HotspotFile)
+			h.conf = b.withRadio(loadHotspotConfig(b.cfg.HotspotFile))
 			h.schedule(now)
 		}
 	}
@@ -185,6 +194,7 @@ func (b *Box) checkHotspot() {
 	if radio == nil {
 		return
 	}
+	h.conf = b.withRadio(h.conf)
 	b.checkJoin()
 	if h.busy {
 		return

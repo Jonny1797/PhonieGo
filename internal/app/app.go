@@ -61,6 +61,10 @@ type Options struct {
 	// StartedFile is created once the startup sound plays, or won't. The rest
 	// of the system waits for it. Empty: none.
 	StartedFile string
+	// NetworkManager turns on the real Wi-Fi radio, which keeps the logins in
+	// <DataDir>/network. It is set by the environment, not a flag: after
+	// "phoniego rollback", an older program starts with the same service.
+	NetworkManager bool
 	// GPIO is the GPIO chip that the buttons are read from, such as
 	// /dev/gpiochip0. Empty: the buttons are simulated on the developer page
 	// (only with a simulated reader).
@@ -173,7 +177,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		buttons    hw.Buttons
 		simButtons *hw.SimButtons
 		simClock   *hw.SimClock
-		simWifi    *hw.SimWifi // nil on a real box, which has no radio yet
+		simWifi    *hw.SimWifi // nil on a real box
 		wifi       hw.Wifi
 	)
 	if o.SPI != "" {
@@ -183,6 +187,9 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		reader, clock = simReader, simClock
 		simWifi = hw.NewSimWifi(filepath.Join(o.DataDir, "wifi-simulated.json"))
 		wifi = simWifi
+	}
+	if o.NetworkManager {
+		wifi, simWifi = hw.NewNMWifi(ctx, filepath.Join(o.DataDir, "network")), nil
 	}
 	if o.GPIO != "" {
 		pins := map[string]int{}

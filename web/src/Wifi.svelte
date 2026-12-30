@@ -332,7 +332,7 @@
         </div>
       </form>
     {/if}
-    {#if !locked && hotspot}
+    {#if !locked && hotspot?.available}
       <div class="hotspot" role="group" aria-label={t('wifi.hotspot.title')}>
         <strong>{t('wifi.hotspot.title')}</strong>
         <p role="status">{hotspot.enabled ? t('wifi.hotspot.on') : t('wifi.hotspot.off')}</p>

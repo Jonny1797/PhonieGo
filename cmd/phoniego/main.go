@@ -72,8 +72,9 @@ func main() {
 	err = app.Run(ctx, app.Options{DataDir: *data, MusicDir: *music, Listen: *listen, MPDBin: *mpdBin,
 		SPI: *spi, GPIO: *gpio, UsedPins: used, SoundCard: *soundCard, SoundRoot: *soundRoot,
 		// Not a flag: the service of a newer version must also start an older program.
-		StartedFile: os.Getenv("PHONIEGO_STARTED_FILE"),
-		PowerOff:    *powerOff, MinFreeMB: *minFree, Log: logs,
+		StartedFile:    os.Getenv("PHONIEGO_STARTED_FILE"),
+		NetworkManager: os.Getenv("PHONIEGO_WIFI") == "networkmanager",
+		PowerOff:       *powerOff, MinFreeMB: *minFree, Log: logs,
 		Program: exe, ReleaseURL: *releaseURL, StatusDir: *statusDir, SystemdRun: *systemdRun, Systemctl: *systemctl},
 		func(addr string) {
 			note := ""

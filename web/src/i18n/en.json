@@ -135,7 +135,7 @@
   "settings.failed": "The box did not accept that.",
   "settings.errorTitle": "The settings file has a mistake",
   "settings.errorHelp": "The box uses the last working settings for now and does not change the file. Open settings.json in the data folder over SSH, fix the line named above and restart the box. Until then settings cannot be changed here.",
-  "settings.buttonsHint": "Buttons are set in the settings file, Wi-Fi over SSH.",
+  "settings.buttonsHint": "Buttons are set in the settings file.",
   "pin.title": "Enter the PIN",
   "pin.text": "An adult has to unlock this first.",
   "pin.label": "PIN",

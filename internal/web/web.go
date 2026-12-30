@@ -641,6 +641,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			if r.PostForm.Has("join") {
 				wifi.SetJoinFailure(r.PostForm.Get("join"))
 			}
+			if r.PostForm.Has("hotspot") {
+				wifi.SetHotspotSupported(r.PostForm.Get("hotspot") != "unsupported")
+			}
 			if r.PostForm.Has("busy") {
 				wifi.SetBusy(r.PostForm.Get("busy") == "true")
 			}

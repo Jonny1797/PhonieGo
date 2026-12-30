@@ -420,60 +420,186 @@ func TestInstallTurnsOffJobsThatWriteToTheSystem(t *testing.T) {
 	}
 }
 
-// reconnectWifi runs the command that brings an offline box back into its
-// Wi-Fi, with NetworkManager in the given state and three saved logins. Those
-// in range can be joined. It returns the logins it tried, in their order.
-func reconnectWifi(t *testing.T, state, inRange string) []string {
-	t.Helper()
-	_, unit, ok := strings.Cut(dryRunCmdline(t, stockConfig, stockCmdline), "== phoniego-wifi.service\n")
-	if !ok {
-		t.Fatal("nothing brings the box back into its Wi-Fi")
+func TestInstalledBoxManagesWifiThroughNetworkManagerOnTheDataPartition(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	for what, want := range map[string]string{
+		"the service turns the real radio on":         "Environment=PHONIEGO_WIFI=networkmanager",
+		"NetworkManager keeps its logins in the data": "[keyfile]\npath=/data/network\n",
+		"NetworkManager starts after the mount":       "== /etc/systemd/system/NetworkManager.service.d/phoniego.conf\n[Unit]\nAfter=phoniego.service\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%s: missing %q in\n%s", what, want, out)
+		}
 	}
-	_, rest, _ := strings.Cut(unit, "ExecStart=/bin/sh -c '")
-	command, _, ok := strings.Cut(rest, "'\n")
-	if !ok {
-		t.Fatalf("the service has no command:\n%s", unit)
+	// A rollback must still start: the radio is chosen by the environment, not a new flag.
+	_, exec, _ := strings.Cut(out, "ExecStart=")
+	exec, _, _ = strings.Cut(exec, "\n")
+	if strings.Contains(exec, "wifi") || strings.Contains(exec, "network") {
+		t.Errorf("an older program refuses unknown flags: %s", exec)
 	}
-	dir := t.TempDir()
-	log := filepath.Join(dir, "log")
-	writeFile(t, filepath.Join(dir, "nmcli"), `#!/bin/sh
-case "$*" in
-*" device") printf '%s\n' "wifi:`+state+`" wifi-p2p:disconnected loopback:unmanaged ;;
-*"connection show") printf '%s\n' home:802-11-wireless:yes:0 cable:802-3-ethernet:yes:99 \
-    hotspot:802-11-wireless:no:50 phone:802-11-wireless:yes:10 ;;
-*"connection up uuid "*)
-    for uuid; do :; done
-    echo "$uuid" >>`+log+`
-    case " `+inRange+` " in *" $uuid "*) exit 0 ;; esac
-    exit 4 ;;
-*) echo "unexpected: nmcli $*" >&2; exit 2 ;;
-esac
-`, 0o755)
-	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(command, "$$", "$")) // as systemd does
-	cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH")}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Errorf("a box without its Wi-Fi would have a failed service: %v\n%s", err, out)
-	}
-	tried, _ := os.ReadFile(log)
-	return strings.Fields(string(tried))
 }
 
-// NetworkManager gives up on a saved login after a few failed attempts.
-func TestAnOfflineBoxGoesBackIntoItsWifi(t *testing.T) {
-	for name, c := range map[string]struct {
-		state, inRange, tried string
-	}{
-		"offline, both in range":         {"disconnected", "home phone", "phone"},
-		"offline, one in range":          {"disconnected", "home", "phone home"},
-		"offline, none in range":         {"disconnected", "", "phone home"},
-		"connected":                      {"connected", "home phone", ""},
-		"NetworkManager is still trying": {"connecting (configuring)", "home phone", ""},
-		"Wi-Fi turned off":               {"unavailable", "home phone", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if tried := strings.Join(reconnectWifi(t, c.state, c.inRange), " "); tried != c.tried {
-				t.Errorf("tried %q, want %q", tried, c.tried)
-			}
-		})
+func TestInstallLeavesNoTimerThatReconnectsTheWifi(t *testing.T) {
+	out := dryRunCmdline(t, stockConfig, stockCmdline)
+	if strings.Contains(out, "phoniego-wifi.service\n") || strings.Contains(out, "[Timer]") || strings.Contains(out, "OnUnitInactiveSec") {
+		t.Fatalf("PhonieGo reconnects by itself, the timer would get in its way:\n%s", out)
+	}
+	script, err := os.ReadFile("../install/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"disable --now phoniego-wifi.timer", "/etc/systemd/system/phoniego-wifi.timer", "/etc/systemd/system/phoniego-wifi.service"} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("boxes installed earlier keep their timer: %q isn't removed", want)
+		}
+	}
+}
+
+// loginsBox lays out the places where a box keeps Wi-Fi logins, in a temporary
+// folder, and runs move_wifi_logins of the install script on them.
+type loginsBox struct {
+	t    *testing.T
+	root string
+}
+
+func newLoginsBox(t *testing.T) loginsBox {
+	root := t.TempDir()
+	for _, d := range []string{"etc-nm", "run-nm", "netplan", "data", "tmp"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return loginsBox{t, root}
+}
+
+func (b loginsBox) path(parts ...string) string {
+	return filepath.Join(append([]string{b.root}, parts...)...)
+}
+
+func (b loginsBox) write(name, content string) {
+	writeFile(b.t, b.path(name), content, 0o600)
+}
+
+func (b loginsBox) move() (stderr string, ok bool) {
+	b.t.Helper()
+	script := `source ../install/install.sh
+nm_etc=` + b.path("etc-nm") + ` nm_run=` + b.path("run-nm") + ` netplan_etc=` + b.path("netplan") + `
+data=` + b.path("data") + ` tmp=` + b.path("tmp") + `
+move_wifi_logins`
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PHONIEGO_LIB=1")
+	var errOut strings.Builder
+	cmd.Stderr = &errOut
+	out, err := cmd.Output()
+	if err != nil {
+		b.t.Fatalf("%v\n%s\n%s", err, out, errOut.String())
+	}
+	return errOut.String(), true
+}
+
+func (b loginsBox) logins() map[string]string {
+	files, _ := filepath.Glob(b.path("data", "network", "*"))
+	out := map[string]string{}
+	for _, f := range files {
+		info, _ := os.Stat(f)
+		if info.Mode().Perm() != 0o600 {
+			b.t.Errorf("%s is %v: only root may read a login", f, info.Mode().Perm())
+		}
+		content, _ := os.ReadFile(f)
+		out[filepath.Base(f)] = string(content)
+	}
+	if info, err := os.Stat(b.path("data", "network")); err != nil || info.Mode().Perm() != 0o700 {
+		b.t.Errorf("the folder of the logins: %v %v", info, err)
+	}
+	return out
+}
+
+const netplanLogin = `[connection]
+id=netplan-wlan0-Imager Home
+uuid=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee
+type=wifi
+interface-name=wlan0
+
+[wifi]
+mode=infrastructure
+ssid=Imager Home
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=imager-password
+
+[user]
+org.freedesktop.NetworkManager.origin=netplan
+`
+
+const netplanYaml = "network:\n  version: 2\n  wifis:\n    renderer: NetworkManager\n    wlan0:\n      access-points:\n        \"Imager Home\":\n          password: \"imager-password\"\n"
+
+func TestInstallMovesTheLoginsOfImagerAndOfNetworkManagerToTheDataPartition(t *testing.T) {
+	b := newLoginsBox(t)
+	b.write("run-nm/netplan-wlan0-Imager Home.nmconnection", netplanLogin)
+	b.write("netplan/90-NM-aaaaaaaa.yaml", netplanYaml)
+	b.write("netplan/50-ethernet.yaml", "network:\n  version: 2\n  ethernets:\n    eth0:\n      dhcp4: true\n")
+	b.write("etc-nm/Grandma.nmconnection", "[connection]\nid=Grandma\nuuid=11111111-2222-4333-8444-555555555555\ntype=wifi\n\n[wifi]\nssid=Grandma\n\n[wifi-security]\npsk=grandma-password\n")
+	b.write("etc-nm/Cable.nmconnection", "[connection]\nid=Cable\ntype=ethernet\n")
+	b.move()
+
+	got := b.logins()
+	if len(got) != 2 {
+		t.Fatalf("want the two Wi-Fi logins, got %v", got)
+	}
+	imager := got["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.nmconnection"]
+	if !strings.Contains(imager, "id=Imager Home\n") || !strings.Contains(imager, "psk=imager-password") || strings.Contains(imager, "[user]") || strings.Contains(imager, "netplan") {
+		t.Errorf("the login of Imager should be a login of NetworkManager under the network's name:\n%s", imager)
+	}
+	if !strings.Contains(got["Grandma.nmconnection"], "psk=grandma-password") {
+		t.Errorf("Grandma: %v", got)
+	}
+	if _, err := os.Stat(b.path("etc-nm/Grandma.nmconnection")); err == nil {
+		t.Error("NetworkManager no longer sees /etc: the login must not be left there")
+	}
+	if _, err := os.Stat(b.path("etc-nm/Cable.nmconnection")); err != nil {
+		t.Error("only Wi-Fi logins move")
+	}
+	if _, err := os.Stat(b.path("netplan/90-NM-aaaaaaaa.yaml")); err == nil {
+		t.Error("netplan would create the login of Imager a second time")
+	}
+	if _, err := os.Stat(b.path("netplan/50-ethernet.yaml")); err != nil {
+		t.Error("netplan files without Wi-Fi stay")
+	}
+}
+
+func TestInstallAgainKeepsAllKnownNetworks(t *testing.T) {
+	b := newLoginsBox(t)
+	b.write("run-nm/netplan-wlan0-Imager Home.nmconnection", netplanLogin)
+	b.write("netplan/90-NM-aaaaaaaa.yaml", netplanYaml)
+	b.move()
+	// Networks added in the web UI, a changed password, and a login that
+	// an older version of the script left behind in /etc.
+	b.write("data/network/bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee.nmconnection", "[connection]\nid=Cafe\nuuid=bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee\ntype=wifi\n\n[wifi]\nssid=Cafe\n")
+	b.write("data/network/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.nmconnection", "[connection]\nid=Imager Home\nuuid=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\ntype=wifi\n\n[wifi]\nssid=Imager Home\n\n[wifi-security]\npsk=changed\n")
+	b.write("etc-nm/Imager Home.nmconnection", "[connection]\nid=Imager Home\ntype=wifi\n")
+	before := b.logins()
+	b.move()
+	b.move()
+	after := b.logins()
+	if len(after) != len(before)+1 { // the one from /etc is new
+		t.Fatalf("before %v, after %v", before, after)
+	}
+	for name, content := range before {
+		if after[name] != content {
+			t.Errorf("%s changed:\n%s\n---\n%s", name, content, after[name])
+		}
+	}
+}
+
+func TestInstallKeepsTheNetplanFileIfItsLoginCannotBeMoved(t *testing.T) {
+	b := newLoginsBox(t) // NetworkManager hasn't generated the copy
+	b.write("netplan/90-NM-aaaaaaaa.yaml", netplanYaml)
+	stderr, _ := b.move()
+	if _, err := os.Stat(b.path("netplan/90-NM-aaaaaaaa.yaml")); err != nil {
+		t.Error("the only copy of the login would be gone")
+	}
+	if !strings.Contains(stderr, "stays") {
+		t.Errorf("the owner should be told: %q", stderr)
 	}
 }

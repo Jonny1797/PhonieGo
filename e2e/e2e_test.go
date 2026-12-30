@@ -75,6 +75,7 @@ type state struct {
 		Connection string `json:"connection"`
 		Network    string `json:"network"`
 		Hotspot    struct {
+			Available   bool `json:"available"`
 			Enabled     bool `json:"enabled"`
 			PasswordSet bool `json:"password_set"`
 		} `json:"hotspot"`

@@ -29,6 +29,9 @@ type WifiState struct {
 
 // HotspotState is what the web UI may know about the hotspot's settings.
 type HotspotState struct {
+	// Available is false if the radio can't open a hotspot: the box never
+	// tries, and Settings doesn't offer its controls.
+	Available   bool `json:"available"`
 	Enabled     bool `json:"enabled"`
 	PasswordSet bool `json:"password_set"`
 }
@@ -184,7 +187,7 @@ func (b *Box) watchWifi() {
 
 // hotspotState is the hotspot's settings as far as the state shows them.
 func (b *Box) hotspotState() HotspotState {
-	return HotspotState{Enabled: b.hs.conf.enabled, PasswordSet: b.hs.conf.password != ""}
+	return HotspotState{Available: b.cfg.Wifi.HotspotSupported(), Enabled: b.hs.conf.enabled, PasswordSet: b.hs.conf.password != ""}
 }
 
 // ErrHotspotFile means the hotspot file exists but can't be read, so it isn't
@@ -233,7 +236,7 @@ func (b *Box) HotspotChange(enabled *bool, password *string) error {
 		}
 		h := &b.hs
 		wasOn := h.conf.enabled
-		h.conf = conf
+		h.conf = b.withRadio(conf)
 		b.state.Wifi.Hotspot = b.hotspotState()
 		if enabled != nil && *enabled && !wasOn {
 			// Turned on without a Wi-Fi: it opens at once.

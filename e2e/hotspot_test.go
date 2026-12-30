@@ -433,7 +433,7 @@ func TestHotspotFileIsReplacedAtomicallyAndOnlyTheOwnerCanRead(t *testing.T) {
 
 func TestWithoutAPasswordTheStateSaysSoAndSettingOneLetsItOpen(t *testing.T) {
 	b, _, ev := hotspotBox(t, "")
-	if raw := rawState(t, b); !strings.Contains(raw, `"hotspot":{"enabled":true,"password_set":false}`) {
+	if raw := rawState(t, b); !strings.Contains(raw, `"hotspot":{"available":true,"enabled":true,"password_set":false}`) {
 		t.Fatalf("%s", raw)
 	}
 	advance(b, "10m")

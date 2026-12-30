@@ -102,6 +102,9 @@ type Wifi interface {
 	// returns when the attempt is over or the context ends, with a *JoinError
 	// for the reasons the web UI tells apart.
 	Join(ctx context.Context, name, password string) error
+	// HotspotSupported says whether the radio can open a hotspot at all. If
+	// not, the box never tries and Settings doesn't offer its controls.
+	HotspotSupported() bool
 	// OpenHotspot opens the box's own network, which ends any connection.
 	// The password is that of a WPA2 network; the box never opens one without.
 	OpenHotspot(name, password string) error
@@ -140,6 +143,22 @@ type SimWifi struct {
 	// joinFail is the kind of failure the next logins have, "hang" for one
 	// that never ends by itself, "" for success.
 	joinFail string
+	// noHotspot: the radio can't open a hotspot, like a real one for now.
+	noHotspot bool
+}
+
+// SetHotspotSupported says whether the radio can open a hotspot.
+func (w *SimWifi) SetHotspotSupported(ok bool) {
+	w.mu.Lock()
+	w.noHotspot = !ok
+	w.mu.Unlock()
+	w.notify()
+}
+
+func (w *SimWifi) HotspotSupported() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.noHotspot
 }
 
 // SimRadio is what the simulated radio has been asked to do, for tests.

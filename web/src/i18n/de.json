@@ -135,7 +135,7 @@
   "settings.failed": "Die Box hat das nicht angenommen.",
   "settings.errorTitle": "In der Einstellungsdatei ist ein Fehler",
   "settings.errorHelp": "Die Box nutzt vorerst die letzten funktionierenden Einstellungen und ändert die Datei nicht. Öffne per SSH die Datei settings.json im Datenordner, behebe die oben genannte Stelle und starte die Box neu. Bis dahin lassen sich die Einstellungen hier nicht ändern.",
-  "settings.buttonsHint": "Tasten stehen in der Einstellungsdatei, WLAN wird per SSH geändert.",
+  "settings.buttonsHint": "Tasten stehen in der Einstellungsdatei.",
   "pin.title": "PIN eingeben",
   "pin.text": "Das muss zuerst ein Erwachsener freischalten.",
   "pin.label": "PIN",
