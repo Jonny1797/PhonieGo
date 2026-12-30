@@ -473,7 +473,9 @@ keep_hotspot() {
     local file=$data/hotspot.json enabled=true
     hotspot_password=''
     if [ -f "$file" ]; then
-        hotspot_password=$(sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\([^"\\]*\)".*/\1/p' "$file" | head -n 1)
+        # PhonieGo writes the file as JSON, which escapes ", \, & < and >.
+        hotspot_password=$(sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\(\([^"\\]\|\\.\)*\)".*/\1/p' "$file" | head -n 1 |
+            sed 's/\\\\/\x01/g; s/\\u0026/\&/g; s/\\u003c/</g; s/\\u003e/>/g; s/\\"/"/g; s/\\\//\//g; s/\x01/\\/g')
         ! grep -q '"enabled"[[:space:]]*:[[:space:]]*false' "$file" || enabled=false
     fi
     [ -z "$hotspot_password" ] || return 0

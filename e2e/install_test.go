@@ -665,6 +665,21 @@ func TestInstallKeepsAHotspotThatTheOwnerTurnedOffAndAPasswordSetInTheWebUI(t *t
 	}
 }
 
+func TestInstallKeepsAHotspotPasswordWithCharactersThatTheFileEscapes(t *testing.T) {
+	b, data, _ := hotspotBox(t, "")
+	const own = `Tom&Jerry<3>"x\y`
+	if code, body := newBrowser(t).post(b, "/api/wifi/hotspot", "password", own); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	before := hotspotFile(t, data)
+	if got := keepHotspot(t, data); got != own {
+		t.Fatalf("want %q, got %q", own, got)
+	}
+	if after := hotspotFile(t, data); after != before {
+		t.Fatalf("the file changed:\n%s", after)
+	}
+}
+
 func TestInstallTellsTheHotspotAndWarnsWithoutAWifiCountry(t *testing.T) {
 	noCountry := strings.Replace(stockCmdline, " cfg80211.ieee80211_regdom=DE", "", 1)
 	out := dryRunCmdline(t, stockConfig, noCountry, "--name", "kitchenbox")
