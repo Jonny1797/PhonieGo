@@ -33,6 +33,33 @@ test('the card form changes music, play options and commands', async ({ page, lo
   })
 })
 
+test('choosing music for a card looks like the Music screen and keeps the form', async ({ page, locale }) => {
+  const t = words(locale)
+  await post(box.url, '/dev/register', { id: 'F3', folder: 'Story', name: 'Chooser' })
+  await page.goto(box.url + '/#/cards')
+  await page.getByRole('button', { name: 'Chooser' }).click()
+  await page.getByLabel(t('cards.name')).fill('Kept')
+  await page.getByRole('button', { name: t('cards.chooseMusic') }).click()
+  // The Music screen's tabs and tiles, but nothing that changes the library.
+  await expect(page.getByRole('tab', { name: t('music.albums') })).toBeVisible()
+  await expect(page.getByRole('button', { name: t('music.rescan') })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: t('upload.open') })).toHaveCount(0)
+  await expectFits(page)
+  // Cancelling keeps the card's music and the entries.
+  await page.getByRole('button', { name: t('delete.cancel') }).click()
+  await expect(page.getByLabel(t('cards.name'))).toHaveValue('Kept')
+  await page.getByRole('button', { name: t('cards.chooseMusic') }).click()
+  // Opening a folder shows its songs; a song chooses itself.
+  await page.getByRole('button', { name: t('music.chooseFolder', { name: 'Story' }) }).waitFor()
+  await page.locator('.grid .tile').first().locator('.open').click()
+  await expect(page.getByRole('button', { name: t('music.assignName', { name: 'Song 01' }) })).toHaveCount(0)
+  await page.getByRole('button', { name: /^Song 02/ }).click()
+  await expect(page.getByLabel(t('cards.name'))).toHaveValue('Kept')
+  await page.getByRole('button', { name: t('cards.save') }).click()
+  await expect(page.getByRole('button', { name: 'Kept' })).toBeVisible()
+  expect(await cardOf('F3')).toMatchObject({ name: 'Kept', music: { type: 'song', path: 'Story/02.flac' } })
+})
+
 test('the card form keeps shutdown and music apart', async ({ page, locale }) => {
   const t = words(locale)
   await post(box.url, '/dev/register', { id: 'F2', folder: 'Story', name: 'Apart' })

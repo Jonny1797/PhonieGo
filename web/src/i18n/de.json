@@ -269,5 +269,9 @@
   "wifi.join.error.wrong_password": "Das Passwort für {network} ist falsch.",
   "wifi.join.error.not_found": "Die Box hat {network} nicht gefunden.",
   "wifi.join.error.no_address": "Die Box hat sich bei {network} angemeldet, aber keine Adresse bekommen.",
-  "wifi.join.error.other": "Die Verbindung mit {network} hat nicht geklappt."
+  "wifi.join.error.other": "Die Verbindung mit {network} hat nicht geklappt.",
+  "music.choose": "Wählen",
+  "music.chooseFolder": "Ordner {name} wählen",
+  "music.chooseAlbum": "Album {name} wählen",
+  "music.choosing": "Musik für die Karte wählen"
 }

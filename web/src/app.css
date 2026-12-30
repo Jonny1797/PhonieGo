@@ -89,6 +89,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .tile .name { display: block; margin-top: 6px; font-weight: 600; }
 .tile small { display: block; color: var(--muted); }
 .tile .tileplay { position: absolute; right: 8px; top: calc(100cqw - 48px); width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.tile .tilechoose { position: absolute; right: 8px; top: calc(100cqw - 44px); padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.choosebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
 .here { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
 /* The title shares the first line with the back button only (40 px and the gap). */
 .here h2 { flex: 1 0 calc(100% - 48px); margin: 0; }
@@ -125,9 +127,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .cards .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cards .chosen .cut { flex: 1 1 100%; }
 .cards .check { display: flex; align-items: center; gap: 10px; min-height: 36px; }
-.cards .picks { display: grid; gap: 2px; max-height: 40vh; overflow-y: auto; }
-.cards .picks button { display: grid; width: 100%; padding: 8px 10px; border-radius: 10px; text-align: left; }
-.cards .picks small { color: var(--muted); }
 .cards .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 .cards .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .cards .problem { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }

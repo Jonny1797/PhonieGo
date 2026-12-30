@@ -269,5 +269,9 @@
   "wifi.join.error.wrong_password": "The password for {network} is wrong.",
   "wifi.join.error.not_found": "The box didn't find {network}.",
   "wifi.join.error.no_address": "The box logged in to {network} but got no address from it.",
-  "wifi.join.error.other": "Joining {network} didn't work."
+  "wifi.join.error.other": "Joining {network} didn't work.",
+  "music.choose": "Choose",
+  "music.chooseFolder": "Choose folder {name}",
+  "music.chooseAlbum": "Choose album {name}",
+  "music.choosing": "Choose music for the card"
 }

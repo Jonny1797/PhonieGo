@@ -19,6 +19,10 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 - On a real box, Settings shows, adds, changes and removes the Wi-Fi networks that NetworkManager knows. Their logins are on the data partition (`/data/network`), and the install script moves the existing ones there, including the one from Raspberry Pi Imager. The hotspot isn't available on a real box yet: it never opens and Settings doesn't show its controls. **Breaking:** boxes installed earlier need the install script once more for this, and it removes `phoniego-wifi.timer`: PhonieGo itself tries to reconnect about every minute. The hint in Settings that Wi-Fi is changed over SSH is gone.
 - On a real box, the hotspot works: it has the name of the box, WPA2 on 2.4 GHz and the fixed address `10.42.0.1`, hands out addresses without internet access, and opens only through PhonieGo. Joining a Wi-Fi from it tells a wrong password (reported by wpa_supplicant, not by NetworkManager's `no-secrets` alone), a network that wasn't found and a missing address apart; an attempt waits at most 20 seconds for an address. The install script installs what the hotspot needs, makes a random password of 16 characters and keeps it when run again, prints name, password and address, and warns if no Wi-Fi country is set. The installation guide explains how to connect, including turning off mobile data on phones that otherwise don't open the page. **Breaking:** boxes installed earlier need the install script once more.
 
+### Changed
+
+- "Choose music" in a card's form shows the Music screen (folders and albums with covers, opening them, the same search) instead of plain lists. "Choose" replaces playing, upload, rescan, delete and assign are left out, and the form keeps its entries.
+
 ## [0.1.0] - 2026-12-29
 
 The first release. It is tested on one box: a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT and an MFRC-522 card reader. Early in testing, that box twice didn't come back after a restart until its power was cut, and the cause is unknown ([#59](https://github.com/Jonny1797/PhonieGo/issues/59)).
