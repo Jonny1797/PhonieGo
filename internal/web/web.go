@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -393,6 +394,41 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, "removing the network failed", 500)
 		}
 	})
+	mux.HandleFunc("GET /api/wifi/nearby", func(w http.ResponseWriter, r *http.Request) {
+		list, err := b.WifiNearby()
+		if errors.Is(err, box.ErrNoWifi) {
+			writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		type entry struct {
+			hw.NearbyWifi
+			Secured   bool `json:"secured"`
+			Supported bool `json:"supported"`
+		}
+		out := []entry{}
+		for _, n := range list {
+			out = append(out, entry{n, n.Secured(), n.Supported()})
+		}
+		writeJSON(w, out, err)
+	})
+	// The login is saved, not tried: the answer says so.
+	mux.HandleFunc("POST /api/wifi/save", func(w http.ResponseWriter, r *http.Request) {
+		err := b.WifiSave(r.FormValue("name"), r.FormValue("password"))
+		var bad *box.WifiError
+		switch {
+		case errors.Is(err, box.ErrNoWifi):
+			writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
+		case errors.As(err, &bad):
+			writeError(w, http.StatusBadRequest, bad.Code, 0)
+		case err != nil:
+			log.Printf("wifi: saving a network failed: %v", err)
+			http.Error(w, "saving the network failed", 500)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"tried":false}` + "\n"))
+		}
+	})
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="phoniego.log"`)
@@ -507,6 +543,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		// Sets what the simulated radio knows: known ("name" or
 		// "name=password", separated by commas), nearby, drop and busy. Only
 		// the fields that are present change.
+		mux.HandleFunc("GET /dev/wifi", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, wifi.Entries(), nil)
+		})
 		mux.HandleFunc("POST /dev/wifi", func(w http.ResponseWriter, r *http.Request) {
 			list := func(v string) []string {
 				if v == "" {

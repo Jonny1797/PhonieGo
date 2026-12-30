@@ -37,6 +37,8 @@ var protectedPaths = map[string]bool{
 	"GET /api/log":              true,
 	"GET /api/wifi/known":       true,
 	"POST /api/wifi/forget":     true,
+	"GET /api/wifi/nearby":      true,
+	"POST /api/wifi/save":       true,
 	"POST /api/pin/set":         true,
 	"POST /api/pin/remove":      true,
 	"POST /api/update/check":    true,

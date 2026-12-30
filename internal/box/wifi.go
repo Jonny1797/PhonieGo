@@ -3,6 +3,8 @@ package box
 import (
 	"errors"
 	"log"
+	"slices"
+	"strings"
 
 	"github.com/Jonny1797/PhonieGo/internal/hw"
 )
@@ -36,6 +38,74 @@ func (b *Box) WifiForget(name string) error {
 		return ErrNoWifi
 	}
 	err := b.cfg.Wifi.Forget(name)
+	b.WifiRefresh()
+	return err
+}
+
+// WifiError is a login that can't be saved. Code is what the web UI shows:
+// name_required, name_too_long, password_required, password_too_short,
+// password_too_long or unsupported_network.
+type WifiError struct{ Code string }
+
+func (e *WifiError) Error() string { return "wifi: " + e.Code }
+
+// WifiNearby lists the networks in range, each name once with its strongest
+// signal, strongest first. Call it outside Do.
+func (b *Box) WifiNearby() ([]hw.NearbyWifi, error) {
+	if b.cfg.Wifi == nil {
+		return nil, ErrNoWifi
+	}
+	all, err := b.cfg.Wifi.Nearby()
+	if err != nil {
+		return nil, err
+	}
+	var list []hw.NearbyWifi
+	for _, n := range all {
+		if n.Name == "" {
+			continue // hidden networks announce no name
+		}
+		if i := slices.IndexFunc(list, func(o hw.NearbyWifi) bool { return o.Name == n.Name }); i >= 0 {
+			if n.Signal > list[i].Signal {
+				list[i] = n
+			}
+			continue
+		}
+		list = append(list, n)
+	}
+	slices.SortStableFunc(list, func(a, c hw.NearbyWifi) int { return c.Signal - a.Signal })
+	if list == nil {
+		list = []hw.NearbyWifi{}
+	}
+	return list, nil
+}
+
+// WifiSave stores the login of a network without trying it, so the current
+// connection stays. An empty password is an open network. Call it outside Do.
+func (b *Box) WifiSave(name, password string) error {
+	if b.cfg.Wifi == nil {
+		return ErrNoWifi
+	}
+	switch {
+	case strings.TrimSpace(name) == "":
+		return &WifiError{"name_required"}
+	case len(name) > 32: // the longest name a network can have
+		return &WifiError{"name_too_long"}
+	case password != "" && len(password) < 8:
+		return &WifiError{"password_too_short"}
+	case len(password) > 63:
+		return &WifiError{"password_too_long"}
+	}
+	if nearby, err := b.WifiNearby(); err == nil {
+		if i := slices.IndexFunc(nearby, func(n hw.NearbyWifi) bool { return n.Name == name }); i >= 0 {
+			switch n := nearby[i]; {
+			case !n.Supported():
+				return &WifiError{"unsupported_network"}
+			case n.Secured() && password == "":
+				return &WifiError{"password_required"}
+			}
+		}
+	}
+	err := b.cfg.Wifi.Save(name, password)
 	b.WifiRefresh()
 	return err
 }

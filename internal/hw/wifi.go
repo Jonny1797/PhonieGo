@@ -1,7 +1,11 @@
 package hw
 
 import (
+	"encoding/json"
+	"log"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -27,6 +31,32 @@ type KnownWifi struct {
 	InUse bool   `json:"in_use"`
 }
 
+// Kinds of protection of a Wi-Fi network. Only the first three can be joined.
+const (
+	SecurityOpen = "open"
+	SecurityWPA2 = "wpa2"
+	SecurityWPA3 = "wpa3"
+)
+
+// NearbyWifi is a network in range. The radio may report a network several
+// times, once for each access point.
+type NearbyWifi struct {
+	Name string `json:"name"`
+	// Signal is the strength from 0 to 100.
+	Signal int `json:"signal"`
+	// Security is one of the Security constants, or another kind such as "wep"
+	// or "enterprise" that can't be joined.
+	Security string `json:"security"`
+}
+
+// Secured says whether the network needs a password.
+func (n NearbyWifi) Secured() bool { return n.Security != SecurityOpen }
+
+// Supported says whether the box can join the network: open, WPA2 or WPA3.
+func (n NearbyWifi) Supported() bool {
+	return n.Security == SecurityOpen || n.Security == SecurityWPA2 || n.Security == SecurityWPA3
+}
+
 // Wifi is the Wi-Fi radio. Its calls may be slow: callers never make the
 // box's event goroutine wait for them.
 type Wifi interface {
@@ -36,6 +66,12 @@ type Wifi interface {
 	Known() ([]KnownWifi, error)
 	// Forget removes a known network, which disconnects it if it is in use.
 	Forget(name string) error
+	// Nearby lists the networks in range, possibly with a name several times.
+	Nearby() ([]NearbyWifi, error)
+	// Save stores the login of a network, replacing that of a known network of
+	// the same name. An empty password is an open network. It doesn't try the
+	// login and doesn't touch the current connection.
+	Save(name, password string) error
 	// Changes delivers a value whenever the connection or the known networks
 	// may have changed on their own.
 	Changes() <-chan struct{}
@@ -50,22 +86,61 @@ type SimWifi struct {
 	// known are the names in the order they were set; passwords go with them.
 	known     []string
 	passwords map[string]string
-	nearby    []string
+	nearby    []NearbyWifi
+	path      string
 	dropped   bool
 	busy      bool
 	current   string
 	changes   chan struct{}
 }
 
-func NewSimWifi() *SimWifi {
-	w := &SimWifi{passwords: map[string]string{}, changes: make(chan struct{}, 1)}
+// NewSimWifi makes a simulated radio. With a path, its known networks are kept
+// in that file, so they survive a restart; a real radio keeps them in its own
+// storage.
+func NewSimWifi(path string) *SimWifi {
+	w := &SimWifi{passwords: map[string]string{}, changes: make(chan struct{}, 1), path: path}
 	w.cond = sync.NewCond(&w.mu)
+	if path != "" {
+		if b, err := os.ReadFile(path); err == nil {
+			var entries []string
+			if err := json.Unmarshal(b, &entries); err != nil {
+				log.Printf("wifi: ignoring %s: %v", path, err)
+			}
+			w.setKnown(entries)
+		}
+	}
 	return w
 }
 
-// SetKnown replaces the known networks. An entry is "name" or "name=password".
-func (w *SimWifi) SetKnown(entries []string) {
+// Known networks as "name=password", in order, for the developer page.
+func (w *SimWifi) Entries() []string {
 	w.mu.Lock()
+	defer w.mu.Unlock()
+	entries := []string{}
+	for _, n := range w.known {
+		entries = append(entries, n+"="+w.passwords[n])
+	}
+	return entries
+}
+
+// store writes the known networks. Call with the lock held.
+func (w *SimWifi) store() error {
+	if w.path == "" {
+		return nil
+	}
+	entries := []string{}
+	for _, n := range w.known {
+		entries = append(entries, n+"="+w.passwords[n])
+	}
+	b, _ := json.Marshal(entries)
+	tmp := w.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, w.path)
+}
+
+func (w *SimWifi) setKnown(entries []string) {
 	w.known, w.passwords = nil, map[string]string{}
 	for _, e := range entries {
 		name, pw, _ := strings.Cut(e, "=")
@@ -74,15 +149,36 @@ func (w *SimWifi) SetKnown(entries []string) {
 			w.passwords[name] = pw
 		}
 	}
+}
+
+// SetKnown replaces the known networks. An entry is "name" or "name=password".
+func (w *SimWifi) SetKnown(entries []string) {
+	w.mu.Lock()
+	w.setKnown(entries)
+	w.store()
 	w.settle()
 	w.mu.Unlock()
 	w.notify()
 }
 
-// SetNearby replaces the networks that are in range.
-func (w *SimWifi) SetNearby(names []string) {
+// SetNearby replaces the networks that are in range. An entry is "name" or
+// "name|signal|security" (default 70 and wpa2).
+func (w *SimWifi) SetNearby(entries []string) {
 	w.mu.Lock()
-	w.nearby = slices.Clone(names)
+	w.nearby = nil
+	for _, e := range entries {
+		f := strings.Split(e, "|")
+		n := NearbyWifi{Name: f[0], Signal: 70, Security: SecurityWPA2}
+		if len(f) > 1 {
+			if v, err := strconv.Atoi(f[1]); err == nil {
+				n.Signal = v
+			}
+		}
+		if len(f) > 2 {
+			n.Security = f[2]
+		}
+		w.nearby = append(w.nearby, n)
+	}
 	w.settle()
 	w.mu.Unlock()
 	w.notify()
@@ -109,7 +205,7 @@ func (w *SimWifi) SetBusy(busy bool) {
 // settle picks the network in use: the current one while it still can be, else
 // the first known one nearby. Call with the lock held.
 func (w *SimWifi) settle() {
-	usable := func(n string) bool { return !w.dropped && slices.Contains(w.known, n) && slices.Contains(w.nearby, n) }
+	usable := func(n string) bool { return !w.dropped && slices.Contains(w.known, n) && w.isNearby(n) }
 	if usable(w.current) {
 		return
 	}
@@ -120,6 +216,10 @@ func (w *SimWifi) settle() {
 			return
 		}
 	}
+}
+
+func (w *SimWifi) isNearby(name string) bool {
+	return slices.ContainsFunc(w.nearby, func(n NearbyWifi) bool { return n.Name == name })
 }
 
 func (w *SimWifi) notify() {
@@ -163,8 +263,30 @@ func (w *SimWifi) Forget(name string) error {
 	w.wait()
 	w.known = slices.DeleteFunc(w.known, func(n string) bool { return n == name })
 	delete(w.passwords, name)
+	err := w.store()
 	w.settle()
 	w.mu.Unlock()
 	w.notify()
-	return nil
+	return err
+}
+
+func (w *SimWifi) Nearby() ([]NearbyWifi, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wait()
+	return slices.Clone(w.nearby), nil
+}
+
+func (w *SimWifi) Save(name, password string) error {
+	w.mu.Lock()
+	w.wait()
+	if !slices.Contains(w.known, name) {
+		w.known = append(w.known, name)
+	}
+	w.passwords[name] = password
+	err := w.store()
+	w.settle()
+	w.mu.Unlock()
+	w.notify()
+	return err
 }

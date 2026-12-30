@@ -181,7 +181,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	} else {
 		simReader, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
 		reader, clock = simReader, simClock
-		simWifi = hw.NewSimWifi()
+		simWifi = hw.NewSimWifi(filepath.Join(o.DataDir, "wifi-simulated.json"))
 		wifi = simWifi
 	}
 	if o.GPIO != "" {

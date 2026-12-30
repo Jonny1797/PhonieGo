@@ -69,5 +69,5 @@ The state of a box on which nothing is playing, nobody is using a card, button o
 _Avoid_: Inactive, standby
 
 **Known Wi-Fi**:
-A Wi-Fi network that the box has a login for and joins by itself when it is nearby. Adults see the known networks in the settings and can remove them.
+A Wi-Fi network that the box has a login for and joins by itself when it is nearby. Adults see the known networks in the settings, add them (the box saves the login without trying it while it is connected) and remove them.
 _Avoid_: Saved network, remembered Wi-Fi, profile

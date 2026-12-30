@@ -12,6 +12,7 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 ### Added
 
 - Settings shows which Wi-Fi the box is connected to and which networks it knows, and can remove a known network. Removing the one in use asks first. This works only with a simulated radio for now: a real box says that Wi-Fi can't be managed.
+- Settings can add a Wi-Fi while the box is connected, from the networks nearby or by typing its name (also hidden ones), and change the password of a known network. The box saves the login without trying it and keeps its connection. The password can be shown while typing; stored passwords are never shown. Also simulated only for now.
 
 ## [0.1.0] - 2026-12-29
 

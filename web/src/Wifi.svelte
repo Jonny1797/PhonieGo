@@ -31,6 +31,75 @@
     load()
   })
 
+  type Nearby = { name: string; signal: number; security: string; secured: boolean; supported: boolean }
+
+  /** The form to add a network or to replace a known network's password. */
+  let adding = $state(false)
+  let nearby = $state<Nearby[]>([])
+  let name = $state('')
+  /** True for a known network whose password is replaced: its name can't change. */
+  let replacing = $state(false)
+  let password = $state('')
+  let visible = $state(false)
+  let saving = $state(false)
+  let refused = $state<string | null>(null)
+  /** The network that was saved without being tried. */
+  let saved = $state<string | null>(null)
+
+  const chosen = $derived(nearby.find((n) => n.name === name))
+  const needsPassword = $derived(chosen ? chosen.secured : replacing || password !== '')
+
+  function reason(code: string) {
+    switch (code) {
+      case 'name_required': return t('wifi.refused.name_required')
+      case 'name_too_long': return t('wifi.refused.name_too_long')
+      case 'password_required': return t('wifi.refused.password_required')
+      case 'password_too_short': return t('wifi.refused.password_too_short')
+      case 'password_too_long': return t('wifi.refused.password_too_long')
+      case 'unsupported_network': return t('wifi.refused.unsupported_network')
+      case 'wifi_unmanageable': return t('wifi.refused.wifi_unmanageable')
+      default: return t('wifi.refused.failed')
+    }
+  }
+
+  async function openForm(known?: string) {
+    adding = true
+    replacing = !!known
+    name = known ?? ''
+    password = ''
+    visible = false
+    refused = null
+    saved = null
+    nearby = []
+    if (known) return
+    try {
+      const r = await fetch('api/wifi/nearby', { cache: 'no-store' })
+      if (r.ok) nearby = await r.json()
+    } catch {
+      /* the name can still be typed */
+    }
+  }
+
+  async function save() {
+    saving = true
+    refused = null
+    try {
+      const r = await fetch('api/wifi/save', { method: 'POST', body: new URLSearchParams({ name, password }) })
+      if (r.ok) {
+        saved = name
+        adding = false
+        failed = false
+        await load()
+      } else {
+        const body = await r.json().catch(() => ({}))
+        refused = body.error ?? 'failed'
+      }
+    } catch {
+      refused = 'failed'
+    }
+    saving = false
+  }
+
   async function remove(name: string) {
     confirming = null
     try {
@@ -61,12 +130,55 @@
           {#each known as n (n.name)}
             <li>
               <span class="name">{n.name}{#if n.in_use} <em>({t('wifi.inUse')})</em>{/if}</span>
+              <button type="button" class="btn" aria-label={t('wifi.change', { network: n.name })}
+                onclick={() => openForm(n.name)}>{t('wifi.changeButton')}</button>
               <button type="button" class="btn" aria-label={t('wifi.remove', { network: n.name })}
                 onclick={() => (n.in_use ? (confirming = n.name) : remove(n.name))}>{t('wifi.removeConfirm')}</button>
             </li>
           {/each}
         </ul>
       {/if}
+      {#if !adding}
+        <button type="button" class="btn" onclick={() => openForm()}>{t('wifi.add')}</button>
+      {/if}
+    {/if}
+    {#if saved}<p role="status">{t('wifi.saved', { network: saved })}</p>{/if}
+    {#if adding}
+      <form class="add" onsubmit={(e) => { e.preventDefault(); save() }}>
+        <strong>{replacing ? t('wifi.change', { network: name }) : t('wifi.add')}</strong>
+        {#if !replacing}
+          {#if nearby.length > 0}
+            <fieldset>
+              <legend>{t('wifi.nearby')}</legend>
+              {#each nearby as n (n.name)}
+                <label class="choice">
+                  <input type="radio" name="network" value={n.name} disabled={!n.supported} bind:group={name} />
+                  <span class="name">{n.name}</span>
+                  <small>{t('wifi.signal', { percent: String(n.signal) })}, {n.secured ? t('wifi.secured') : t('wifi.open')}</small>
+                  {#if !n.supported}<small>{t('wifi.unsupported')}</small>{/if}
+                </label>
+              {/each}
+            </fieldset>
+          {/if}
+          <label class="field">
+            <span>{t('wifi.name')}</span>
+            <input type="text" bind:value={name} maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <small>{t('wifi.nameHint')}</small>
+          </label>
+        {/if}
+        <label class="field">
+          <span>{t('wifi.password')}</span>
+          <input type={visible ? 'text' : 'password'} bind:value={password} maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <small>{needsPassword ? t('wifi.passwordHint') : t('wifi.passwordOpen')}</small>
+        </label>
+        <label class="check"><input type="checkbox" bind:checked={visible} /> {t('wifi.show')}</label>
+        {#if refused}<p class="problem" role="alert">{reason(refused)}</p>{/if}
+        <small>{t('wifi.notTried')}</small>
+        <div class="actions">
+          <button type="button" class="btn" onclick={() => (adding = false)}>{t('settings.cancel')}</button>
+          <button type="submit" class="btn primary" disabled={saving || name === ''}>{t('wifi.save')}</button>
+        </div>
+      </form>
     {/if}
     {#if confirming}
       <div class="sheet" role="alertdialog" aria-label={t('wifi.removeQuestion', { network: confirming })}>
