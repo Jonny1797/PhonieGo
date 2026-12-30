@@ -32,6 +32,10 @@ _Avoid_: Action, function
 Choosing music in the web UI and then placing a card to give it that assignment. The box waits for the card for 60 seconds, and the card doesn't play meanwhile.
 _Avoid_: Registering (what happens to the card), pairing, linking
 
+**Checking**:
+Placing cards to see their assignments in the web UI without running them.
+_Avoid_: Test mode, preview, dry run
+
 **Broken card**:
 A registered card whose assigned music no longer exists on the box.
 _Avoid_: Invalid card, unknown card (a card that isn't registered)
