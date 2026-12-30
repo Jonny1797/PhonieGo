@@ -116,8 +116,8 @@ func TestRealRadioListsAddsChangesAndRemovesNetworksWithoutPasswordsInArguments(
 	if !first.Wifi.Manageable || first.Wifi.Network != "Home" {
 		t.Fatalf("%+v", first.Wifi)
 	}
-	if first.Wifi.Hotspot.Available {
-		t.Fatalf("the real radio can't open a hotspot yet: %+v", first.Wifi.Hotspot)
+	if !first.Wifi.Hotspot.Available {
+		t.Fatalf("the real radio opens a hotspot: %+v", first.Wifi.Hotspot)
 	}
 
 	br := newBrowser(t)

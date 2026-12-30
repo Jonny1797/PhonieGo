@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Jonny1797/PhonieGo/internal/store"
@@ -29,8 +30,11 @@ import (
 // a program. Everything else goes through nmcli, which asks NetworkManager.
 //
 // Nothing here waits for NetworkManager to exist: a call fails if it isn't
-// running, and the next one may work. The hotspot and joining from it aren't
-// supported yet.
+// running, and the next one may work.
+//
+// The hotspot is a login of its own in Dir, which never starts by itself
+// (autoconnect=false): only OpenHotspot brings it up, and CloseHotspot takes
+// it, and the password in it, away again.
 type NMWifi struct {
 	// Dir is the folder of the logins, as NetworkManager's keyfile path.
 	Dir string
@@ -38,10 +42,18 @@ type NMWifi struct {
 	Nmcli string
 	// Timeout is how long a connection attempt may take, 45 s if zero.
 	Timeout time.Duration
+	// Iw and Journalctl are the programs to run, "iw" and "journalctl" if empty.
+	Iw, Journalctl string
+	// StationPoll is how often the devices in an open hotspot are counted,
+	// 5 s if zero.
+	StationPoll time.Duration
 
 	// mu keeps changes to the logins apart.
 	mu      sync.Mutex
 	changes chan struct{}
+	// hotspotUp says that the hotspot is open, so that its devices are
+	// counted: they come and go without NetworkManager reporting it.
+	hotspotUp atomic.Bool
 }
 
 // NewNMWifi makes the radio. Its Changes come from "nmcli monitor" for as long
@@ -49,7 +61,36 @@ type NMWifi struct {
 func NewNMWifi(ctx context.Context, dir string) *NMWifi {
 	w := &NMWifi{Dir: dir, changes: make(chan struct{}, 1)}
 	go w.watch(ctx)
+	go w.pollStations(ctx)
 	return w
+}
+
+// pollStations reports a change every few seconds while the hotspot is open:
+// nothing else tells that a phone has joined or left.
+func (w *NMWifi) pollStations(ctx context.Context) {
+	every := w.StationPoll
+	if every == 0 {
+		every = 5 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if w.hotspotUp.Load() {
+				w.notify()
+			}
+		}
+	}
+}
+
+func (w *NMWifi) tool(set, def string) string {
+	if set != "" {
+		return set
+	}
+	return def
 }
 
 func (w *NMWifi) program() string {
@@ -225,8 +266,14 @@ func (w *NMWifi) Status() (WifiStatus, error) {
 			continue
 		}
 		if f[2] != "connected" {
+			w.hotspotUp.Store(false)
 			return WifiStatus{Connection: WifiNone}, nil
 		}
+		if f[3] == hotspotID {
+			w.hotspotUp.Store(true)
+			return WifiStatus{Connection: WifiHotspot, Network: w.hotspotName(), Devices: w.stations(f[0])}, nil
+		}
+		w.hotspotUp.Store(false)
 		return WifiStatus{Connection: WifiConnected, Network: w.networkOf(f[3])}, nil
 	}
 	return WifiStatus{Connection: WifiNone}, nil
@@ -333,19 +380,25 @@ func nmSecurity(s string) string {
 // Save writes the login, replacing that of a known network of the same name,
 // and tells NetworkManager to read the folder again.
 func (w *NMWifi) Save(name, password string) error {
-	if name == "" || strings.ContainsAny(name, "\x00\r\n") || strings.ContainsAny(password, "\x00\r\n") {
-		return errors.New("wifi: the name can't be stored")
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	_, err := w.save(name, password)
+	return err
+}
+
+// save is Save with mu held. It returns the file it wrote.
+func (w *NMWifi) save(name, password string) (path string, err error) {
+	if name == "" || strings.ContainsAny(name, "\x00\r\n") || strings.ContainsAny(password, "\x00\r\n") {
+		return "", errors.New("wifi: the name can't be stored")
+	}
 	if err := os.MkdirAll(w.Dir, 0o700); err != nil {
-		return err
+		return "", err
 	}
 	ls, err := w.logins()
 	if err != nil {
-		return err
+		return "", err
 	}
-	var path, uuid string
+	var uuid string
 	for _, l := range ls {
 		if l.ssid == name {
 			path, uuid = l.path, l.uuid
@@ -353,12 +406,10 @@ func (w *NMWifi) Save(name, password string) error {
 		}
 	}
 	if path == "" {
-		var raw [16]byte
-		if _, err := rand.Read(raw[:]); err != nil {
-			return err
+		var err error
+		if uuid, err = newUUID(); err != nil {
+			return "", err
 		}
-		raw[6], raw[8] = raw[6]&0x0f|0x40, raw[8]&0x3f|0x80
-		uuid = fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:])
 		path = filepath.Join(w.Dir, uuid+".nmconnection")
 	}
 
@@ -389,16 +440,30 @@ func (w *NMWifi) Save(name, password string) error {
 	// NetworkManager alone waits 45 s for an address: an attempt is over sooner.
 	b.WriteString("\n[ipv4]\nmethod=auto\ndhcp-timeout=20\n\n[ipv6]\nmethod=auto\n")
 	if err := store.WriteFileAtomicPerm(path, []byte(b.String()), 0o600); err != nil {
-		return err
+		return "", err
 	}
-	// If NetworkManager isn't running, it reads the file when it starts.
-	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+	w.reload()
+	return path, nil
+}
+
+// reload tells NetworkManager to read the logins again. If it isn't running,
+// it reads them when it starts.
+func (w *NMWifi) reload() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := w.run(ctx, "connection", "reload"); err != nil {
 		log.Printf("wifi: %v", err)
 	}
 	w.notify()
-	return nil
+}
+
+func newUUID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	raw[6], raw[8] = raw[6]&0x0f|0x40, raw[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:]), nil
 }
 
 // Connect searches, then tries the known networks in range, those with the
@@ -442,14 +507,177 @@ func (w *NMWifi) isHidden(l login) bool {
 	return err == nil && bytes.Contains(data, []byte("\nhidden=true"))
 }
 
-var errNoHotspot = errors.New("wifi: the hotspot isn't supported on this radio yet")
+// hotspotID is the name of the hotspot's login, and hotspotFile its file in Dir.
+// A login that is a hotspot isn't a known network: logins leaves out what
+// isn't in infrastructure mode.
+const (
+	hotspotID   = "phoniego-hotspot"
+	hotspotUUID = "6f1c3a52-9d0e-4b7a-8c15-5a0e7d2b9f43"
+	hotspotFile = "phoniego-hotspot.nmconnection"
+)
 
-func (w *NMWifi) HotspotSupported() bool { return false }
+func (w *NMWifi) HotspotSupported() bool { return true }
 
-func (w *NMWifi) Join(ctx context.Context, name, password string) error {
-	return &JoinError{JoinOther}
+func (w *NMWifi) hotspotPath() string { return filepath.Join(w.Dir, hotspotFile) }
+
+// hotspotName is the name of the hotspot's network, from its login.
+func (w *NMWifi) hotspotName() string {
+	return keyfileUnescape(keyfileValue(w.hotspotPath(), "ssid"))
 }
 
-func (w *NMWifi) OpenHotspot(name, password string) error { return errNoHotspot }
+// OpenHotspot writes the login of the hotspot, WPA2 on 2.4 GHz with the fixed
+// address 10.42.0.1, which NetworkManager's "shared" method serves to the
+// phones (DHCP and DNS) without passing them on to any network, and brings it
+// up. It is written by us, like all logins, to keep the password out of the
+// arguments of a program.
+func (w *NMWifi) OpenHotspot(name, password string) error {
+	if name == "" || len(name) > 32 || password == "" || strings.ContainsAny(name+password, "\x00\r\n") {
+		return errors.New("wifi: the hotspot can't be opened with this name or password")
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := os.MkdirAll(w.Dir, 0o700); err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[connection]\nid=%s\nuuid=%s\ntype=wifi\nautoconnect=false\n\n", hotspotID, hotspotUUID)
+	fmt.Fprintf(&b, "[wifi]\nmode=ap\nssid=%s\nband=bg\n\n", keyfileEscape(name))
+	fmt.Fprintf(&b, "[wifi-security]\nkey-mgmt=wpa-psk\nproto=rsn;\npairwise=ccmp;\ngroup=ccmp;\npsk=%s\n\n", keyfileEscape(password))
+	b.WriteString("[ipv4]\nmethod=shared\naddress1=10.42.0.1/24\n\n[ipv6]\nmethod=disabled\n")
+	if err := store.WriteFileAtomicPerm(w.hotspotPath(), []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	w.reload()
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	if _, err := w.run(ctx, "-w", "30", "connection", "up", "uuid", hotspotUUID); err != nil {
+		os.Remove(w.hotspotPath())
+		w.reload()
+		return err
+	}
+	w.hotspotUp.Store(true)
+	w.notify()
+	return nil
+}
 
-func (w *NMWifi) CloseHotspot() error { return errNoHotspot }
+// CloseHotspot takes the hotspot down and removes its login, and with it the
+// password.
+func (w *NMWifi) CloseHotspot() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := w.run(ctx, "connection", "down", "uuid", hotspotUUID)
+	if rerr := os.Remove(w.hotspotPath()); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+		return rerr
+	}
+	w.hotspotUp.Store(false)
+	w.reload()
+	return err
+}
+
+// stations counts the devices in the hotspot on the interface. If that can't
+// be told, one is assumed: the hotspot stays open rather than closing under a
+// phone.
+func (w *NMWifi) stations(dev string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, w.tool(w.Iw, "iw"), "dev", dev, "station", "dump").Output()
+	if err != nil {
+		log.Printf("wifi: counting the devices in the hotspot: %v", err)
+		return 1
+	}
+	n := 0
+	for _, l := range lines(string(out)) {
+		if strings.HasPrefix(l, "Station ") {
+			n++
+		}
+	}
+	return n
+}
+
+// Join logs in to the network with a login that is stored first, and removed
+// again (or put back as it was) if the attempt fails. The password is only
+// ever in the login file.
+func (w *NMWifi) Join(ctx context.Context, name, password string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	// Search first, so that a network in range isn't taken for a hidden one.
+	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	w.scan(sctx, "yes")
+	cancel()
+
+	var old []byte
+	ls, _ := w.logins()
+	for _, l := range ls {
+		if l.ssid == name {
+			old, _ = os.ReadFile(l.path)
+		}
+	}
+	started := time.Now()
+	path, err := w.save(name, password)
+	if err != nil {
+		return &JoinError{JoinOther}
+	}
+	timeout := w.Timeout
+	if timeout == 0 {
+		timeout = 40 * time.Second
+	}
+	_, err = w.run(ctx, "-w", strconv.Itoa(int(timeout.Seconds())), "connection", "up", "uuid", keyfileValue(path, "uuid"))
+	if err == nil {
+		w.notify()
+		return nil
+	}
+	kind := w.joinFailure(ctx, err, started)
+	// A failed login stores nothing, and leaves the login of a known network.
+	if old != nil {
+		store.WriteFileAtomicPerm(path, old, 0o600)
+	} else {
+		os.Remove(path)
+	}
+	w.reload()
+	log.Printf("wifi: joining a network failed: %s", kind)
+	return &JoinError{kind}
+}
+
+// keyfileValue is the first value of the key in a login, "" if there is none.
+func keyfileValue(path, key string) string {
+	data, _ := os.ReadFile(path)
+	for _, line := range strings.Split(string(data), "\n") {
+		if v, ok := strings.CutPrefix(line, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// joinFailure tells why nmcli failed, from NetworkManager's reason in its
+// message. "No secrets" alone isn't a wrong password: a router that refuses the
+// association gives it too. wpa_supplicant says WRONG_KEY only for a password
+// that is wrong.
+func (w *NMWifi) joinFailure(ctx context.Context, err error, since time.Time) string {
+	if ctx.Err() != nil {
+		return JoinOther
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "could not be found") || strings.Contains(msg, "ssid-not-found"):
+		return JoinNotFound
+	case strings.Contains(msg, "ip configuration could not be reserved") || strings.Contains(msg, "ip-config-unavailable"):
+		return JoinNoAddress
+	}
+	if w.wrongKeySince(since) {
+		return JoinWrongPassword
+	}
+	return JoinOther
+}
+
+// wrongKeySince asks the system log whether wpa_supplicant has reported a wrong
+// key since the time.
+func (w *NMWifi) wrongKeySince(since time.Time) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, w.tool(w.Journalctl, "journalctl"), "-u", "wpa_supplicant", "-o", "cat", "--no-pager",
+		"--since", "@"+strconv.FormatInt(since.Unix(), 10)).Output()
+	return err == nil && bytes.Contains(out, []byte("reason=WRONG_KEY"))
+}

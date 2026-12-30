@@ -603,3 +603,90 @@ func TestInstallKeepsTheNetplanFileIfItsLoginCannotBeMoved(t *testing.T) {
 		t.Errorf("the owner should be told: %q", stderr)
 	}
 }
+
+// hotspotBoxFiles runs keep_hotspot of the install script on a temporary data
+// folder and returns the password it chose.
+func keepHotspot(t *testing.T, data string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	script := `source ../install/install.sh
+data=` + data + ` tmp=` + tmp + `
+keep_hotspot
+printf '%s' "$hotspot_password"`
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PHONIEGO_LIB=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func TestInstallMakesARandomHotspotPasswordWithoutConfusingCharactersAndKeepsIt(t *testing.T) {
+	data := t.TempDir()
+	first := keepHotspot(t, data)
+	if len(first) < 12 || strings.Trim(first, "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789") != "" {
+		t.Fatalf("a password of at least 12 characters without 0 O o 1 l I: %q", first)
+	}
+	file := filepath.Join(data, "hotspot.json")
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("only root reads the password: %v %v", info, err)
+	}
+	content, _ := os.ReadFile(file)
+	if !strings.Contains(string(content), `"password": "`+first+`"`) || !strings.Contains(string(content), `"version": 1`) || !strings.Contains(string(content), `"enabled": true`) {
+		t.Fatalf("%s", content)
+	}
+	if second := keepHotspot(t, data); second != first {
+		t.Fatalf("running again changed the password: %q, then %q", first, second)
+	}
+	if again, _ := os.ReadFile(file); string(again) != string(content) {
+		t.Fatalf("the file changed:\n%s", again)
+	}
+	if other := keepHotspot(t, t.TempDir()); other == first {
+		t.Fatal("each box has a password of its own")
+	}
+}
+
+func TestInstallKeepsAHotspotThatTheOwnerTurnedOffAndAPasswordSetInTheWebUI(t *testing.T) {
+	data := t.TempDir()
+	file := filepath.Join(data, "hotspot.json")
+	writeFile(t, file, "{\n  \"version\": 1,\n  \"enabled\": false,\n  \"password\": \"My own secret\"\n}\n", 0o600)
+	if got := keepHotspot(t, data); got != "My own secret" {
+		t.Fatalf("%q", got)
+	}
+	// Turned off in the web UI without a password: it gets one, and stays off.
+	file2 := filepath.Join(t.TempDir(), "hotspot.json")
+	writeFile(t, file2, "{\"version\":1,\"enabled\":false}", 0o600)
+	pw := keepHotspot(t, filepath.Dir(file2))
+	content, _ := os.ReadFile(file2)
+	if !strings.Contains(string(content), `"enabled": false`) || !strings.Contains(string(content), pw) {
+		t.Fatalf("%s", content)
+	}
+}
+
+func TestInstallTellsTheHotspotAndWarnsWithoutAWifiCountry(t *testing.T) {
+	noCountry := strings.Replace(stockCmdline, " cfg80211.ieee80211_regdom=DE", "", 1)
+	out := dryRunCmdline(t, stockConfig, noCountry, "--name", "kitchenbox")
+	for _, want := range []string{"hotspot: name kitchenbox", "10.42.0.1", "no Wi-Fi country", "raspi-config nonint do_wifi_country"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	withCountry := dryRunCmdline(t, stockConfig, stockCmdline)
+	if strings.Contains(withCountry, "no Wi-Fi country") {
+		t.Errorf("a country is set:\n%s", withCountry)
+	}
+}
+
+func TestInstallLeavesTheFinalMessageWithNameAndPasswordOfTheHotspot(t *testing.T) {
+	script, err := os.ReadFile("../install/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`Hotspot name:     $name`, `Hotspot password: $hotspot_password`, `http://$hotspot_address`, "dnsmasq-base", "wpasupplicant", "iw"} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}

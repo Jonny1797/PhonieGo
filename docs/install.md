@@ -178,6 +178,17 @@ The logins are files in `/data/network` (`*.nmconnection`, readable by root only
 
 **A box installed before this feature** doesn't get it from `phoniego update`, which only replaces PhonieGo and MPD. Run the install script once more (with the same options as before) and restart: until then, Settings says that Wi-Fi can't be managed.
 
+### The hotspot
+
+A box that finds no known Wi-Fi opens its own network, the **hotspot**, so you can reach the web UI and choose a Wi-Fi for the box. It opens 1 minute after the start without a connection (5 minutes after losing one), and closes after 10 minutes without a device. Only PhonieGo opens it; the system never does by itself.
+
+- **Name and password.** The name is the box's name. The install script makes a random password of 16 characters (without easily confused ones such as `0`, `O`, `1`, `l`) and prints name, password and address at its end. It keeps the password when you run it again. To look it up later: `sudo cat /data/hotspot.json` (root only). Settings can change it, and turn the hotspot off.
+- **Connecting.** Join the network with a phone (WPA2, 2.4 GHz), then open `http://<box name>.local`, or `http://10.42.0.1`, the fixed address. The hotspot gives the phone an address but no internet access.
+- **Mobile data.** Some phones, such as the tested Android phone, keep using mobile data for web pages while the Wi-Fi has no internet, so neither address opens. Turn mobile data off on the phone and try again. iPhones didn't need this.
+- **Joining a Wi-Fi.** In Settings, choose the network (the list is from just before the hotspot opened and may be out of date, or type the name) and enter its password. The box closes the hotspot, tries for at most 45 seconds and opens it again if that fails, saying whether the password was wrong, the network wasn't found, no address was given or something else went wrong. On success the page reconnects by itself once the phone is back in the same network.
+- **Wi-Fi country.** The install script warns if no country is set (`cfg80211.ieee80211_regdom=` in `/boot/firmware/cmdline.txt`, which Raspberry Pi Imager sets) and goes on. Set it with `sudo raspi-config nonint do_wifi_country DE` (your country's code) and restart.
+- **No internet needed.** The script installs `network-manager`, `dnsmasq-base`, `nftables`, `wpasupplicant`, `iw` and `avahi-daemon`, so the hotspot works without any network. A box installed before this needs the install script once more.
+
 ## Running the script again
 
 This repairs an installation or changes the name or pins. Music, cards and settings stay. Options you leave out go back to their defaults, so always give all of them. Restart afterwards, also if the script failed: the system stays writable until then.
@@ -189,7 +200,8 @@ This repairs an installation or changes the name or pins. Music, cards and setti
 | `/opt/phoniego` | `releases/<version>` with PhonieGo and MPD of each kept version, `current` and `previous` link to two of them |
 | `/data` | the data partition: `music`, `cards.json`, `settings.json` and MPD's database |
 | `/etc/systemd/system/phoniego.service` | mounts the data partition and starts PhonieGo, which starts MPD. The partition isn't in `/etc/fstab`, because [that is slower](boot-time.md#data-partition) |
-| `/data/network` | the known Wi-Fi networks with their passwords, one file each, readable by root only |
+| `/data/network` | the known Wi-Fi networks with their passwords, one file each, readable by root only. While the hotspot is open, its login is there too |
+| `/data/hotspot.json` | whether the hotspot is on and its password, readable by root only |
 | `/etc/NetworkManager/conf.d/phoniego.conf` | makes NetworkManager keep its logins in `/data/network`. `NetworkManager.service.d/phoniego.conf` makes it start after `phoniego.service`, which mounts the partition |
 | `/boot/firmware/config.txt` | the pins, between `# PhonieGo begin` and `# PhonieGo end` |
 | `/etc/fstab` | mounts the system and the boot partition read-only, and `/var/log`, `/var/tmp` and `/var/lib/NetworkManager` in memory |

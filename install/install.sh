@@ -229,7 +229,8 @@ install_packages() {
     done
     local packages
     mapfile -t packages <"$tmp/mpd/runtime-packages.txt"
-    apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon
+    apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" avahi-daemon \
+        network-manager dnsmasq-base nftables wpasupplicant iw
     rm -rf $TMPDIR
     unset TMPDIR
 }
@@ -452,6 +453,50 @@ keep_wifi() {
     systemctl daemon-reload
 }
 
+# The hotspot's password has no characters that are easily confused: no 0 and O,
+# 1, l and I.
+hotspot_alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+hotspot_address=10.42.0.1
+
+# new_hotspot_password prints a random password of 16 characters.
+new_hotspot_password() {
+    local pw
+    pw=$(LC_ALL=C tr -dc "$hotspot_alphabet" </dev/urandom | head -c 16 || true)
+    [ ${#pw} -eq 16 ] || die "can't make a password for the hotspot"
+    printf '%s' "$pw"
+}
+
+# keep_hotspot makes sure $data/hotspot.json holds a password and prints it
+# in hotspot_password. A box that has one keeps it, and whether the hotspot is
+# turned on, so running the script again changes nothing.
+keep_hotspot() {
+    local file=$data/hotspot.json enabled=true
+    hotspot_password=''
+    if [ -f "$file" ]; then
+        hotspot_password=$(sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\([^"\\]*\)".*/\1/p' "$file" | head -n 1)
+        ! grep -q '"enabled"[[:space:]]*:[[:space:]]*false' "$file" || enabled=false
+    fi
+    [ -z "$hotspot_password" ] || return 0
+    hotspot_password=$(new_hotspot_password)
+    printf '{\n  "version": 1,\n  "enabled": %s,\n  "password": "%s"\n}\n' "$enabled" "$hotspot_password" >"$tmp/hotspot.json"
+    put 600 "$tmp/hotspot.json" "$file"
+}
+
+# wifi_country_missing succeeds if no Wi-Fi country is set: without one, the
+# radio may be blocked, or use channels that aren't allowed here.
+wifi_country_missing() {
+    ! grep -qs 'cfg80211\.ieee80211_regdom=[A-Za-z][A-Za-z]' "$cmdline" &&
+        ! grep -qs '^[[:space:]]*country=[A-Za-z][A-Za-z]' /etc/wpa_supplicant/wpa_supplicant.conf
+}
+
+check_wifi_country() {
+    ! wifi_country_missing || cat >&2 <<EOF
+install.sh: warning: no Wi-Fi country is set. The Wi-Fi may stay switched off, and the hotspot may use
+channels that aren't allowed in your country. Set it with: sudo raspi-config nonint do_wifi_country DE
+(DE for Germany, use the code of your country), then restart. Going on.
+EOF
+}
+
 # prepare_read_only changes what couldn't work on a read-only system. The
 # system becomes read-only with the next start, through fstab.
 prepare_read_only() {
@@ -585,6 +630,8 @@ main() {
         new_nm_order
         echo "== /etc/systemd/system/NetworkManager.service.d/phoniego.conf"
         cat "$tmp/nm-order.conf"
+        echo "== hotspot: name $name, address $hotspot_address, password in $data/hotspot.json"
+        check_wifi_country
         echo "== sound card: ${sound_card:-MAX98357A}"
         echo "== used pins: $used_pins"
         return
@@ -603,10 +650,17 @@ main() {
     set_name
     trim_boot
     keep_wifi
+    keep_hotspot
+    check_wifi_country
     prepare_read_only
     sync
     step "Done. Restart with: sudo reboot"
     echo "   Then open http://$name.local"
+    echo "   Without a known Wi-Fi, the box opens its own network. Join it with a phone:"
+    echo "   Hotspot name:     $name"
+    echo "   Hotspot password: $hotspot_password"
+    echo "   Then open http://$name.local or http://$hotspot_address"
+    echo "   (turn off mobile data on the phone if the page doesn't open)"
 }
 
 # In a function and without input, so that "curl | bash" neither runs half a
