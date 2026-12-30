@@ -56,6 +56,7 @@
     oninput={(e) => { volumeDrag = +e.currentTarget.value; box.setVolume(volumeDrag) }}
     onchange={() => (volumeDrag = null)}
   />
+  <span class="volnum" data-testid="volume-number">{volumeDrag ?? s.volume}</span>
 </div>
 
 <button class="songs-button" disabled={s.queue.length === 0} onclick={() => (sheet = true)}>
