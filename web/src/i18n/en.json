@@ -200,6 +200,7 @@
   "wifi.title": "Wi-Fi",
   "wifi.unmanageable": "Wi-Fi can't be managed on this box.",
   "wifi.connected": "Connected to {network}.",
+  "wifi.hotspot": "The hotspot {network} is open.",
   "wifi.none": "Not connected to a Wi-Fi.",
   "wifi.known": "Known networks",
   "wifi.inUse": "in use",

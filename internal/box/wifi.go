@@ -14,7 +14,8 @@ import (
 type WifiState struct {
 	// Manageable is false on a box without a radio implementation.
 	Manageable bool `json:"manageable"`
-	// Connection is "connected" or "none".
+	// Connection is "connected", "hotspot" (the box's own network is open) or
+	// "none".
 	Connection string `json:"connection"`
 	// Network is the Wi-Fi in use, empty without a connection.
 	Network string `json:"network"`
@@ -55,7 +56,7 @@ func (b *Box) WifiNearby() ([]hw.NearbyWifi, error) {
 	if b.cfg.Wifi == nil {
 		return nil, ErrNoWifi
 	}
-	all, err := b.cfg.Wifi.Nearby()
+	all, err := b.nearbyRaw()
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +78,18 @@ func (b *Box) WifiNearby() ([]hw.NearbyWifi, error) {
 		list = []hw.NearbyWifi{}
 	}
 	return list, nil
+}
+
+// nearbyRaw searches, unless the hotspot is open: the single radio can't
+// search then, so the result of the search before it opened is all there is.
+func (b *Box) nearbyRaw() ([]hw.NearbyWifi, error) {
+	var cached []hw.NearbyWifi
+	var open bool
+	b.Do(func() { open, cached = b.hs.open, b.hs.nearby })
+	if open {
+		return cached, nil
+	}
+	return b.cfg.Wifi.Nearby()
 }
 
 // WifiSave stores the login of a network without trying it, so the current
@@ -135,7 +148,10 @@ func (b *Box) watchWifi() {
 			log.Printf("wifi: %v", err)
 			st = hw.WifiStatus{Connection: hw.WifiNone}
 		}
-		b.Do(func() { b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network} })
+		b.Do(func() {
+			b.observeWifi(st)
+			b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network}
+		})
 		select {
 		case <-radio.Changes():
 		case <-b.wifiKick:

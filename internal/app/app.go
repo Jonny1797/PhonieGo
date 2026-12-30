@@ -235,6 +235,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power, Wifi: wifi,
+		HotspotName: hotspotName(), HotspotFile: filepath.Join(o.DataDir, "hotspot.json"),
 		WaitForSound:   waitForSound,
 		UpdaterRunning: software.Running,
 		Update: box.UpdateState{Available: installed.Available, Version: installed.Version,
@@ -359,4 +360,13 @@ func ParseUsedPins(s string) (map[int]string, error) {
 		m[n] = what
 	}
 	return m, nil
+}
+
+// hotspotName is the name of the box, which the install script sets as the
+// host name.
+func hotspotName() string {
+	if name, err := os.Hostname(); err == nil && name != "" {
+		return name
+	}
+	return "phoniego"
 }

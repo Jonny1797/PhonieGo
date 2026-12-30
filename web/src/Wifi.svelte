@@ -117,7 +117,11 @@
   {#if !wifi?.manageable}
     <small>{t('wifi.unmanageable')}</small>
   {:else}
-    <p role="status">{wifi.connection === 'connected' ? t('wifi.connected', { network: wifi.network }) : t('wifi.none')}</p>
+    <p role="status">{wifi.connection === 'connected'
+        ? t('wifi.connected', { network: wifi.network })
+        : wifi.connection === 'hotspot'
+          ? t('wifi.hotspot', { network: wifi.network })
+          : t('wifi.none')}</p>
     {#if locked}
       <small>{t('wifi.locked')}</small>
       <button type="button" class="btn" onclick={() => pin.ask()}>{t('wifi.unlock')}</button>

@@ -546,6 +546,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		mux.HandleFunc("GET /dev/wifi", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, wifi.Entries(), nil)
 		})
+		mux.HandleFunc("GET /dev/wifi/radio", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, wifi.Radio(), nil)
+		})
 		mux.HandleFunc("POST /dev/wifi", func(w http.ResponseWriter, r *http.Request) {
 			list := func(v string) []string {
 				if v == "" {
@@ -562,6 +565,13 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			}
 			if r.PostForm.Has("drop") {
 				wifi.SetDropped(r.PostForm.Get("drop") == "true")
+			}
+			if r.PostForm.Has("manual") {
+				wifi.SetManual(r.PostForm.Get("manual") == "true")
+			}
+			if r.PostForm.Has("devices") {
+				n, _ := strconv.Atoi(r.PostForm.Get("devices"))
+				wifi.SetDevices(n)
 			}
 			if r.PostForm.Has("busy") {
 				wifi.SetBusy(r.PostForm.Get("busy") == "true")

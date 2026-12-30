@@ -200,6 +200,7 @@
   "wifi.title": "WLAN",
   "wifi.unmanageable": "Das WLAN lässt sich auf dieser Box nicht verwalten.",
   "wifi.connected": "Verbunden mit {network}.",
+  "wifi.hotspot": "Der Hotspot {network} ist offen.",
   "wifi.none": "Nicht mit einem WLAN verbunden.",
   "wifi.known": "Bekannte Netzwerke",
   "wifi.inUse": "in Benutzung",

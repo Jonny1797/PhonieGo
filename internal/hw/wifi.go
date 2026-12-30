@@ -2,6 +2,7 @@ package hw
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"slices"
@@ -13,15 +14,20 @@ import (
 // Connection of the box to a Wi-Fi.
 const (
 	WifiConnected = "connected"
-	WifiNone      = "none"
+	// WifiHotspot means the box's own hotspot is open.
+	WifiHotspot = "hotspot"
+	WifiNone    = "none"
 )
 
 // WifiStatus says what the radio is connected to.
 type WifiStatus struct {
-	// Connection is WifiConnected or WifiNone.
+	// Connection is WifiConnected, WifiHotspot or WifiNone.
 	Connection string
-	// Network is the name of the Wi-Fi in use, empty without a connection.
+	// Network is the name of the Wi-Fi in use, or of the hotspot while it is
+	// open, empty without a connection.
 	Network string
+	// Devices is the number of devices in the hotspot, 0 while it is closed.
+	Devices int
 }
 
 // KnownWifi is a Wi-Fi that the box has a login for. The login itself never
@@ -72,6 +78,15 @@ type Wifi interface {
 	// the same name. An empty password is an open network. It doesn't try the
 	// login and doesn't touch the current connection.
 	Save(name, password string) error
+	// Connect looks for a known Wi-Fi and joins it if one is in range. It
+	// returns when the attempt is over, and must not be called while the
+	// hotspot is open: the radio can't search then.
+	Connect() error
+	// OpenHotspot opens the box's own network, which ends any connection.
+	// The password is that of a WPA2 network; the box never opens one without.
+	OpenHotspot(name, password string) error
+	// CloseHotspot closes the hotspot.
+	CloseHotspot() error
 	// Changes delivers a value whenever the connection or the known networks
 	// may have changed on their own.
 	Changes() <-chan struct{}
@@ -92,6 +107,58 @@ type SimWifi struct {
 	busy      bool
 	current   string
 	changes   chan struct{}
+
+	// manual: the radio joins a known network only when asked to, like
+	// NetworkManager after it gave up.
+	manual     bool
+	connecting bool
+	hotspot    bool
+	hsName     string
+	hsPassword string
+	devices    int
+	radio      SimRadio
+}
+
+// SimRadio is what the simulated radio has been asked to do, for tests.
+type SimRadio struct {
+	// Attempts is the number of Connect calls.
+	Attempts int `json:"attempts"`
+	// Opens is the number of times the hotspot was opened.
+	Opens int `json:"opens"`
+	// Unprotected is the number of times opening without a password was asked.
+	Unprotected int `json:"unprotected"`
+	// SearchesWhileHotspot is the number of searches asked for while the
+	// hotspot was open, which a single radio can't do.
+	SearchesWhileHotspot int `json:"searches_while_hotspot"`
+	// Hotspot says whether it is open, with its name and password.
+	Hotspot  bool   `json:"hotspot"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
+	Devices  int    `json:"devices"`
+}
+
+// Radio says what the radio has been asked to do.
+func (w *SimWifi) Radio() SimRadio {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	r := w.radio
+	r.Hotspot, r.Name, r.Password, r.Devices = w.hotspot, w.hsName, w.hsPassword, w.devices
+	return r
+}
+
+// SetManual makes the radio join a known network only on Connect.
+func (w *SimWifi) SetManual(manual bool) {
+	w.mu.Lock()
+	w.manual = manual
+	w.mu.Unlock()
+}
+
+// SetDevices sets the number of devices in the hotspot.
+func (w *SimWifi) SetDevices(n int) {
+	w.mu.Lock()
+	w.devices = n
+	w.mu.Unlock()
+	w.notify()
 }
 
 // NewSimWifi makes a simulated radio. With a path, its known networks are kept
@@ -210,6 +277,9 @@ func (w *SimWifi) settle() {
 		return
 	}
 	w.current = ""
+	if w.hotspot || (w.manual && !w.connecting) {
+		return
+	}
 	for _, n := range w.known {
 		if usable(n) {
 			w.current = n
@@ -241,6 +311,9 @@ func (w *SimWifi) Status() (WifiStatus, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.wait()
+	if w.hotspot {
+		return WifiStatus{Connection: WifiHotspot, Network: w.hsName, Devices: w.devices}, nil
+	}
 	if w.current == "" {
 		return WifiStatus{Connection: WifiNone}, nil
 	}
@@ -274,6 +347,9 @@ func (w *SimWifi) Nearby() ([]NearbyWifi, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.wait()
+	if w.hotspot {
+		w.radio.SearchesWhileHotspot++
+	}
 	return slices.Clone(w.nearby), nil
 }
 
@@ -289,4 +365,46 @@ func (w *SimWifi) Save(name, password string) error {
 	w.mu.Unlock()
 	w.notify()
 	return err
+}
+
+func (w *SimWifi) Connect() error {
+	w.mu.Lock()
+	w.wait()
+	w.radio.Attempts++
+	if w.hotspot {
+		w.radio.SearchesWhileHotspot++
+	} else {
+		w.connecting = true
+		w.settle()
+		w.connecting = false
+	}
+	w.mu.Unlock()
+	w.notify()
+	return nil
+}
+
+func (w *SimWifi) OpenHotspot(name, password string) error {
+	w.mu.Lock()
+	w.wait()
+	if password == "" {
+		w.radio.Unprotected++
+		w.mu.Unlock()
+		return errors.New("a hotspot needs a password")
+	}
+	w.hotspot, w.hsName, w.hsPassword = true, name, password
+	w.radio.Opens++
+	w.settle()
+	w.mu.Unlock()
+	w.notify()
+	return nil
+}
+
+func (w *SimWifi) CloseHotspot() error {
+	w.mu.Lock()
+	w.wait()
+	w.hotspot = false
+	w.settle()
+	w.mu.Unlock()
+	w.notify()
+	return nil
 }

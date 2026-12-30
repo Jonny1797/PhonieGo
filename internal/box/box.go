@@ -125,6 +125,11 @@ type Config struct {
 	Power         hw.Power
 	// Wifi is the Wi-Fi radio. Nil: the box can't manage Wi-Fi.
 	Wifi hw.Wifi
+	// HotspotName is the name of the hotspot, the name of the box.
+	HotspotName string
+	// HotspotFile holds whether the hotspot is on and its password. Empty:
+	// there is none.
+	HotspotFile string
 
 	// Update is what the state says about the software, and UpdaterRunning,
 	// if set, asks whether an updater runs right now, which the state may not
@@ -201,6 +206,8 @@ type Box struct {
 	done     chan struct{}
 	// wifiKick asks watchWifi to read the radio again.
 	wifiKick chan struct{}
+	// hs is what the box decides about the hotspot.
+	hs hotspotRules
 
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
@@ -288,6 +295,9 @@ func (b *Box) Run() {
 	b.powerOnUntil = b.cfg.Clock.Now().Add(powerOnWindow)
 	b.idleSince = b.cfg.Clock.Now()
 	go b.watchMPD()
+	if b.cfg.Wifi != nil {
+		b.hs.start(b.cfg.Clock.Now(), loadHotspotConfig(b.cfg.HotspotFile))
+	}
 	go b.watchWifi()
 	b.start()
 	b.refresh()
@@ -307,6 +317,7 @@ func (b *Box) Run() {
 			b.onButton(ev)
 			b.afterEvent()
 		case <-tick.C:
+			b.checkHotspot()
 			if b.lift != nil || b.errSound != nil || b.assigning() || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
 				b.afterEvent()
 			}
