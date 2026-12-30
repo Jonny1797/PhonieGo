@@ -173,12 +173,16 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		buttons    hw.Buttons
 		simButtons *hw.SimButtons
 		simClock   *hw.SimClock
+		simWifi    *hw.SimWifi // nil on a real box, which has no radio yet
+		wifi       hw.Wifi
 	)
 	if o.SPI != "" {
 		reader = hw.NewMFRC522(ctx, o.SPI)
 	} else {
 		simReader, simClock = hw.NewSimReader(), hw.NewSimClock(time.Now())
 		reader, clock = simReader, simClock
+		simWifi = hw.NewSimWifi()
+		wifi = simWifi
 	}
 	if o.GPIO != "" {
 		pins := map[string]int{}
@@ -230,7 +234,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 		Settings:      cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
-		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power,
+		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power, Wifi: wifi,
 		WaitForSound:   waitForSound,
 		UpdaterRunning: software.Running,
 		Update: box.UpdateState{Available: installed.Available, Version: installed.Version,
@@ -257,7 +261,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	if err := up.Clean(); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, o.Log, software)}
+	srv := &http.Server{Handler: web.Handler(b, lib, up, &remove.Remover{MusicDir: o.MusicDir}, simReader, simButtons, simClock, simWifi, o.Log, software)}
 	go func() { <-ctx.Done(); srv.Close() }()
 	ready(ln.Addr().String())
 	if err := srv.Serve(ln); err != nil && ctx.Err() == nil {

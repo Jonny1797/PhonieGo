@@ -98,6 +98,8 @@ var protectedRequests = []struct{ method, path string }{
 	{"POST", "/api/card-mode"},
 	{"POST", "/api/idle-shutdown"},
 	{"GET", "/api/log"},
+	{"GET", "/api/wifi/known"},
+	{"POST", "/api/wifi/forget"},
 	{"POST", "/api/pin/set"},
 	{"POST", "/api/pin/remove"},
 	{"POST", "/api/update/check"},

@@ -80,6 +80,8 @@ type State struct {
 	Assign *AssignState `json:"assign"`
 	// Update is what the web UI shows about the box's software.
 	Update UpdateState `json:"update"`
+	// Wi-Fi is what the web UI shows about the radio.
+	Wifi WifiState `json:"wifi"`
 }
 
 // startupTimeout ends the startup if the sound doesn't finish.
@@ -121,6 +123,8 @@ type Config struct {
 	Library       *library.Library
 	Clock         hw.Clock
 	Power         hw.Power
+	// Wifi is the Wi-Fi radio. Nil: the box can't manage Wi-Fi.
+	Wifi hw.Wifi
 
 	// Update is what the state says about the software, and UpdaterRunning,
 	// if set, asks whether an updater runs right now, which the state may not
@@ -195,6 +199,8 @@ type Box struct {
 	// finished are the Do calls whose event has been handled completely.
 	finished []chan struct{}
 	done     chan struct{}
+	// wifiKick asks watchWifi to read the radio again.
+	wifiKick chan struct{}
 
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
@@ -244,7 +250,7 @@ func New(cfg Config) (*Box, error) {
 			positions = store.Positions{Cards: map[string]store.Position{}}
 		}
 	}
-	b := &Box{cfg: cfg, cards: cards, positions: positions, events: make(chan func(), 64), done: make(chan struct{}),
+	b := &Box{cfg: cfg, cards: cards, positions: positions, events: make(chan func(), 64), done: make(chan struct{}), wifiKick: make(chan struct{}, 1),
 		subs: map[chan []byte]struct{}{}}
 	b.pad = newButtonPad(cfg.Settings)
 	b.state.Playback = "stop"
@@ -259,6 +265,7 @@ func New(cfg Config) (*Box, error) {
 	b.state.Language = cfg.Settings.Language
 	b.state.PinSet = cfg.Settings.PinHash != ""
 	b.state.Update = cfg.Update
+	b.state.Wifi = WifiState{Manageable: cfg.Wifi != nil, Connection: hw.WifiNone}
 	b.idleSince = cfg.Clock.Now()
 	b.refresh()
 	return b, nil
@@ -281,6 +288,7 @@ func (b *Box) Run() {
 	b.powerOnUntil = b.cfg.Clock.Now().Add(powerOnWindow)
 	b.idleSince = b.cfg.Clock.Now()
 	go b.watchMPD()
+	go b.watchWifi()
 	b.start()
 	b.refresh()
 	tick := time.NewTicker(tickInterval)

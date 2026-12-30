@@ -70,6 +70,12 @@ type state struct {
 		Result    *updateRun `json:"result"`
 	} `json:"update"`
 
+	Wifi *struct {
+		Manageable bool   `json:"manageable"`
+		Connection string `json:"connection"`
+		Network    string `json:"network"`
+	} `json:"wifi"`
+
 	SettingsError string `json:"settings_error"`
 	Song          *struct {
 		File string `json:"file"`

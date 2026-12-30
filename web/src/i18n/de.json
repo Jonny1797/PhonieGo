@@ -196,5 +196,19 @@
   "software.result.no_connection": "Die Box konnte das Update nicht herunterladen, weil sie keine Verbindung hat. Sie läuft weiter mit Version {version}. Prüfe ihr WLAN und versuche es noch einmal.",
   "software.result.damaged_download": "Der Download war beschädigt oder unvollständig, deshalb wurde nichts geändert. Die Box läuft weiter mit Version {version}. Versuche es noch einmal.",
   "software.result.start_failed": "Version {to} ist nicht richtig gestartet. Die Box ist zurückgekehrt und läuft mit Version {version}.",
-  "software.result.failed": "Das hat nicht geklappt. Die Box läuft mit Version {version}. Versuche es noch einmal; im Protokoll stehen die Einzelheiten."
+  "software.result.failed": "Das hat nicht geklappt. Die Box läuft mit Version {version}. Versuche es noch einmal; im Protokoll stehen die Einzelheiten.",
+  "wifi.title": "WLAN",
+  "wifi.unmanageable": "Das WLAN lässt sich auf dieser Box nicht verwalten.",
+  "wifi.connected": "Verbunden mit {network}.",
+  "wifi.none": "Nicht mit einem WLAN verbunden.",
+  "wifi.known": "Bekannte Netzwerke",
+  "wifi.inUse": "in Benutzung",
+  "wifi.noneKnown": "Die Box kennt kein WLAN.",
+  "wifi.locked": "Gib die PIN ein, um die bekannten Netzwerke zu sehen und zu ändern.",
+  "wifi.remove": "{network} entfernen",
+  "wifi.removeQuestion": "{network} entfernen?",
+  "wifi.removeInUse": "Die Box ist damit verbunden. Sie verliert die Verbindung, und diese Seite antwortet vielleicht nicht mehr.",
+  "wifi.removeConfirm": "Entfernen",
+  "wifi.failed": "Die Netzwerke konnten nicht geladen oder geändert werden. Versuche es später noch einmal.",
+  "wifi.unlock": "PIN eingeben"
 }

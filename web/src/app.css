@@ -160,3 +160,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .pin-dialog .bad { color: var(--danger); font-weight: 600; }
 .pin-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .pin-dialog .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.settings .known { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.settings .known li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.settings .known .name { min-width: 0; overflow-wrap: anywhere; font-weight: 400; }

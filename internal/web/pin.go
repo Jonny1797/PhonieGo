@@ -16,7 +16,8 @@ import (
 const unlockCookie = "phoniego_unlock"
 
 // protectedPaths are the requests that need an unlocked browser when a PIN is
-// set: assigning, editing and removing cards, upload, deletion, settings and
+// set: assigning, editing and removing cards, upload, deletion, settings, listing
+// and removing Wi-Fi networks, and
 // shutdown, and checking for, installing and undoing updates. Playback, volume, browsing
 // and search never need it.
 var protectedPaths = map[string]bool{
@@ -34,6 +35,8 @@ var protectedPaths = map[string]bool{
 	"POST /api/card-mode":       true,
 	"POST /api/idle-shutdown":   true,
 	"GET /api/log":              true,
+	"GET /api/wifi/known":       true,
+	"POST /api/wifi/forget":     true,
 	"POST /api/pin/set":         true,
 	"POST /api/pin/remove":      true,
 	"POST /api/update/check":    true,

@@ -9,6 +9,10 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 
 ## [Unreleased]
 
+### Added
+
+- Settings shows which Wi-Fi the box is connected to and which networks it knows, and can remove a known network. Removing the one in use asks first. This works only with a simulated radio for now: a real box says that Wi-Fi can't be managed.
+
 ## [0.1.0] - 2026-12-29
 
 The first release. It is tested on one box: a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT and an MFRC-522 card reader. Early in testing, that box twice didn't come back after a restart until its power was cut, and the cause is unknown ([#59](https://github.com/Jonny1797/PhonieGo/issues/59)).

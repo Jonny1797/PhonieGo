@@ -67,3 +67,7 @@ _Avoid_: Album, playlist
 **Idle**:
 The state of a box on which nothing is playing, nobody is using a card, button or the web UI, and no upload or update is running. A card lying on the reader or an open web UI page doesn't count as use.
 _Avoid_: Inactive, standby
+
+**Known Wi-Fi**:
+A Wi-Fi network that the box has a login for and joins by itself when it is nearby. Adults see the known networks in the settings and can remove them.
+_Avoid_: Saved network, remembered Wi-Fi, profile

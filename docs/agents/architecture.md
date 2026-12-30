@@ -153,3 +153,12 @@
 - The box doesn't shut down for idleness during an update, and the idle time restarts when it ends (`Box.SetUpdateProgress`). Shutting down by card, button or web UI works as always.
 - The web UI disables uploading while the state has a running operation: the box's refusal of an upload that is still being sent may reach a browser only as a lost connection.
 - Tests are in `e2e/updateapart_test.go`.
+
+## Wi-Fi
+
+- `hw.Wifi` is the radio, next to the reader and buttons. Its calls may be slow, so they never run on the box's goroutine: `Box.watchWifi` reads `Status` in its own goroutine and reports with `Do`. It reads again when `Changes()` fires or `Box.WifiRefresh` is called. `Box.WifiKnown` and `Box.WifiForget` also wait for the radio only, so call them outside `Do`.
+- `state.wifi` has `manageable`, `connection` (`connected` or `none`) and `network`. It never has a password, and the interface gives none out (`KnownWifi` has a name and `in_use`).
+- `GET /api/wifi/known` and `POST /api/wifi/forget` (`name`) need the PIN. Without a radio they answer 501 `wifi_unmanageable`. Only a simulated reader gets the simulated radio, so a box with `-spi` has none until a real one exists.
+- `POST /dev/wifi` sets the simulated radio: `known` (`name` or `name=password`, separated by commas), `nearby`, `drop` (`true`/`false`) and `busy` (calls wait until `false`). The box is connected to the first known network that is nearby, unless dropped.
+- Web: `Wifi.svelte` in Settings. A locked browser doesn't ask for the list, because the PIN sheet would open by itself.
+- Tests are in `e2e/wifi_test.go` and `web/tests/wifi.spec.ts`.

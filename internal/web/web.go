@@ -46,7 +46,7 @@ var devPage []byte
 
 // Handler builds the HTTP handler. The /dev endpoints only exist with a
 // simulated reader.
-func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, logs *logbuf.Buffer, software *update.Manager) http.Handler {
+func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remover, reader *hw.SimReader, buttons *hw.SimButtons, clock *hw.SimClock, wifi *hw.SimWifi, logs *logbuf.Buffer, software *update.Manager) http.Handler {
 	mux := http.NewServeMux()
 	gate := &pinGate{b: b}
 	gate.register(mux)
@@ -370,6 +370,29 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	// The radio may be slow: these calls wait for it, not the box.
+	mux.HandleFunc("GET /api/wifi/known", func(w http.ResponseWriter, r *http.Request) {
+		list, err := b.WifiKnown()
+		if errors.Is(err, box.ErrNoWifi) {
+			writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, list, err)
+	})
+	mux.HandleFunc("POST /api/wifi/forget", func(w http.ResponseWriter, r *http.Request) {
+		name := r.FormValue("name")
+		if name == "" {
+			http.Error(w, "name is required", http.StatusBadRequest)
+			return
+		}
+		err := b.WifiForget(name)
+		if errors.Is(err, box.ErrNoWifi) {
+			writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
+		} else if err != nil {
+			http.Error(w, "removing the network failed", 500)
+		}
+	})
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="phoniego.log"`)
@@ -479,6 +502,30 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 				buttons.Release(r.FormValue("name"))
 				// The box has handled it when it handles the next event.
 				b.Do(func() {})
+			}
+		})
+		// Sets what the simulated radio knows: known ("name" or
+		// "name=password", separated by commas), nearby, drop and busy. Only
+		// the fields that are present change.
+		mux.HandleFunc("POST /dev/wifi", func(w http.ResponseWriter, r *http.Request) {
+			list := func(v string) []string {
+				if v == "" {
+					return nil
+				}
+				return strings.Split(v, ",")
+			}
+			r.ParseForm()
+			if r.PostForm.Has("known") {
+				wifi.SetKnown(list(r.PostForm.Get("known")))
+			}
+			if r.PostForm.Has("nearby") {
+				wifi.SetNearby(list(r.PostForm.Get("nearby")))
+			}
+			if r.PostForm.Has("drop") {
+				wifi.SetDropped(r.PostForm.Get("drop") == "true")
+			}
+			if r.PostForm.Has("busy") {
+				wifi.SetBusy(r.PostForm.Get("busy") == "true")
 			}
 		})
 		mux.HandleFunc("POST /dev/clock", func(w http.ResponseWriter, r *http.Request) {
