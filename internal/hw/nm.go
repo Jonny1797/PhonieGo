@@ -38,15 +38,6 @@ import (
 type NMWifi struct {
 	// Dir is the folder of the logins, as NetworkManager's keyfile path.
 	Dir string
-	// Nmcli is the program to run, "nmcli" if empty.
-	Nmcli string
-	// Timeout is how long a connection attempt may take, 45 s if zero.
-	Timeout time.Duration
-	// Iw and Journalctl are the programs to run, "iw" and "journalctl" if empty.
-	Iw, Journalctl string
-	// StationPoll is how often the devices in an open hotspot are counted,
-	// 5 s if zero.
-	StationPoll time.Duration
 
 	// mu keeps changes to the logins apart.
 	mu      sync.Mutex
@@ -55,6 +46,16 @@ type NMWifi struct {
 	// counted: they come and go without NetworkManager reporting it.
 	hotspotUp atomic.Bool
 }
+
+const (
+	// connectTimeout is how long an attempt to connect to a known network may
+	// take, joinTimeout the same for joining one from the hotspot: with the
+	// search before it, that must fit into the box's limit of 45 s.
+	connectTimeout = 45 * time.Second
+	joinTimeout    = 40 * time.Second
+	// stationPoll is how often the devices in an open hotspot are counted.
+	stationPoll = 5 * time.Second
+)
 
 // NewNMWifi makes the radio. Its Changes come from "nmcli monitor" for as long
 // as the context lives.
@@ -68,11 +69,7 @@ func NewNMWifi(ctx context.Context, dir string) *NMWifi {
 // pollStations reports a change every few seconds while the hotspot is open:
 // nothing else tells that a phone has joined or left.
 func (w *NMWifi) pollStations(ctx context.Context) {
-	every := w.StationPoll
-	if every == 0 {
-		every = 5 * time.Second
-	}
-	t := time.NewTicker(every)
+	t := time.NewTicker(stationPoll)
 	defer t.Stop()
 	for {
 		select {
@@ -86,24 +83,10 @@ func (w *NMWifi) pollStations(ctx context.Context) {
 	}
 }
 
-func (w *NMWifi) tool(set, def string) string {
-	if set != "" {
-		return set
-	}
-	return def
-}
-
-func (w *NMWifi) program() string {
-	if w.Nmcli != "" {
-		return w.Nmcli
-	}
-	return "nmcli"
-}
-
 // run runs nmcli with the given arguments, in English, without a terminal. The
 // arguments never hold a password.
 func (w *NMWifi) run(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, w.program(), args...)
+	cmd := exec.CommandContext(ctx, "nmcli", args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	cmd.Stdin = nil
 	var out, errOut bytes.Buffer
@@ -127,7 +110,7 @@ func (w *NMWifi) Changes() <-chan struct{} { return w.changes }
 // running, nmcli ends, and watch tries again later.
 func (w *NMWifi) watch(ctx context.Context) {
 	for ctx.Err() == nil {
-		cmd := exec.CommandContext(ctx, w.program(), "monitor")
+		cmd := exec.CommandContext(ctx, "nmcli", "monitor")
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		if out, err := cmd.StdoutPipe(); err == nil && cmd.Start() == nil {
 			sc := bufio.NewScanner(out)
@@ -177,6 +160,7 @@ func lines(s string) []string {
 // login is a known network as it is stored.
 type login struct {
 	path, id, uuid, ssid string
+	hidden               bool
 	priority             int
 }
 
@@ -190,46 +174,89 @@ func (w *NMWifi) logins() ([]login, error) {
 	slices.Sort(files)
 	var out []login
 	for _, f := range files {
-		data, err := os.ReadFile(f)
+		k, err := readKeyfile(f)
 		if err != nil {
 			log.Printf("wifi: can't read a stored network: %v", err)
 			continue
 		}
-		l := login{path: f}
-		var section, mode string
-		for _, line := range strings.Split(string(data), "\n") {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "[") {
-				section = strings.Trim(line, "[]")
-				continue
-			}
-			k, v, ok := strings.Cut(line, "=")
-			if !ok {
-				continue
-			}
-			switch section + "." + k {
-			case "connection.id":
-				l.id = v
-			case "connection.uuid":
-				l.uuid = v
-			case "connection.autoconnect-priority":
-				l.priority, _ = strconv.Atoi(v)
-			case "wifi.ssid", "802-11-wireless.ssid":
-				l.ssid = keyfileUnescape(v)
-			case "wifi.mode", "802-11-wireless.mode":
-				mode = v
-			}
-		}
-		if l.ssid == "" || (mode != "" && mode != "infrastructure") {
+		mode := k["wifi.mode"]
+		if k["wifi.ssid"] == "" || (mode != "" && mode != "infrastructure") {
 			continue
 		}
+		l := login{path: f, id: keyfileUnescape(k["connection.id"]), uuid: k["connection.uuid"], ssid: parseSSID(k["wifi.ssid"]),
+			hidden: k["wifi.hidden"] == "true"}
+		l.priority, _ = strconv.Atoi(k["connection.autoconnect-priority"])
 		out = append(out, l)
 	}
 	return out, nil
 }
 
+// readKeyfile reads a login: its values as they are written, by "section.key".
+func readKeyfile(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	var section string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "[") {
+			section = strings.Trim(strings.TrimSpace(line), "[]")
+			if section == "802-11-wireless" { // its older name
+				section = "wifi"
+			}
+		} else if k, v, ok := strings.Cut(line, "="); ok {
+			// Spaces before a value don't count, those after it do.
+			out[section+"."+strings.TrimSpace(k)] = strings.TrimLeft(v, " \t")
+		}
+	}
+	return out, nil
+}
+
+// keyfileEscape writes a text as a value: NetworkManager would drop a space at
+// the beginning.
 func keyfileEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`).Replace(s)
+	s = strings.NewReplacer(`\`, `\\`, "\t", `\t`).Replace(s)
+	if strings.HasPrefix(s, " ") {
+		s = `\s` + s[1:]
+	}
+	return s
+}
+
+// formatSSID writes the name of a network. NetworkManager takes "65;66;" for a
+// list of bytes, and has rules of its own for ";" and "\", so a name that isn't
+// plain is written as such a list, as NetworkManager does for "Müller".
+func formatSSID(name string) string {
+	plain := !strings.HasPrefix(name, " ")
+	var list strings.Builder
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		plain = plain && c >= ' ' && c < 0x7f && c != ';' && c != '\\'
+		fmt.Fprintf(&list, "%d;", c)
+	}
+	if plain {
+		return name
+	}
+	return list.String()
+}
+
+// parseSSID reads the name of a network, written as a list of bytes or a text.
+func parseSSID(v string) string {
+	if list, ok := strings.CutSuffix(v, ";"); ok {
+		var name []byte
+		for _, f := range strings.Split(list, ";") {
+			n, err := strconv.ParseUint(strings.TrimSpace(f), 10, 8)
+			if err != nil {
+				name = nil
+				break
+			}
+			name = append(name, byte(n))
+		}
+		if name != nil {
+			return string(name)
+		}
+	}
+	return strings.ReplaceAll(keyfileUnescape(v), `\;`, ";")
 }
 
 func keyfileUnescape(s string) string {
@@ -382,23 +409,22 @@ func nmSecurity(s string) string {
 func (w *NMWifi) Save(name, password string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	_, err := w.save(name, password)
+	_, _, err := w.save(name, password)
 	return err
 }
 
-// save is Save with mu held. It returns the file it wrote.
-func (w *NMWifi) save(name, password string) (path string, err error) {
+// save is Save with mu held. It returns the file it wrote and the login's uuid.
+func (w *NMWifi) save(name, password string) (path, uuid string, err error) {
 	if name == "" || strings.ContainsAny(name, "\x00\r\n") || strings.ContainsAny(password, "\x00\r\n") {
-		return "", errors.New("wifi: the name can't be stored")
+		return "", "", errors.New("wifi: the name can't be stored")
 	}
 	if err := os.MkdirAll(w.Dir, 0o700); err != nil {
-		return "", err
+		return "", "", err
 	}
 	ls, err := w.logins()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	var uuid string
 	for _, l := range ls {
 		if l.ssid == name {
 			path, uuid = l.path, l.uuid
@@ -406,9 +432,8 @@ func (w *NMWifi) save(name, password string) (path string, err error) {
 		}
 	}
 	if path == "" {
-		var err error
 		if uuid, err = newUUID(); err != nil {
-			return "", err
+			return "", "", err
 		}
 		path = filepath.Join(w.Dir, uuid+".nmconnection")
 	}
@@ -430,7 +455,7 @@ func (w *NMWifi) save(name, password string) (path string, err error) {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "[connection]\nid=%s\nuuid=%s\ntype=wifi\nautoconnect=true\n\n", keyfileEscape(name), uuid)
-	fmt.Fprintf(&b, "[wifi]\nmode=infrastructure\nssid=%s\n", keyfileEscape(name))
+	fmt.Fprintf(&b, "[wifi]\nmode=infrastructure\nssid=%s\n", formatSSID(name))
 	if hidden {
 		b.WriteString("hidden=true\n")
 	}
@@ -440,10 +465,10 @@ func (w *NMWifi) save(name, password string) (path string, err error) {
 	// NetworkManager alone waits 45 s for an address: an attempt is over sooner.
 	b.WriteString("\n[ipv4]\nmethod=auto\ndhcp-timeout=20\n\n[ipv6]\nmethod=auto\n")
 	if err := store.WriteFileAtomicPerm(path, []byte(b.String()), 0o600); err != nil {
-		return "", err
+		return "", "", err
 	}
 	w.reload()
-	return path, nil
+	return path, uuid, nil
 }
 
 // reload tells NetworkManager to read the logins again. If it isn't running,
@@ -481,17 +506,13 @@ func (w *NMWifi) Connect() error {
 		return err
 	}
 	slices.SortStableFunc(ls, func(a, b login) int { return b.priority - a.priority })
-	timeout := w.Timeout
-	if timeout == 0 {
-		timeout = 45 * time.Second
-	}
 	var last error
 	for _, l := range ls {
-		if !slices.ContainsFunc(seen, func(n NearbyWifi) bool { return n.Name == l.ssid }) && !w.isHidden(l) {
+		if !slices.ContainsFunc(seen, func(n NearbyWifi) bool { return n.Name == l.ssid }) && !l.hidden {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout+5*time.Second)
-		_, err := w.run(ctx, "-w", strconv.Itoa(int(timeout.Seconds())), "connection", "up", "uuid", l.uuid)
+		ctx, cancel := context.WithTimeout(context.Background(), connectTimeout+5*time.Second)
+		_, err := w.run(ctx, "-w", strconv.Itoa(int(connectTimeout.Seconds())), "connection", "up", "uuid", l.uuid)
 		cancel()
 		if err == nil {
 			w.notify()
@@ -500,11 +521,6 @@ func (w *NMWifi) Connect() error {
 		last = err
 	}
 	return last
-}
-
-func (w *NMWifi) isHidden(l login) bool {
-	data, err := os.ReadFile(l.path)
-	return err == nil && bytes.Contains(data, []byte("\nhidden=true"))
 }
 
 // hotspotID is the name of the hotspot's login, and hotspotFile its file in Dir.
@@ -522,7 +538,8 @@ func (w *NMWifi) hotspotPath() string { return filepath.Join(w.Dir, hotspotFile)
 
 // hotspotName is the name of the hotspot's network, from its login.
 func (w *NMWifi) hotspotName() string {
-	return keyfileUnescape(keyfileValue(w.hotspotPath(), "ssid"))
+	k, _ := readKeyfile(w.hotspotPath())
+	return parseSSID(k["wifi.ssid"])
 }
 
 // OpenHotspot writes the login of the hotspot, WPA2 on 2.4 GHz with the fixed
@@ -541,7 +558,7 @@ func (w *NMWifi) OpenHotspot(name, password string) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "[connection]\nid=%s\nuuid=%s\ntype=wifi\nautoconnect=false\n\n", hotspotID, hotspotUUID)
-	fmt.Fprintf(&b, "[wifi]\nmode=ap\nssid=%s\nband=bg\n\n", keyfileEscape(name))
+	fmt.Fprintf(&b, "[wifi]\nmode=ap\nssid=%s\nband=bg\n\n", formatSSID(name))
 	fmt.Fprintf(&b, "[wifi-security]\nkey-mgmt=wpa-psk\nproto=rsn;\npairwise=ccmp;\ngroup=ccmp;\npsk=%s\n\n", keyfileEscape(password))
 	b.WriteString("[ipv4]\nmethod=shared\naddress1=10.42.0.1/24\n\n[ipv6]\nmethod=disabled\n")
 	if err := store.WriteFileAtomicPerm(w.hotspotPath(), []byte(b.String()), 0o600); err != nil {
@@ -582,7 +599,7 @@ func (w *NMWifi) CloseHotspot() error {
 func (w *NMWifi) stations(dev string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, w.tool(w.Iw, "iw"), "dev", dev, "station", "dump").Output()
+	out, err := exec.CommandContext(ctx, "iw", "dev", dev, "station", "dump").Output()
 	if err != nil {
 		log.Printf("wifi: counting the devices in the hotspot: %v", err)
 		return 1
@@ -615,15 +632,11 @@ func (w *NMWifi) Join(ctx context.Context, name, password string) error {
 		}
 	}
 	started := time.Now()
-	path, err := w.save(name, password)
+	path, uuid, err := w.save(name, password)
 	if err != nil {
 		return &JoinError{JoinOther}
 	}
-	timeout := w.Timeout
-	if timeout == 0 {
-		timeout = 40 * time.Second
-	}
-	_, err = w.run(ctx, "-w", strconv.Itoa(int(timeout.Seconds())), "connection", "up", "uuid", keyfileValue(path, "uuid"))
+	_, err = w.run(ctx, "-w", strconv.Itoa(int(joinTimeout.Seconds())), "connection", "up", "uuid", uuid)
 	if err == nil {
 		w.notify()
 		return nil
@@ -638,17 +651,6 @@ func (w *NMWifi) Join(ctx context.Context, name, password string) error {
 	w.reload()
 	log.Printf("wifi: joining a network failed: %s", kind)
 	return &JoinError{kind}
-}
-
-// keyfileValue is the first value of the key in a login, "" if there is none.
-func keyfileValue(path, key string) string {
-	data, _ := os.ReadFile(path)
-	for _, line := range strings.Split(string(data), "\n") {
-		if v, ok := strings.CutPrefix(line, key+"="); ok {
-			return v
-		}
-	}
-	return ""
 }
 
 // joinFailure tells why nmcli failed, from NetworkManager's reason in its
@@ -677,7 +679,7 @@ func (w *NMWifi) joinFailure(ctx context.Context, err error, since time.Time) st
 func (w *NMWifi) wrongKeySince(since time.Time) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, w.tool(w.Journalctl, "journalctl"), "-u", "wpa_supplicant", "-o", "cat", "--no-pager",
+	out, err := exec.CommandContext(ctx, "journalctl", "-u", "wpa_supplicant", "-o", "cat", "--no-pager",
 		"--since", "@"+strconv.FormatInt(since.Unix(), 10)).Output()
 	return err == nil && bytes.Contains(out, []byte("reason=WRONG_KEY"))
 }

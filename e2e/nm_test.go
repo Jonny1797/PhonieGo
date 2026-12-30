@@ -211,3 +211,73 @@ func TestRealRadioWithoutNetworkManagerDoesNotHoldUpTheBox(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// The values are what NetworkManager 1.52.1 writes and reads for these names and
+// passwords ("nmcli --offline connection add"): a name that isn't plain is a list
+// of bytes, and a space at the beginning of a password is "\s".
+func TestRealRadioStoresUnusualNamesAndPasswordsAsNetworkManagerReadsThem(t *testing.T) {
+	data, music := setup(t)
+	fakeNmcli(t, data)
+	t.Setenv("PHONIEGO_WIFI", "networkmanager")
+	if err := os.MkdirAll(filepath.Join(data, "network"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Written by NetworkManager, in both of its forms.
+	for file, ssid := range map[string]string{"a": "77;195;188;108;108;101;114;", "b": `semi\\;colon`} {
+		login := strings.Replace(homeLogin, "ssid=Home", "ssid="+ssid, 1)
+		if err := os.WriteFile(filepath.Join(data, "network", file+".nmconnection"), []byte(login), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := start(t, data, music)
+	br := newBrowser(t)
+	want := map[string]bool{"Müller": true, "semi;colon": true}
+	for _, n := range []struct{ name, password, ssid, psk string }{
+		{"Plain Net!", "plain;pass#1=", "Plain Net!", "plain;pass#1="},
+		{" lead", "  two spaces ", "32;108;101;97;100;", `\s two spaces `},
+		{"65;66;", `back\slash`, "54;53;59;54;54;59;", `back\\slash`},
+		{"Käse", "Käsebrot", "75;195;164;115;101;", "Käsebrot"},
+	} {
+		if code, body := br.post(b, "/api/wifi/save", "name", n.name, "password", n.password); code != 200 {
+			t.Fatalf("saving %q: %d %s", n.name, code, body)
+		}
+		if login := readLogins(t, data)[n.ssid]; !strings.Contains(login, "\npsk="+n.psk+"\n") {
+			t.Errorf("%q: want ssid=%s and psk=%s in\n%v", n.name, n.ssid, n.psk, readLogins(t, data))
+		}
+		want[n.name] = true
+	}
+	got := map[string]bool{}
+	for _, k := range knownNetworks(t, br, b) {
+		got[k.Name] = true
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("want %v, got %v", want, got)
+	}
+	// Known by its name: a new password doesn't add a second login.
+	if code, body := br.post(b, "/api/wifi/save", "name", "Müller", "password", "new-password"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if n := len(knownNetworks(t, br, b)); n != len(want) {
+		t.Fatalf("%d logins", n)
+	}
+}
+
+func TestLoginsOfTheRealRadioSurviveARestart(t *testing.T) {
+	data, music := setup(t)
+	fakeNmcli(t, data)
+	t.Setenv("PHONIEGO_WIFI", "networkmanager")
+	b := start(t, data, music)
+	if code, body := newBrowser(t).post(b, "/api/wifi/save", "name", "Cafe", "password", "cafe-password"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	before := readLogins(t, data)
+	b.stop()
+
+	b = start(t, data, music)
+	if got := knownNetworks(t, newBrowser(t), b); len(got) != 1 || got[0].Name != "Cafe" {
+		t.Fatalf("%v", got)
+	}
+	if after := readLogins(t, data); !reflect.DeepEqual(after, before) {
+		t.Fatalf("before %v, after %v", before, after)
+	}
+}
