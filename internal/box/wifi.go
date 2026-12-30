@@ -58,7 +58,7 @@ func (b *Box) WifiForget(name string) error {
 	return err
 }
 
-// WifiError is a login that can't be saved. Code is what the web UI shows:
+// WifiError is a login or a hotspot password that can't be saved. Code is what the web UI shows:
 // name_required, name_too_long, password_required, password_too_short,
 // password_too_long or unsupported_network.
 type WifiError struct{ Code string }
@@ -100,7 +100,7 @@ func (b *Box) WifiNearby() ([]hw.NearbyWifi, error) {
 func (b *Box) nearbyRaw() ([]hw.NearbyWifi, error) {
 	var cached []hw.NearbyWifi
 	var open bool
-	b.Do(func() { open, cached = b.hs.open, b.hs.nearby })
+	b.Do(func() { open, cached = b.wifi.open, b.wifi.nearby })
 	if open {
 		return cached, nil
 	}
@@ -174,7 +174,7 @@ func (b *Box) watchWifi() {
 		}
 		b.Do(func() {
 			b.observeWifi(st)
-			b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network, Hotspot: b.hotspotState(), Join: b.hs.join}
+			b.state.Wifi = WifiState{Manageable: true, Connection: st.Connection, Network: st.Network, Hotspot: b.hotspotState(), Join: b.wifi.join}
 		})
 		select {
 		case <-radio.Changes():
@@ -187,18 +187,12 @@ func (b *Box) watchWifi() {
 
 // hotspotState is the hotspot's settings as far as the state shows them.
 func (b *Box) hotspotState() HotspotState {
-	return HotspotState{Available: b.cfg.Wifi.HotspotSupported(), Enabled: b.hs.conf.enabled, PasswordSet: b.hs.conf.password != ""}
+	return HotspotState{Available: b.cfg.Wifi.HotspotSupported(), Enabled: b.wifi.conf.enabled, PasswordSet: b.wifi.conf.password != ""}
 }
 
 // ErrHotspotFile means the hotspot file exists but can't be read, so it isn't
 // overwritten.
 var ErrHotspotFile = errors.New("the hotspot file can't be read")
-
-// HotspotError is a hotspot setting that can't be saved. Code is
-// password_too_short or password_too_long.
-type HotspotError struct{ Code string }
-
-func (e *HotspotError) Error() string { return "hotspot: " + e.Code }
 
 // HotspotChange turns the hotspot on or off (enabled) and sets its password
 // (password), each only if given. The file is written before the state
@@ -210,9 +204,9 @@ func (b *Box) HotspotChange(enabled *bool, password *string) error {
 	if password != nil {
 		switch {
 		case len(*password) < 8:
-			return &HotspotError{"password_too_short"}
+			return &WifiError{"password_too_short"}
 		case len(*password) > 63:
-			return &HotspotError{"password_too_long"}
+			return &WifiError{"password_too_long"}
 		}
 	}
 	var err error
@@ -234,7 +228,7 @@ func (b *Box) HotspotChange(enabled *bool, password *string) error {
 				return
 			}
 		}
-		h := &b.hs
+		h := &b.wifi
 		wasOn := h.conf.enabled
 		h.conf = b.withRadio(conf)
 		b.state.Wifi.Hotspot = b.hotspotState()

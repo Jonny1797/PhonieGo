@@ -104,10 +104,10 @@ func writeHotspotConfig(path string, c hotspotConfig) error {
 	return store.WriteFileAtomicPerm(path, data, 0o600)
 }
 
-// hotspotRules decides when the box opens and closes its hotspot and when it
-// looks for a known Wi-Fi. It lives on the event goroutine; the radio's slow
+// wifiRules decides when the box opens and closes its hotspot, when it looks
+// for a known Wi-Fi, and holds the attempt to join one from the hotspot. It lives on the event goroutine; the radio's slow
 // calls run in the background.
-type hotspotRules struct {
+type wifiRules struct {
 	conf hotspotConfig
 	// offline: the box has no connection, and offlineSince is when that began.
 	offline      bool
@@ -141,14 +141,14 @@ type hotspotRules struct {
 }
 
 // start is called when the box starts running.
-func (h *hotspotRules) start(now time.Time, conf hotspotConfig) {
+func (h *wifiRules) start(now time.Time, conf hotspotConfig) {
 	h.conf = conf
 	h.offline, h.offlineSince = true, now
 	h.schedule(now)
 }
 
 // schedule plans the attempts to connect of an offline box from 'from' on.
-func (h *hotspotRules) schedule(from time.Time) {
+func (h *wifiRules) schedule(from time.Time) {
 	if h.conf.canOpen() && !h.closedIdle {
 		h.every = reconnectEvery
 	} else {
@@ -158,7 +158,7 @@ func (h *hotspotRules) schedule(from time.Time) {
 }
 
 // openAfter is how long the box waits offline before it opens the hotspot.
-func (h *hotspotRules) openAfter() time.Duration {
+func (h *wifiRules) openAfter() time.Duration {
 	if h.everConnected {
 		return openAfterLoss
 	}
@@ -167,7 +167,7 @@ func (h *hotspotRules) openAfter() time.Duration {
 
 // observeWifi takes in what the radio reports. Call it on the event goroutine.
 func (b *Box) observeWifi(st hw.WifiStatus) {
-	h, now := &b.hs, b.cfg.Clock.Now()
+	h, now := &b.wifi, b.cfg.Clock.Now()
 	wasOpen := h.open
 	h.open = st.Connection == hw.WifiHotspot
 	switch st.Connection {
@@ -190,7 +190,7 @@ func (b *Box) observeWifi(st hw.WifiStatus) {
 
 // checkHotspot runs on every tick, on the event goroutine.
 func (b *Box) checkHotspot() {
-	radio, h := b.cfg.Wifi, &b.hs
+	radio, h := b.cfg.Wifi, &b.wifi
 	if radio == nil {
 		return
 	}
@@ -203,18 +203,7 @@ func (b *Box) checkHotspot() {
 	switch {
 	case h.open && !h.conf.canOpen():
 		// Turned off, or its password is gone.
-		h.busy = true
-		go func() {
-			if err := radio.CloseHotspot(); err != nil {
-				log.Printf("wifi: closing the hotspot: %v", err)
-			}
-			b.Do(func() {
-				h.busy = false
-				h.schedule(b.cfg.Clock.Now())
-				h.next = b.cfg.Clock.Now() // look for a known Wi-Fi at once
-			})
-			b.WifiRefresh()
-		}()
+		b.closeHotspot(false)
 	case h.open && h.openPassword != "" && h.openPassword != h.conf.password:
 		// A new password: the phone has to connect again.
 		h.busy = true
@@ -242,19 +231,7 @@ func (b *Box) checkHotspot() {
 		if now.Before(h.lastActive.Add(hotspotIdle)) {
 			return
 		}
-		h.busy = true
-		go func() {
-			if err := radio.CloseHotspot(); err != nil {
-				log.Printf("wifi: closing the hotspot: %v", err)
-			}
-			b.Do(func() {
-				h.busy = false
-				h.closedIdle = true
-				// Look for a known Wi-Fi at once, then every 3 minutes.
-				h.every, h.next = searchEvery, b.cfg.Clock.Now()
-			})
-			b.WifiRefresh()
-		}()
+		b.closeHotspot(true)
 	case h.offline && b.state.Wifi.Connection == hw.WifiNone:
 		if h.conf.canOpen() && (h.openNow || !h.closedIdle && !now.Before(h.offlineSince.Add(h.openAfter()))) {
 			b.openHotspot()
@@ -272,10 +249,30 @@ func (b *Box) checkHotspot() {
 	}
 }
 
+// closeHotspot closes the hotspot, then looks for a known Wi-Fi at once. After
+// idle, the hotspot stays closed until a connection was made and lost again.
+func (b *Box) closeHotspot(idle bool) {
+	h := &b.wifi
+	h.busy = true
+	go func() {
+		if err := b.cfg.Wifi.CloseHotspot(); err != nil {
+			log.Printf("wifi: closing the hotspot: %v", err)
+		}
+		b.Do(func() {
+			h.busy = false
+			h.closedIdle = h.closedIdle || idle
+			now := b.cfg.Clock.Now()
+			h.schedule(now)
+			h.next = now
+		})
+		b.WifiRefresh()
+	}()
+}
+
 // openHotspot searches once, then opens the hotspot, unless the box has
 // connected meanwhile.
 func (b *Box) openHotspot() {
-	radio, h := b.cfg.Wifi, &b.hs
+	radio, h := b.cfg.Wifi, &b.wifi
 	h.busy = true
 	password := h.conf.password
 	h.openNow = false

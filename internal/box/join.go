@@ -54,7 +54,7 @@ type joinAttempt struct {
 }
 
 func (b *Box) setJoin(j *JoinState) {
-	b.hs.join = j
+	b.wifi.join = j
 	b.state.Wifi.Join = j
 }
 
@@ -67,7 +67,7 @@ func (b *Box) WifiJoin(name, password string) (JoinInfo, error) {
 	}
 	var err error
 	b.Do(func() {
-		h, radio := &b.hs, b.cfg.Wifi
+		h, radio := &b.wifi, b.cfg.Wifi
 		switch {
 		case !h.open:
 			err = ErrNotInHotspot
@@ -129,7 +129,7 @@ func (b *Box) WifiJoin(name, password string) (JoinInfo, error) {
 // still runs stays. Call it outside Do.
 func (b *Box) WifiJoinDismiss() {
 	b.Do(func() {
-		if j := b.hs.join; j != nil && j.Status != JoinTrying {
+		if j := b.wifi.join; j != nil && j.Status != JoinTrying {
 			b.setJoin(nil)
 		}
 	})
@@ -138,7 +138,7 @@ func (b *Box) WifiJoinDismiss() {
 // checkJoin ends an attempt that has taken too long; the radio call returns
 // and the hotspot comes back.
 func (b *Box) checkJoin() {
-	if j := b.hs.joining; j != nil && !b.cfg.Clock.Now().Before(j.deadline) {
+	if j := b.wifi.joining; j != nil && !b.cfg.Clock.Now().Before(j.deadline) {
 		j.cancel()
 	}
 }

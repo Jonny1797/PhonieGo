@@ -113,6 +113,11 @@ func TestPasswordsAreNeverShown(t *testing.T) {
 	waitFor(t, ev, "connected", func(s state) bool { return s.Wifi.Connection == "connected" })
 	br := newBrowser(t)
 	br.post(b, "/api/wifi/forget", "name", "Old")
+	// Saving, also when it is refused, and an attempt to join.
+	for _, path := range []string{"/api/wifi/save", "/api/wifi/join"} {
+		br.post(b, path, "name", "New", "password", "new-secret")
+		br.post(b, path, "name", strings.Repeat("n", 33), "password", "refused-secret")
+	}
 	_, known := br.get(b, "/api/wifi/known")
 	_, logs := br.get(b, "/api/log")
 	_, events := br.get(b, "/api/cards")
@@ -341,5 +346,23 @@ func TestBoxWithoutARadioCannotAddNetworks(t *testing.T) {
 	c2, _ := br.post(b, "/api/wifi/save", "name", "Trip", "password", "trip-password")
 	if c1 != http.StatusNotImplemented || c2 != http.StatusNotImplemented {
 		t.Fatalf("%d %d", c1, c2)
+	}
+}
+
+// With the real radio next to a simulated reader there is no simulated radio to
+// operate.
+func TestDeveloperPageHasNoRadioToSetNextToARealOne(t *testing.T) {
+	data, music := setup(t)
+	fakeNmcli(t, data)
+	t.Setenv("PHONIEGO_WIFI", "networkmanager")
+	b := start(t, data, music)
+	br := newBrowser(t)
+	for _, path := range []string{"/dev/wifi", "/dev/wifi/radio"} {
+		if code, body := br.get(b, path); code != http.StatusNotFound {
+			t.Errorf("%s: %d %s", path, code, body)
+		}
+	}
+	if code, body := br.post(b, "/dev/wifi", "known", "Home"); code == http.StatusOK {
+		t.Errorf("setting it: %d %s", code, body)
 	}
 }

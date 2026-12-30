@@ -476,3 +476,47 @@ func TestLockedBrowserCannotChangeTheHotspot(t *testing.T) {
 		t.Fatalf("changed: %s", f)
 	}
 }
+
+func TestTurningTheHotspotOnOpensItWithoutTheWaitAfterALoss(t *testing.T) {
+	b, _, ev := hotspotBox(t, `{"version":1,"enabled":false,"password":"Sunny-Meadow-42"}`)
+	b.post("/dev/wifi", "known", "Home", "nearby", "Home")
+	waitFor(t, ev, "connected", func(s state) bool { return s.Wifi.Connection == "connected" })
+	b.post("/dev/wifi", "drop", "true")
+	waitFor(t, ev, "lost", func(s state) bool { return s.Wifi.Connection == "none" })
+	// The clock stands still: by the rules it would open in 5 minutes.
+	if code, body := newBrowser(t).post(b, "/api/wifi/hotspot", "enabled", "true"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	waitFor(t, ev, "hotspot", isHotspot)
+}
+
+func TestTurningTheHotspotOffAndOnOpensItAfterItClosedForLackOfDevices(t *testing.T) {
+	b, _, ev := hotspotBox(t, hotspotOn)
+	advance(b, "1m")
+	waitFor(t, ev, "hotspot", isHotspot)
+	advance(b, "10m")
+	waitFor(t, ev, "closed", func(s state) bool { return s.Wifi.Connection == "none" })
+	br := newBrowser(t)
+	for _, on := range []string{"false", "true"} {
+		if code, body := br.post(b, "/api/wifi/hotspot", "enabled", on); code != 200 {
+			t.Fatalf("%d %s", code, body)
+		}
+	}
+	waitFor(t, ev, "hotspot", isHotspot)
+}
+
+func TestMusicAndCardsGoOnWhileTheHotspotCloses(t *testing.T) {
+	b, _, ev := hotspotBox(t, hotspotOn)
+	advance(b, "1m")
+	waitFor(t, ev, "hotspot", isHotspot)
+	b.post("/dev/wifi", "busy", "true") // closing doesn't answer
+	advance(b, "10m")
+	quiet()
+	b.post("/dev/place", "id", "04A1")
+	waitFor(t, ev, "playing", func(s state) bool { return s.Playback == "play" && s.Card == "04A1" })
+	b.post("/dev/wifi", "busy", "false")
+	s := waitFor(t, ev, "closed", func(s state) bool { return s.Wifi.Connection == "none" })
+	if s.Playback != "play" {
+		t.Fatalf("closing the hotspot stopped the music: %+v", s)
+	}
+}

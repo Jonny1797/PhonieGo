@@ -192,3 +192,24 @@ func TestCardPlaysAtOnceWhileAnAttemptRuns(t *testing.T) {
 	b.post("/dev/place", "id", "04A1")
 	waitFor(t, ev, "playing", func(s state) bool { return s.Playback == "play" && s.Card == "04A1" })
 }
+
+func TestMusicAndButtonsKeepWorkingWhileAnAttemptRuns(t *testing.T) {
+	data, music := setup(t)
+	writeCards(t, data, storyCard)
+	buttonSettings(t, data, `"idle_shutdown_minutes":0,"buttons":[{"name":"vol","pin":5,"short":"volume_up"}]`)
+	writeHotspot(t, data, hotspotOn)
+	b := start(t, data, music)
+	ev := b.events()
+	next(t, ev)
+	playing(t, b, ev)
+	b.post("/dev/wifi", "nearby", "Home", "join", "hang")
+	advance(b, "1m")
+	waitFor(t, ev, "hotspot", isHotspot)
+	newBrowser(t).post(b, "/api/wifi/join", "name", "Home", "password", "home-password")
+	radioEventually(t, b, "attempt", func(r radioLog) bool { return r.Joins == 1 })
+	tapButton(b, "vol")
+	s := waitFor(t, ev, "volume 35", func(s state) bool { return s.Volume == 35 })
+	if s.Playback != "play" || s.Wifi.Join == nil || s.Wifi.Join.Status != "trying" {
+		t.Fatalf("the music should play on during the attempt: %+v", s)
+	}
+}

@@ -182,9 +182,9 @@ type Box struct {
 	// powerOnUntil ends the time in which placed cards count as present at power-on.
 	powerOnUntil time.Time
 	// lift is a card that was removed in hold mode and may be placed again.
-	lift *pendingLift
+	lift *liftedCard
 	// gone is the card that is no longer read, for the log.
-	gone *pendingLift
+	gone *liftedCard
 	// errSound is set while the error sound plays over the music.
 	errSound *errorSound
 	// queue is the files of the music a card started, in playing order.
@@ -209,7 +209,7 @@ type Box struct {
 	// wifiKick asks watchWifi to read the radio again.
 	wifiKick chan struct{}
 	// hs is what the box decides about the hotspot.
-	hs hotspotRules
+	wifi wifiRules
 
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
@@ -224,7 +224,7 @@ type Box struct {
 	queueVersion string
 }
 
-type pendingLift struct {
+type liftedCard struct {
 	id string
 	at time.Time
 }
@@ -298,7 +298,7 @@ func (b *Box) Run() {
 	b.idleSince = b.cfg.Clock.Now()
 	go b.watchMPD()
 	if b.cfg.Wifi != nil {
-		b.hs.start(b.cfg.Clock.Now(), b.withRadio(loadHotspotConfig(b.cfg.HotspotFile)))
+		b.wifi.start(b.cfg.Clock.Now(), b.withRadio(loadHotspotConfig(b.cfg.HotspotFile)))
 		b.state.Wifi.Hotspot = b.hotspotState()
 	}
 	go b.watchWifi()
@@ -582,12 +582,12 @@ func (b *Box) onCard(ev hw.CardEvent) {
 		if b.state.CardOnReader == ev.ID {
 			b.state.CardOnReader = ""
 			now := b.cfg.Clock.Now()
-			b.gone = &pendingLift{id: ev.ID, at: now}
+			b.gone = &liftedCard{id: ev.ID, at: now}
 			log.Printf("card %q: no longer read", ev.ID)
 		}
 		// Hold mode: the card counts as removed after liftDelay.
 		if b.cfg.Settings.CardMode == settings.HoldMode && b.state.Card == ev.ID {
-			b.lift = &pendingLift{id: ev.ID, at: b.cfg.Clock.Now()}
+			b.lift = &liftedCard{id: ev.ID, at: b.cfg.Clock.Now()}
 		}
 		return
 	}
