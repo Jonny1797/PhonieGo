@@ -32,12 +32,16 @@ _Avoid_: Action, function
 Choosing music in the web UI and then placing a card to give it that assignment. The box waits for the card for 60 seconds, and the card doesn't play meanwhile.
 _Avoid_: Registering (what happens to the card), pairing, linking
 
+**Checking**:
+Placing cards to see their assignments in the web UI without running them.
+_Avoid_: Test mode, preview, dry run
+
 **Broken card**:
 A registered card whose assigned music no longer exists on the box.
 _Avoid_: Invalid card, unknown card (a card that isn't registered)
 
 **Resume position**:
-The place where a registered card's playback continues, including the song order if shuffled. It belongs to the card, not to the music, and exists as long as the card is registered.
+The place where a registered card's playback continues, including the song order if it was shuffled or changed in the web UI. It belongs to the card, not to the music, and exists as long as the card is registered.
 _Avoid_: Bookmark, progress
 
 **Hold mode**:
@@ -64,8 +68,16 @@ _Avoid_: Password, lock code
 A directory of songs on the box, regardless of their metadata.
 _Avoid_: Album, playlist
 
+**Mute**:
+Silencing every sound of the box while its music goes on unheard. Only the web UI or a restart ends it: cards and buttons can't.
+_Avoid_: Pause (stops the music), volume 0
+
+**Sleep timer**:
+A chosen time after which the music fades out and pauses. It doesn't switch the box off: the box is then idle and shuts down as usual.
+_Avoid_: Idle shutdown
+
 **Idle**:
-The state of a box on which nothing is playing, nobody is using a card, button or the web UI, and no upload or update is running. A card lying on the reader or an open web UI page doesn't count as use.
+The state of a box on which nothing is playing or the music is muted, nobody is using a card, button or the web UI, and no upload or update is running. A card lying on the reader or an open web UI page doesn't count as use.
 _Avoid_: Inactive, standby
 
 **Hotspot**:
