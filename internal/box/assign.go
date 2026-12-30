@@ -45,6 +45,7 @@ func (b *Box) AssignStart(card store.Card) error {
 		return err
 	}
 	b.waiting = nil
+	b.CheckingStop()
 	b.assign = &assignment{card: card, deadline: b.cfg.Clock.Now().Add(assignTimeout)}
 	b.state.Assign = &AssignState{Status: AssignWaiting}
 	if id := b.state.CardOnReader; id != "" && !b.state.PowerOff {

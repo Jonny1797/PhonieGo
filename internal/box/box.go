@@ -78,6 +78,9 @@ type State struct {
 	PinSet bool `json:"pin_set"`
 	// Assign is set while a card is being assigned from the web UI.
 	Assign *AssignState `json:"assign"`
+	// Checking is set while placed cards show their assignment and run
+	// nothing.
+	Checking *CheckingState `json:"checking"`
 	// Update is what the web UI shows about the box's software.
 	Update UpdateState `json:"update"`
 	// Wi-Fi is what the web UI shows about the radio.
@@ -179,6 +182,7 @@ type Box struct {
 	state    State
 	waiting  *waitingCard // nil if no card waits for the library scan
 	assign   *assignment  // nil unless a card is being assigned
+	checking *checking    // nil unless placed cards are only being shown
 	// powerOnUntil ends the time in which placed cards count as present at power-on.
 	powerOnUntil time.Time
 	// lift is a card that was removed in hold mode and may be placed again.
@@ -321,7 +325,7 @@ func (b *Box) Run() {
 			b.afterEvent()
 		case <-tick.C:
 			b.checkHotspot()
-			if b.lift != nil || b.errSound != nil || b.assigning() || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
+			if b.lift != nil || b.errSound != nil || b.assigning() || b.checking != nil || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
 				b.afterEvent()
 			}
 		case <-b.done:
@@ -334,6 +338,8 @@ func (b *Box) afterEvent() {
 	b.checkButtons()
 	b.checkLift()
 	b.checkAssign()
+	b.checkChecking()
+	b.updateChecking()
 	b.checkErrorSound()
 	b.finishStartup()
 	b.playWaiting()
@@ -609,6 +615,10 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	if b.assigning() {
 		// The card gets the assignment instead of playing.
 		b.recognise(ev.ID)
+		return
+	}
+	if b.checking != nil {
+		b.checkCard(ev.ID)
 		return
 	}
 	card, ok := b.cards[ev.ID]

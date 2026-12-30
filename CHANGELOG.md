@@ -11,6 +11,7 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 
 ### Added
 
+- The Cards screen can check cards: while checking is on, a placed card shows its name, music, play options and commands (or that its music is missing, or that it isn't registered, with a button to edit or register it) and nothing is played or run, not even a shutdown card. Music that plays goes on, and buttons work. Checking ends on request, when the screen is left, after 5 minutes without a card or when assigning starts. With a PIN set, it needs an unlocked browser.
 - The log records when a card is no longer read, when it is read again (with how long it was gone, also for losses under 1 second), and when hold mode pauses the music because the card is gone.
 - Settings shows which Wi-Fi the box is connected to and which networks it knows. It can add a network (from those nearby or by typing its name, also hidden ones), change a password and remove a network; removing the one in use asks first. The box saves a login without trying it and keeps its connection. Stored passwords are never shown. The hint that Wi-Fi is changed over SSH is gone.
 - A box without a known Wi-Fi opens its own hotspot, named like the box, 1 minute after the start or 5 minutes after losing the connection. It uses WPA2 on 2.4 GHz and the fixed address `10.42.0.1`, and gives phones no internet access. It closes after 10 minutes without a device, and the box then looks for a known Wi-Fi at once and every 3 minutes. Settings can turn it off and on and change its password.

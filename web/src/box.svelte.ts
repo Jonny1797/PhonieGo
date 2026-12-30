@@ -51,10 +51,12 @@ export interface State {
   unknown_card: string
   /** Set while a card is being assigned from the music screen. */
   assign: { status: 'waiting' | 'confirm' | 'done'; card?: string; current?: { title: string; music?: { type: string; path?: string; album?: string } } } | null
+  /** Set while placed cards only show their assignment. */
+  checking: { card?: string; info?: { id: string; title: string; name?: string; broken: boolean; music?: { type: string; path?: string; album?: string }; shuffle?: boolean; from_beginning?: boolean; volume?: number; commands?: string[] } } | null
 }
 
 const empty: State = {
-  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null,
+  playback: 'stop', volume: 0, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null, checking: null,
   update: { available: false, version: '', previous: '', operation: null, result: null },
 }
 

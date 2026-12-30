@@ -275,5 +275,14 @@
   "music.choose": "Wählen",
   "music.chooseFolder": "Ordner {name} wählen",
   "music.chooseAlbum": "Album {name} wählen",
-  "music.choosing": "Musik für die Karte wählen"
+  "music.choosing": "Musik für die Karte wählen",
+  "checking.start": "Karten prüfen",
+  "checking.title": "Karten werden geprüft",
+  "checking.hint": "Lege eine Karte auf, um zu sehen, was sie macht. Es wird nichts abgespielt oder ausgeführt.",
+  "checking.stop": "Prüfen beenden",
+  "checking.unregistered": "Karte {id} ist nicht registriert.",
+  "checking.register": "Registrieren",
+  "checking.edit": "Bearbeiten",
+  "checking.noMusic": "Keine Musik",
+  "checking.startFailed": "Das Prüfen konnte nicht gestartet werden."
 }

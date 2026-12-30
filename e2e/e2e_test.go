@@ -61,6 +61,10 @@ type state struct {
 		Card    string    `json:"card"`
 		Current *cardInfo `json:"current"`
 	} `json:"assign"`
+	Checking *struct {
+		Card string    `json:"card"`
+		Info *cardInfo `json:"info"`
+	} `json:"checking"`
 
 	Update *struct {
 		Available bool       `json:"available"`

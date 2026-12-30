@@ -275,5 +275,14 @@
   "music.choose": "Choose",
   "music.chooseFolder": "Choose folder {name}",
   "music.chooseAlbum": "Choose album {name}",
-  "music.choosing": "Choose music for the card"
+  "music.choosing": "Choose music for the card",
+  "checking.start": "Check cards",
+  "checking.title": "Checking cards",
+  "checking.hint": "Place a card to see what it does. Nothing is played or run.",
+  "checking.stop": "End checking",
+  "checking.unregistered": "Card {id} is not registered.",
+  "checking.register": "Register",
+  "checking.edit": "Edit",
+  "checking.noMusic": "No music",
+  "checking.startFailed": "Checking could not be started."
 }

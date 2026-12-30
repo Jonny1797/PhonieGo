@@ -314,6 +314,13 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 	mux.HandleFunc("POST /api/assign/cancel", func(w http.ResponseWriter, r *http.Request) {
 		b.Do(b.AssignCancel)
 	})
+	// checking shows placed cards instead of running them.
+	mux.HandleFunc("POST /api/checking/start", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.CheckingStart)
+	})
+	mux.HandleFunc("POST /api/checking/stop", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.CheckingStop)
+	})
 	mux.HandleFunc("POST /api/rescan", func(w http.ResponseWriter, r *http.Request) {
 		if err := lib.Rescan(); err != nil {
 			http.Error(w, err.Error(), 500)
