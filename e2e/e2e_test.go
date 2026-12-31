@@ -52,14 +52,17 @@ type state struct {
 	Muted               bool   `json:"muted"`
 	Shuffled            bool   `json:"shuffled"`
 	Repeat              string `json:"repeat"`
-	MaxVolume           int    `json:"max_volume"`
-	Starting            bool   `json:"starting"`
-	ShuttingDown        bool   `json:"shutting_down"`
-	PowerOff            bool   `json:"power_off"`
-	Scanning            bool   `json:"scanning"`
-	CardsVersion        int    `json:"cards_version"`
-	PinSet              bool   `json:"pin_set"`
-	Assign              *struct {
+	SleepTimer          *struct {
+		Left float64 `json:"left"`
+	} `json:"sleep_timer"`
+	MaxVolume    int  `json:"max_volume"`
+	Starting     bool `json:"starting"`
+	ShuttingDown bool `json:"shutting_down"`
+	PowerOff     bool `json:"power_off"`
+	Scanning     bool `json:"scanning"`
+	CardsVersion int  `json:"cards_version"`
+	PinSet       bool `json:"pin_set"`
+	Assign       *struct {
 		Status  string    `json:"status"`
 		Card    string    `json:"card"`
 		Current *cardInfo `json:"current"`

@@ -104,7 +104,7 @@ test('the layout fits 360 px wide in both languages and colour modes', async ({ 
 })
 
 test('mute silences the box, shows it in every open page, and the slider ends it', async ({ page, browser, locale }) => {
-  const x = locale === 'de' ? { mute: 'Stumm', volume: 'Lautstärke' } : { mute: 'Mute', volume: 'Volume' }
+  const x = locale?.startsWith('de') ? { mute: 'Stumm', volume: 'Lautstärke' } : { mute: 'Mute', volume: 'Volume' }
   await page.goto(box.url)
   const second = await browser.newPage()
   await second.goto(box.url)
@@ -126,7 +126,7 @@ test('mute silences the box, shows it in every open page, and the slider ends it
 })
 
 test('shuffle shows whether the music is in random order, in every open page', async ({ page, browser, locale }) => {
-  const x = locale === 'de' ? 'Zufällig' : 'Shuffle'
+  const x = locale?.startsWith('de') ? 'Zufällig' : 'Shuffle'
   await page.goto(box.url)
   const second = await browser.newPage()
   await second.goto(box.url)
@@ -143,9 +143,9 @@ test('shuffle shows whether the music is in random order, in every open page', a
 })
 
 test('repeat steps through off, all and one song, in every open page', async ({ page, browser, locale }) => {
-  const x = locale === 'de' ? 'Wiederholen' : 'Repeat'
-  const all = locale === 'de' ? 'alle Lieder' : 'all songs'
-  const one = locale === 'de' ? 'ein Lied' : 'one song'
+  const x = locale?.startsWith('de') ? 'Wiederholen' : 'Repeat'
+  const all = locale?.startsWith('de') ? 'alle Lieder' : 'all songs'
+  const one = locale?.startsWith('de') ? 'ein Lied' : 'one song'
   await page.goto(box.url)
   const second = await browser.newPage()
   await second.goto(box.url)
@@ -163,5 +163,25 @@ test('repeat steps through off, all and one song, in every open page', async ({ 
   await button.click()
   await expect(button).toHaveAttribute('aria-pressed', 'false')
   await expect(second.getByRole('button', { name: x })).toHaveAttribute('aria-pressed', 'false')
+  await second.close()
+})
+
+test('the sleep timer shows its time, restarts with another choice and cancels, in every open page', async ({ page, browser, locale }) => {
+  const de = locale?.startsWith('de')
+  const min = (n: number) => (de ? `${n} Min.` : `${n} min`)
+  const cancel = de ? 'Timer abbrechen' : 'Cancel timer'
+  await page.goto(box.url)
+  const second = await browser.newPage()
+  await second.goto(box.url)
+  await expect(page.getByTestId('sleep-left')).toHaveCount(0)
+  await page.getByRole('button', { name: min(15) }).click()
+  await expect(page.getByTestId('sleep-left')).toContainText(/1[45]:\d\d/)
+  await expect(second.getByTestId('sleep-left')).toContainText(/1[45]:\d\d/)
+  await expectFits(page)
+  await page.getByRole('button', { name: min(60) }).click()
+  await expect(page.getByTestId('sleep-left')).toContainText(/(59|60):\d\d/)
+  await page.getByRole('button', { name: cancel }).click()
+  await expect(page.getByTestId('sleep-left')).toHaveCount(0)
+  await expect(second.getByTestId('sleep-left')).toHaveCount(0)
   await second.close()
 })

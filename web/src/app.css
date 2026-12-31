@@ -223,3 +223,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .row .mute[aria-pressed='true'] svg { color: inherit; }
 .row.muted input[type='range'], .row.muted .volnum { opacity: 0.5; }
 .muted-note { margin: 6px 0 0; color: var(--muted); font-size: .9em; }
+.sleep { margin-top: 18px; text-align: center; }
+.sleep h2 { font-size: 1em; margin: 0 0 6px; color: var(--muted); font-weight: 600; }
+.sleep-left { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; font-variant-numeric: tabular-nums; }
+.sleep-left .songs-button { margin: 0; }

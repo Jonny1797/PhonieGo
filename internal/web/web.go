@@ -378,6 +378,19 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	// The sleep timer needs no PIN, like playback and volume.
+	mux.HandleFunc("POST /api/sleep-timer", func(w http.ResponseWriter, r *http.Request) {
+		minutes, err := strconv.Atoi(r.FormValue("minutes"))
+		if err == nil {
+			b.Do(func() { err = b.StartSleepTimer(minutes) })
+		}
+		if err != nil {
+			http.Error(w, "minutes must be 15, 30, 45 or 60", http.StatusBadRequest)
+		}
+	})
+	mux.HandleFunc("POST /api/sleep-timer/cancel", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.CancelSleepTimer)
+	})
 	// Shuffle needs no PIN, like mute.
 	mux.HandleFunc("POST /api/shuffle", func(w http.ResponseWriter, r *http.Request) {
 		on, err := strconv.ParseBool(r.FormValue("value"))

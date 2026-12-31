@@ -76,6 +76,21 @@
   </button>
 </div>
 
+<section class="sleep" aria-label={t('player.sleep')}>
+  <h2>{t('player.sleep')}</h2>
+  <div class="extras">
+    {#each [15, 30, 45, 60] as m}
+      <button class="songs-button" onclick={() => box.startSleepTimer(m)}>{t('player.sleepMinutes', { n: m })}</button>
+    {/each}
+  </div>
+  {#if box.sleepLeft !== null}
+    <p class="sleep-left" role="status" data-testid="sleep-left">
+      <span>{t('player.sleepLeft', { time: time(box.sleepLeft) })}</span>
+      <button class="songs-button" onclick={() => box.cancelSleepTimer()}>{t('player.sleepCancel')}</button>
+    </p>
+  {/if}
+</section>
+
 {#if sheet}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="sheet-backdrop" onclick={(e) => { if (e.target === e.currentTarget) sheet = false }}>

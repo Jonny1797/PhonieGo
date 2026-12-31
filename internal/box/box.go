@@ -93,6 +93,8 @@ type State struct {
 	// Checking is set while placed cards show their assignment and run
 	// nothing.
 	Checking *CheckingState `json:"checking"`
+	// Sleep is the running sleep timer, or null.
+	Sleep *SleepState `json:"sleep_timer"`
 	// Update is what the web UI shows about the box's software.
 	Update UpdateState `json:"update"`
 	// Wi-Fi is what the web UI shows about the radio.
@@ -229,6 +231,8 @@ type Box struct {
 	// while an updater is being started from the web UI.
 	uploads        int
 	startingUpdate bool
+	// sleep is the running sleep timer, nil if none.
+	sleep *sleepTimer
 	// pad turns the buttons into commands.
 	pad *buttonPad
 
@@ -348,15 +352,21 @@ func (b *Box) Run() {
 			b.afterEvent()
 		case ev := <-b.cfg.Reader.Events():
 			b.Used()
+			if ev.Present || (b.cfg.Settings.CardMode == settings.HoldMode && ev.ID == b.state.Card) {
+				b.sleepUsed()
+			}
 			b.onCard(ev)
 			b.afterEvent()
 		case ev := <-b.cfg.Buttons.Events():
 			b.Used()
+			if ev.Pressed {
+				b.sleepUsed()
+			}
 			b.onButton(ev)
 			b.afterEvent()
 		case <-tick.C:
 			b.checkHotspot()
-			if b.lift != nil || b.errSound != nil || b.assigning() || b.checking != nil || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
+			if b.lift != nil || b.errSound != nil || b.assigning() || b.checking != nil || b.sleep != nil || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
 				b.afterEvent()
 			}
 		case <-b.done:
@@ -372,6 +382,7 @@ func (b *Box) afterEvent() {
 	b.checkChecking()
 	b.updateChecking()
 	b.checkErrorSound()
+	b.checkSleep()
 	b.finishStartup()
 	b.playWaiting()
 	b.refresh()
@@ -503,6 +514,7 @@ func (b *Box) SetVolume(v int) error {
 // ChooseVolume is SetVolume for the volume slider of the web UI: it also ends
 // mute. Call from Do.
 func (b *Box) ChooseVolume(v int) error {
+	b.sleepUsed()
 	if b.muted {
 		b.muted = false
 		b.state.Muted = false
@@ -513,6 +525,7 @@ func (b *Box) ChooseVolume(v int) error {
 // SetMuted silences the box without pausing, or brings the volume from before
 // back (within the limits of today). Call from Do.
 func (b *Box) SetMuted(on bool) error {
+	b.sleepUsed()
 	if on == b.muted {
 		return nil
 	}
@@ -549,6 +562,7 @@ func (b *Box) watchMPD() {
 
 // Seek jumps to second sec of the current song. Call from Do.
 func (b *Box) Seek(sec float64) error {
+	b.sleepUsed()
 	if b.state.Song == nil || sec < 0 || sec > b.state.Duration {
 		return ErrInvalidSeek
 	}
@@ -561,6 +575,7 @@ func (b *Box) PlaySong(index int) error {
 	if index < 0 || index >= len(b.state.Queue) || b.state.Starting {
 		return ErrInvalidSong
 	}
+	b.sleepUsed()
 	b.endErrorSound()
 	_, err := b.cfg.MPD.Do("play", strconv.Itoa(index))
 	return err
@@ -590,6 +605,7 @@ func (b *Box) PlayMusic(m store.Music, from string) error {
 	}
 	// The latest action wins: a card that waited for the scan doesn't start.
 	b.waiting = nil
+	b.sleepUsed()
 	b.savePosition() // of the card whose music this replaces
 	b.endErrorSound()
 	if err := b.play(songs, pos); err != nil {
@@ -658,6 +674,7 @@ func (b *Box) SetRepeat(mode string) error {
 	if b.state.Starting || b.music == nil {
 		return ErrNoCurrentSong
 	}
+	b.sleepUsed()
 	if b.errSound == nil {
 		st, err := b.cfg.MPD.Map("status")
 		if err != nil {
@@ -685,6 +702,7 @@ func (b *Box) SetShuffle(on bool) error {
 	if b.state.Starting || b.music == nil {
 		return ErrNoCurrentSong
 	}
+	b.sleepUsed()
 	c := b.cfg.MPD
 	var curID, curFile string
 	if e := b.errSound; e != nil {
@@ -1051,6 +1069,7 @@ func (b *Box) runCommands(id string, cmds []string) {
 
 // RunCommand runs one of store.Commands. Call from Do.
 func (b *Box) RunCommand(name string) error {
+	b.sleepUsed()
 	switch name {
 	case "shutdown":
 		// Before asking MPD anything: the box must switch off without it, too.
@@ -1122,6 +1141,7 @@ func atoi(s string) (int, bool) {
 
 // shutdown saves all data, plays the shutdown sound and requests power-off.
 func (b *Box) shutdown() error {
+	b.CancelSleepTimer() // the shutdown sound at the volume from before
 	// A card that still waits must not start its music after the shutdown.
 	b.waiting = nil
 	b.endErrorSound()
@@ -1367,7 +1387,7 @@ type playPosition struct {
 // the music plays or is paused. It saves on pause, on a song change, and every
 // positionInterval, so that a power cut loses little.
 func (b *Box) savePosition() {
-	if b.state.Card == "" || b.errSound != nil || b.state.Starting || b.state.ShuttingDown {
+	if b.state.Card == "" || b.errSound != nil || b.state.Starting || b.state.ShuttingDown || b.fadingNow() {
 		return
 	}
 	c := b.cfg.MPD
@@ -1676,8 +1696,16 @@ func (b *Box) refresh() {
 		}
 		if b.muted {
 			b.state.Volume = b.mutedVolume
+		} else if b.sleep != nil && b.sleep.faded {
+			// The fade-out isn't shown: the volume from before.
+			b.state.Volume = b.sleep.volume
 		} else if v, err := strconv.Atoi(st["volume"]); err == nil {
 			b.state.Volume = v
+		}
+		if b.sleep != nil {
+			b.state.Sleep = &SleepState{Left: max(0, b.sleep.end.Sub(b.cfg.Clock.Now()).Seconds())}
+		} else {
+			b.state.Sleep = nil
 		}
 		wasScanning := b.state.Scanning
 		_, b.state.Scanning = st["updating_db"]
@@ -1717,10 +1745,13 @@ func (b *Box) refresh() {
 		return
 	}
 	// Time passing alone isn't a change.
-	elapsed := b.state.Elapsed
+	elapsed, sleep := b.state.Elapsed, b.state.Sleep
 	b.state.Elapsed = 0
+	if sleep != nil {
+		b.state.Sleep = &SleepState{}
+	}
 	key, err := json.Marshal(b.state)
-	b.state.Elapsed = elapsed
+	b.state.Elapsed, b.state.Sleep = elapsed, sleep
 	if err != nil || (bytes.Equal(key, b.curKey) && !b.elapsedFresh) {
 		return
 	}

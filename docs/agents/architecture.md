@@ -59,6 +59,15 @@
 - While muted, `SetVolume` (cards, volume commands' limits, a lowered maximum) only changes `mutedVolume`, limited to the maximum; the `volume_up`/`volume_down` commands do nothing. Only `ChooseVolume` (`POST /api/volume`, the web UI's slider) and `SetMuted(false)` end mute. Mute is in memory only: a restart ends it.
 - Muted music counts as idle in `checkIdle`.
 
+## Sleep timer
+
+- `POST /api/sleep-timer` (`minutes` 15, 30, 45 or 60, else 400) calls `Box.StartSleepTimer`, which also restarts a running timer; `POST /api/sleep-timer/cancel` cancels. No PIN. In memory only: a restart clears it. Code: `internal/box/sleep.go`, tests `e2e/sleep_test.go`.
+- `state.sleep_timer` is `null` or `{left}`, the seconds left as of publication (like `elapsed`, time passing alone doesn't publish; the web UI counts down).
+- `checkSleep` runs after every event and tick on the box clock. In the last 30 s with music playing it begins the fade-out: it saves the card's position, remembers song and elapsed time and the volume, and sets MPD's volume in proportion to the time left. While fading, `savePosition` does nothing, so the saved position stays where the fade-out began. At the end it pauses, seeks back to the remembered song and time, and sets the volume back. Muted boxes don't fade (MPD's volume is 0 already) and stay muted. Music that is paused or finished when the time is up gets nothing.
+- `state.volume` shows the volume from before the fade-out.
+- `sleepUsed` cancels the timer, and brings the volume back, if it is in its last 30 s. It runs before a card is placed, a button is pressed, a card is lifted in hold mode, and in `RunCommand`, `ChooseVolume`, `SetMuted`, `Seek`, `PlaySong`, `PlayMusic`, `SetShuffle` and `SetRepeat`; the action then runs as usual. A shutdown cancels it first.
+- Idle shutdown is unchanged: the paused music counts as idle from the moment it paused.
+
 ## Idle shutdown
 
 - `idle_shutdown_minutes` in `settings.json` (default 30, 0 = off) is the idle time after which the box shuts down like a shutdown command. `POST /api/idle-shutdown` (`value`) changes and saves it; the new time applies at once and counts from the change.

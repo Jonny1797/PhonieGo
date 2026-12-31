@@ -30,6 +30,8 @@ export interface State {
   muted: boolean
   shuffled: boolean
   repeat: 'off' | 'all' | 'one'
+  /** The running sleep timer: seconds left as of this state. */
+  sleep_timer: { left: number } | null
   song: { file: string; title?: string } | null
   elapsed: number
   duration: number
@@ -64,7 +66,7 @@ export interface State {
 }
 
 const empty: State = {
-  playback: 'stop', volume: 0, muted: false, shuffled: false, repeat: 'off', max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null, checking: null,
+  playback: 'stop', volume: 0, muted: false, shuffled: false, repeat: 'off', sleep_timer: null, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null, checking: null,
   update: { available: false, version: '', previous: '', operation: null, result: null },
 }
 
@@ -75,6 +77,8 @@ class Box {
   registering = $state<string | null>(null)
   /** The elapsed seconds of the song now: counts on between two states. */
   elapsed = $state(0)
+  /** The seconds the sleep timer has left now, or null without a timer. */
+  sleepLeft = $state<number | null>(null)
   private receivedAt = 0
   /** The version of the box that this page came from. */
   private version = ''
@@ -95,6 +99,7 @@ class Box {
       this.receivedAt = performance.now()
       this.reloadAfterUpdate(!sent.update)
       this.elapsed = this.state.elapsed
+      this.sleepLeft = this.state.sleep_timer?.left ?? null
       useLanguage(this.state.language)
       this.loadCover(this.state.song?.file ?? null)
     })
@@ -105,6 +110,7 @@ class Box {
       this.stopSettling()
     }
     setInterval(() => {
+      if (this.state.sleep_timer) this.sleepLeft = Math.max(0, this.state.sleep_timer.left - (performance.now() - this.receivedAt) / 1000)
       if (this.state.playback === 'play') {
         const now = this.state.elapsed + (performance.now() - this.receivedAt) / 1000
         this.elapsed = this.state.duration ? Math.min(now, this.state.duration) : now
@@ -188,6 +194,8 @@ class Box {
   setMuted = (on: boolean) => this.post('api/mute', { value: String(on) })
   setShuffle = (on: boolean) => this.post('api/shuffle', { value: String(on) })
   setRepeat = (mode: 'off' | 'all' | 'one') => this.post('api/repeat', { value: mode })
+  startSleepTimer = (minutes: number) => this.post('api/sleep-timer', { minutes })
+  cancelSleepTimer = () => this.post('api/sleep-timer/cancel', {})
   playSong = (index: number) => this.post('api/play-song', { index })
   /** Saves settings (only the given ones change); returns whether the box accepted them. */
   saveSettings = async (params: Record<string, string | number | boolean>) => {
