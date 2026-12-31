@@ -97,7 +97,7 @@ Children use the cards and buttons, adults use the web UI.
 - Buttons and cards can use a "start sleep timer" command with its own duration. Using it again while the timer runs cancels the timer.
 - Pausing or changing cards doesn't stop the timer. Switching the box off clears it.
 - The music fades out over the last 30 seconds of the timer and then pauses. The volume then returns to its previous level. The box shuts down through the normal idle shutdown.
-- The card's resume position is saved from where the fade-out began.
+- The card's resume position is saved from where the fade-out began. If the last song ends by itself during the fade-out, the music has finished: the card starts from the beginning next time.
 - Using the box in the last 30 seconds (a button, a placed or lifted card, a playback or volume control in the web UI) brings the volume back and cancels the timer. Only looking at the web UI doesn't. A muted box stays muted: the music still pauses at the end.
 - The Player's volume slider keeps showing the volume from before the fade-out.
 

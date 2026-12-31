@@ -229,6 +229,28 @@ func TestWithNothingPlayingAtTheEndNothingHappens(t *testing.T) {
 	}
 }
 
+func TestACardWhoseLastSongEndsDuringTheFadeOutStartsFromTheBeginning(t *testing.T) {
+	b, data, ev := sleepBox(t, "")
+	startSleep(b, "15")
+	waitFor(t, ev, "timer", hasTimer)
+	mpdStatus(t, data, "play 7", "seekcur 15") // 5 s before the end of the last song
+	waitFor(t, ev, "song 8", func(s state) bool { return s.SongIndex == 7 })
+	advance(b, "14m40s") // the fade-out begins
+	if v := mpdVol(t, data); v >= 30 {
+		t.Fatalf("the fade-out didn't begin before the song ended: volume %d", v)
+	}
+	s := waitFor(t, ev, "finished", func(s state) bool { return s.Playback == "stop" && s.SleepTimer == nil })
+	if s.Volume != 30 || mpdVol(t, data) != 30 {
+		t.Fatalf("the volume didn't come back: %+v, MPD %d", s, mpdVol(t, data))
+	}
+	if pos, ok := readPositions(t, data)["positions"].(map[string]any)["N"]; ok {
+		t.Fatalf("the finished card kept a position: %v", pos)
+	}
+	lift(t, b, ev, "N")
+	b.post("/dev/place", "id", "N")
+	waitFor(t, ev, "N from song 1", func(s state) bool { return isPlayingCard("N")(s) && s.SongIndex == 0 })
+}
+
 func TestAMutedBoxStaysMutedAfterTheTimerEndedOrWasCancelledByAButtonOrCard(t *testing.T) {
 	// Ended: the music pauses.
 	b, data, ev := sleepBox(t, "")
