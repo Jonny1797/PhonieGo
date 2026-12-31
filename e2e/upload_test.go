@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,8 +56,10 @@ func writeForm(mw *multipart.Writer, folder string, files []upFile) error {
 type upResult struct {
 	Status  int
 	Error   string   `json:"error"`
-	Files   []string `json:"files"`
+	Files   []string `json:"-"` // "files" of a refusal: the names it is about
 	Message string   `json:"message"`
+	Count   int      // "files" of a success: how many were added
+	Skipped []string `json:"skipped"`
 }
 
 func (b *box) upload(t *testing.T, folder string, files ...upFile) upResult {
@@ -71,8 +74,22 @@ func (b *box) upload(t *testing.T, folder string, files ...upFile) upResult {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	return readUpResult(resp)
+}
+
+// readUpResult reads an upload's answer: "files" is a number for a success
+// and a list of names for a refusal.
+func readUpResult(resp *http.Response) upResult {
 	r := upResult{Status: resp.StatusCode}
-	json.NewDecoder(resp.Body).Decode(&r)
+	body, _ := io.ReadAll(resp.Body)
+	json.Unmarshal(body, &r)
+	var raw struct {
+		Files json.RawMessage `json:"files"`
+	}
+	json.Unmarshal(body, &raw)
+	if json.Unmarshal(raw.Files, &r.Count) != nil {
+		json.Unmarshal(raw.Files, &r.Files)
+	}
 	return r
 }
 
@@ -146,15 +163,15 @@ func TestUploadAWholeFolderIntoAnExistingFolder(t *testing.T) {
 	}
 }
 
-func TestUploadRefusesUnsupportedFilesAndNamesThem(t *testing.T) {
+func TestUploadRefusesUnsupportedFilesPickedByThemselvesAndNamesThem(t *testing.T) {
 	data, music := setup(t)
 	b := start(t, data, music)
 	s := song(t)
-	r := b.upload(t, "Mixed", upFile{"ok.flac", s}, upFile{"notes.txt", []byte("hi")}, upFile{"sub/virus.exe", []byte("MZ")}, upFile{"last.flac", s})
+	r := b.upload(t, "Mixed", upFile{"ok.flac", s}, upFile{"notes.txt", []byte("hi")}, upFile{"list.m3u", []byte("x")}, upFile{"last.flac", s})
 	if r.Status != http.StatusUnsupportedMediaType {
 		t.Fatalf("status %d: %+v", r.Status, r)
 	}
-	if strings.Join(r.Files, ",") != "notes.txt,sub/virus.exe" || !strings.Contains(r.Message, "notes.txt") || !strings.Contains(r.Message, "virus.exe") {
+	if strings.Join(r.Files, ",") != "list.m3u,notes.txt" || !strings.Contains(r.Message, "notes.txt") {
 		t.Fatalf("the refusal doesn't name the files: %+v", r)
 	}
 	// Nothing of the upload is kept, not even the good files.
@@ -163,6 +180,79 @@ func TestUploadRefusesUnsupportedFilesAndNamesThem(t *testing.T) {
 	}
 	if left := tree(t, filepath.Join(data, "uploads")); len(left) != 0 {
 		t.Fatalf("leftovers: %v", left)
+	}
+}
+
+func TestUploadOfAHiddenFilePickedByItselfIsRefusedAndNamed(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	r := b.upload(t, "Mixed", upFile{"a.flac", song(t)}, upFile{".DS_Store", []byte("x")})
+	if r.Status != http.StatusBadRequest || r.Error != "bad_path" || strings.Join(r.Files, ",") != ".DS_Store" {
+		t.Fatalf("answer: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(music, "Mixed")); err == nil {
+		t.Fatal("the folder was created")
+	}
+}
+
+func TestUploadOfAWholeFolderSkipsWhatItCannotUse(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	s := song(t)
+	r := b.upload(t, "Import",
+		upFile{"audio/.gitkeep", []byte{}},
+		upFile{"audio/Tales/01.flac", s},
+		upFile{"audio/Tales/cover.jpg", []byte("x")},
+		upFile{"audio/Tales/.DS_Store", []byte("x")},
+		upFile{"audio/Tales/Thumbs.db", []byte("x")},
+		upFile{"audio/Tales/list.m3u", []byte("x")},
+		upFile{"audio/.git/hidden.flac", s},
+		upFile{"audio/loose.flac", s},
+	)
+	if r.Status != 200 {
+		t.Fatalf("upload: %+v", r)
+	}
+	got := tree(t, filepath.Join(music, "Import"))
+	slices.Sort(got)
+	want := []string{"audio/Tales/01.flac", "audio/Tales/cover.jpg", "audio/loose.flac"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("added %v, want %v", got, want)
+	}
+	skipped := slices.Clone(r.Skipped)
+	slices.Sort(skipped)
+	wantSkipped := []string{"audio/.git/hidden.flac", "audio/.gitkeep", "audio/Tales/.DS_Store", "audio/Tales/Thumbs.db", "audio/Tales/list.m3u"}
+	if !slices.Equal(skipped, wantSkipped) {
+		t.Fatalf("skipped %v, want %v", skipped, wantSkipped)
+	}
+	if r.Count != 3 {
+		t.Fatalf("files = %d, want 3", r.Count)
+	}
+}
+
+func TestUploadOfAFolderWithoutSupportedFilesAddsNothing(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	r := b.upload(t, "Empty", upFile{"d/.gitkeep", nil}, upFile{"d/Thumbs.db", []byte("x")})
+	if r.Status != http.StatusBadRequest || r.Error != "no_supported_files" {
+		t.Fatalf("answer: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(music, "Empty")); err == nil {
+		t.Fatal("the folder was created")
+	}
+}
+
+func TestUploadOfAnUnsafeNameRefusesEverythingAlsoInAFolderWithFilesToSkip(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	s := song(t)
+	for _, name := range []string{"d/../../x.flac", "d/../.hidden", "d//a.flac", "d/.", "d/./.a", "/etc/.x", `d\.x`, "d/a\tb.txt", "d/.hidden/../a.txt"} {
+		r := b.upload(t, "Unsafe", upFile{"d/.gitkeep", nil}, upFile{"d/ok.flac", s}, upFile{name, []byte("x")})
+		if r.Status != http.StatusBadRequest || r.Error != "bad_path" || len(r.Files) != 1 || r.Files[0] != name {
+			t.Errorf("%q: %+v", name, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(music, "Unsafe")); err == nil {
+		t.Fatal("something was added")
 	}
 }
 
@@ -425,5 +515,92 @@ func TestUploadRefusesFilesThatExistAndNamesThem(t *testing.T) {
 	}
 	if left := tree(t, filepath.Join(data, "uploads")); len(left) != 0 {
 		t.Errorf("leftovers: %v", left)
+	}
+}
+
+// uploadWithID is upload with the id the web UI gives each upload.
+func (b *box) uploadWithID(t *testing.T, id string, files ...upFile) upResult {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if err := writeForm(mw, "Story", files); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Post(b.base+"/api/upload?id="+url.QueryEscape(id), mw.FormDataContentType(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return readUpResult(resp)
+}
+
+func (b *box) refusal(t *testing.T, id string) upResult {
+	t.Helper()
+	resp, err := http.Get(b.base + "/api/upload/refusal?id=" + url.QueryEscape(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return readUpResult(resp)
+}
+
+func TestTheBoxGivesTheReasonOfARefusedUploadWhenAskedAndOnlyForThatUpload(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	s := song(t)
+	b.uploadWithID(t, "aaaaaaaaaaaaaaaa", upFile{"x.flac", s}, upFile{"notes.txt", []byte("x")})
+	b.uploadWithID(t, "bbbbbbbbbbbbbbbb", upFile{".hidden", []byte("x")})
+	if r := b.uploadWithID(t, "cccccccccccccccc", upFile{"fine.flac", s}); r.Status != 200 {
+		t.Fatalf("upload: %+v", r)
+	}
+
+	a := b.refusal(t, "aaaaaaaaaaaaaaaa")
+	if a.Status != 200 || a.Error != "unsupported_files" || strings.Join(a.Files, ",") != "notes.txt" {
+		t.Errorf("first: %+v", a)
+	}
+	h := b.refusal(t, "bbbbbbbbbbbbbbbb")
+	if h.Status != 200 || h.Error != "bad_path" || strings.Join(h.Files, ",") != ".hidden" {
+		t.Errorf("second: %+v", h)
+	}
+	for _, id := range []string{"cccccccccccccccc", "dddddddddddddddd", ""} {
+		if r := b.refusal(t, id); r.Status != http.StatusNotFound {
+			t.Errorf("id %q: %+v, want 404", id, r)
+		}
+	}
+}
+
+func TestTheReasonIsKnownWhenTheBoxRefusedInTheMiddleOfALargeUpload(t *testing.T) {
+	data, music := setup(t)
+	b := start(t, data, music)
+	// The bad name comes first; the client goes on sending 60 MB, as a browser
+	// does, and may never see the answer.
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	go func() {
+		mw.WriteField("folder", "")
+		h := textproto.MIMEHeader{}
+		h.Set("Content-Disposition", `form-data; name="files"; filename="../evil.flac"`)
+		w, err := mw.CreatePart(h)
+		if err != nil {
+			return
+		}
+		chunk := make([]byte, 1<<20)
+		for i := 0; i < 60; i++ {
+			if _, err := w.Write(chunk); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+		}
+		mw.Close()
+		pw.Close()
+	}()
+	resp, err := http.Post(b.base+"/api/upload?id=eeeeeeeeeeeeeeee", mw.FormDataContentType(), pr)
+	if err == nil {
+		resp.Body.Close()
+	}
+	pr.CloseWithError(io.ErrClosedPipe)
+	r := b.refusal(t, "eeeeeeeeeeeeeeee")
+	if r.Status != 200 || r.Error != "bad_path" || strings.Join(r.Files, ",") != "../evil.flac" {
+		t.Fatalf("reason: %+v", r)
 	}
 }

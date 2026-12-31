@@ -653,6 +653,32 @@ func (w *NMWifi) Join(ctx context.Context, name, password string) error {
 	return &JoinError{kind}
 }
 
+// JoinKnown logs in with the login that is stored for the network. It stores
+// nothing and changes nothing if that fails.
+func (w *NMWifi) JoinKnown(ctx context.Context, name string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ls, err := w.logins()
+	if err != nil {
+		return &JoinError{JoinOther}
+	}
+	i := slices.IndexFunc(ls, func(l login) bool { return l.ssid == name })
+	if i < 0 {
+		return &JoinError{JoinOther}
+	}
+	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	w.scan(sctx, "yes")
+	cancel()
+	started := time.Now()
+	if _, err := w.run(ctx, "-w", strconv.Itoa(int(joinTimeout.Seconds())), "connection", "up", "uuid", ls[i].uuid); err != nil {
+		kind := w.joinFailure(ctx, err, started)
+		log.Printf("wifi: joining a known network failed: %s", kind)
+		return &JoinError{kind}
+	}
+	w.notify()
+	return nil
+}
+
 // joinFailure tells why nmcli failed, from NetworkManager's reason in its
 // message. "No secrets" alone isn't a wrong password: a router that refuses the
 // association gives it too. wpa_supplicant says WRONG_KEY only for a password

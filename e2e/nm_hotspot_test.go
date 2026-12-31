@@ -279,3 +279,34 @@ func TestRealFailedJoinKeepsThePreviousLoginOfAKnownNetwork(t *testing.T) {
 		t.Fatalf("the login changed:\n%s", got)
 	}
 }
+
+func TestRealJoinOfAKnownNetworkUsesItsStoredLoginAndNeverTheArguments(t *testing.T) {
+	data, music := setup(t)
+	writeSettings(t, data, `{"version":1,"startup_volume":30,"max_volume":80,"startup_sound":false,"idle_shutdown_minutes":0}`)
+	writeHotspot(t, data, hotspotOn)
+	if err := os.MkdirAll(filepath.Join(data, "network"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "network", "home.nmconnection"), []byte(homeLogin), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := newHotspotRadio(t, data)
+	r.set("result", "ssid-not-found") // the box's own attempts fail, so the hotspot opens
+	b := start(t, data, music)
+	ev := b.events()
+	next(t, ev)
+	advance(b, "1m")
+	waitFor(t, ev, "hotspot", isHotspot)
+	r.set("result", "ok")
+	if code, body := newBrowser(t).post(b, "/api/wifi/join", "name", "Home"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	waitFor(t, ev, "connected", func(s state) bool { return s.Wifi.Connection == "connected" && s.Wifi.Network == "Home" })
+	got, _ := os.ReadFile(filepath.Join(data, "network", "home.nmconnection"))
+	if string(got) != homeLogin {
+		t.Fatalf("the login changed:\n%s", got)
+	}
+	if args, _ := os.ReadFile(r.argsLog); strings.Contains(string(args), "old-home-password") {
+		t.Fatalf("the password is an argument:\n%s", args)
+	}
+}

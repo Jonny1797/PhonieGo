@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { box } from './box.svelte'
   import { t } from './i18n'
   import Icon from './Icon.svelte'
@@ -29,6 +30,36 @@
   let error = $state('')
   let removing = $state(false)
   let busy = $state(false)
+
+  // True if this page started the checking: it ends when the page leaves.
+  let checkingStarted = false
+  let checkError = $state(false)
+
+  async function startChecking() {
+    checkError = false
+    try {
+      const r = await fetch('api/checking/start', { method: 'POST' })
+      if (!r.ok) throw new Error(r.statusText)
+      checkingStarted = true
+    } catch {
+      checkError = true
+    }
+  }
+
+  async function stopChecking() {
+    checkingStarted = false
+    try { await fetch('api/checking/stop', { method: 'POST' }) } catch { /* the box ends it after 5 minutes */ }
+  }
+
+  // Leaving the Cards screen, or the page, ends checking. The form of a card
+  // is part of the screen.
+  function leave() {
+    if (checkingStarted) { checkingStarted = false; fetch('api/checking/stop', { method: 'POST', keepalive: true }).catch(() => {}) }
+  }
+  onDestroy(leave)
+
+  const checked = $derived(box.state.checking?.card ? box.state.checking : null)
+  const shown = $derived(checked?.info as Card | undefined)
 
   // Every open page loads again when the box says that cards changed.
   $effect(() => {
@@ -123,7 +154,43 @@
   function chosen(m: Music) { music = m; choosing = false }
 </script>
 
+<svelte:window onpagehide={leave} />
+
+{#snippet checkingNotice()}
+  {#if box.state.checking}
+    <section class="checking" role="status" aria-label={t('checking.title')}>
+      <strong>{t('checking.title')}</strong>
+      {#if !checked}
+        <span>{t('checking.hint')}</span>
+      {:else if shown}
+        <div class="shown">
+          <strong class="cut">{shown.title}</strong>
+          <small>{t('cards.id', { id: shown.id })}</small>
+          {#if shown.broken}<span class="badge">{t('cards.broken')}</span>{/if}
+          <span>{shown.music ? `${t(`cards.type.${shown.music.type}`)}: ${shown.music.type === 'album' ? shown.music.album : shown.music.path?.split('/').pop()}` : t('checking.noMusic')}</span>
+          {#if shown.music}
+            <ul class="opts">
+              {#if shown.shuffle}<li>{t('cards.shuffle')}</li>{/if}
+              {#if shown.from_beginning}<li>{t('cards.fromBeginning')}</li>{/if}
+              {#if shown.volume !== undefined && shown.volume !== null}<li>{t('cards.setVolume')}: {shown.volume}</li>{/if}
+            </ul>
+          {/if}
+          {#if shown.commands?.length}<ul class="opts">{#each shown.commands as c}<li>{t(`cards.command.${c as (typeof commandNames)[number]}`)}</li>{/each}</ul>{/if}
+          {#if !editing}<button class="btn" onclick={() => edit(shown)}>{t('checking.edit')}</button>{/if}
+        </div>
+      {:else}
+        <div class="shown">
+          <span>{t('checking.unregistered', { id: checked.card! })}</span>
+          {#if !editing}<button class="btn primary" onclick={() => { edit({ id: checked.card!, title: checked.card!, broken: false }); isNew = true }}>{t('checking.register')}</button>{/if}
+        </div>
+      {/if}
+      <button class="btn" onclick={stopChecking}>{t('checking.stop')}</button>
+    </section>
+  {/if}
+{/snippet}
+
 <div class="cards">
+  {@render checkingNotice()}
   {#if failed}<p class="placeholder" role="alert">{t('cards.loadFailed')}</p>{/if}
 
   {#if editing && choosing}
@@ -152,7 +219,10 @@
           <label class="check"><input type="checkbox" bind:checked={fromBeginning} />{t('cards.fromBeginning')}</label>
           <label class="check"><input type="checkbox" checked={volume !== null} onchange={(e) => (volume = e.currentTarget.checked ? Math.min(30, box.state.max_volume) : null)} />{t('cards.setVolume')}</label>
           {#if volume !== null}
-            <input type="range" min="0" max={box.state.max_volume} bind:value={volume} aria-label={t('player.volume')} />
+            <div class="volrow">
+          <input type="range" min="0" max={box.state.max_volume} bind:value={volume} aria-label={t('player.volume')} />
+          <span class="volnum" data-testid="volume-number">{volume}</span>
+        </div>
           {/if}
         </fieldset>
       {/if}
@@ -186,6 +256,10 @@
       {/if}
     </form>
   {:else}
+    {#if !box.state.checking}
+      <button class="btn" onclick={startChecking}>{t('checking.start')}</button>
+      {#if checkError}<p role="alert" class="problem">{t('checking.startFailed')}</p>{/if}
+    {/if}
     {#if !cards.length && !failed}<p class="placeholder">{t('cards.empty')}</p>{/if}
     <ul class="cardlist">
       {#each cards as c (c.id)}

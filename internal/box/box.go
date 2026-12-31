@@ -48,6 +48,15 @@ type State struct {
 	// IdleShutdownMinutes is the idle time after which the box shuts down, 0 if never.
 	IdleShutdownMinutes int `json:"idle_shutdown_minutes"`
 	Volume              int `json:"volume"`
+	// Muted is true while the box is silenced. Volume then stays the volume
+	// that ending mute returns to.
+	Muted bool `json:"muted"`
+	// Shuffled is true while the current music plays in random order,
+	// whatever its card's play options say.
+	Shuffled bool `json:"shuffled"`
+	// Repeat is what the current music does at its end: "off", "all" (starts
+	// again with the first song) or "one" (repeats the current song).
+	Repeat string `json:"repeat"`
 	// MaxVolume is the highest volume the box accepts.
 	MaxVolume int   `json:"max_volume"`
 	Song      *Song `json:"song"`
@@ -69,6 +78,9 @@ type State struct {
 	PowerOff bool `json:"power_off"`
 	// SettingsError says why the settings file wasn't used, if so.
 	SettingsError string `json:"settings_error,omitempty"`
+	// SettingsIgnored names the unknown fields and commands of the settings
+	// file that were ignored. It is separate from SettingsError: saving works.
+	SettingsIgnored *settings.Ignored `json:"settings_ignored,omitempty"`
 	// Scanning is true while MPD scans the music folder.
 	Scanning bool `json:"scanning"`
 	// CardsVersion changes whenever the registered cards, or whether their
@@ -78,6 +90,11 @@ type State struct {
 	PinSet bool `json:"pin_set"`
 	// Assign is set while a card is being assigned from the web UI.
 	Assign *AssignState `json:"assign"`
+	// Checking is set while placed cards show their assignment and run
+	// nothing.
+	Checking *CheckingState `json:"checking"`
+	// Sleep is the running sleep timer, or null.
+	Sleep *SleepState `json:"sleep_timer"`
 	// Update is what the web UI shows about the box's software.
 	Update UpdateState `json:"update"`
 	// Wi-Fi is what the web UI shows about the radio.
@@ -143,6 +160,8 @@ type Config struct {
 
 	Settings      settings.Settings
 	SettingsError string
+	// SettingsIgnored is what the settings file had that this version ignores.
+	SettingsIgnored settings.Ignored
 	// StartupSound is the absolute path of the startup sound file.
 	StartupSound string
 	// ShutdownSound is the absolute path of the shutdown sound file.
@@ -179,6 +198,7 @@ type Box struct {
 	state    State
 	waiting  *waitingCard // nil if no card waits for the library scan
 	assign   *assignment  // nil unless a card is being assigned
+	checking *checking    // nil unless placed cards are only being shown
 	// powerOnUntil ends the time in which placed cards count as present at power-on.
 	powerOnUntil time.Time
 	// lift is a card that was removed in hold mode and may be placed again.
@@ -187,8 +207,20 @@ type Box struct {
 	gone *liftedCard
 	// errSound is set while the error sound plays over the music.
 	errSound *errorSound
+	// muted is true while MPD's volume is 0 on purpose; mutedVolume is the
+	// volume that ending mute returns to.
+	muted       bool
+	mutedVolume int
 	// queue is the files of the music a card started, in playing order.
 	queue []string
+	// music is what the current music stands for, so that its normal order
+	// can be brought back. Nil if nothing was started.
+	music *store.Music
+	// shuffled is true while queue is in random order.
+	shuffled bool
+	// repeat is the current music's repeat mode. MPD's repeat and single
+	// follow it, except while a sound of the box plays.
+	repeat string
 	// lastStarted is the card whose music was started last since the start of
 	// the program, and so the only card a "from the beginning" card continues.
 	lastStarted string
@@ -199,6 +231,8 @@ type Box struct {
 	// while an updater is being started from the web UI.
 	uploads        int
 	startingUpdate bool
+	// sleep is the running sleep timer, nil if none.
+	sleep *sleepTimer
 	// pad turns the buttons into commands.
 	pad *buttonPad
 
@@ -263,10 +297,15 @@ func New(cfg Config) (*Box, error) {
 		subs: map[chan []byte]struct{}{}}
 	b.pad = newButtonPad(cfg.Settings)
 	b.state.Playback = "stop"
+	b.repeat, b.state.Repeat = RepeatOff, RepeatOff
 	b.state.Queue = []library.Song{}
 	b.state.SongIndex = -1
 	b.state.MaxVolume = cfg.Settings.MaxVolume
 	b.state.SettingsError = cfg.SettingsError
+	if !cfg.SettingsIgnored.Empty() {
+		ign := cfg.SettingsIgnored
+		b.state.SettingsIgnored = &ign
+	}
 	b.state.CardMode = cfg.Settings.CardMode
 	b.state.IdleShutdownMinutes = cfg.Settings.IdleShutdownMinutes
 	b.state.StartupVolume = cfg.Settings.StartupVolume
@@ -313,15 +352,21 @@ func (b *Box) Run() {
 			b.afterEvent()
 		case ev := <-b.cfg.Reader.Events():
 			b.Used()
+			if ev.Present || (b.cfg.Settings.CardMode == settings.HoldMode && ev.ID == b.state.Card) {
+				b.sleepUsed()
+			}
 			b.onCard(ev)
 			b.afterEvent()
 		case ev := <-b.cfg.Buttons.Events():
 			b.Used()
+			if ev.Pressed {
+				b.sleepUsed()
+			}
 			b.onButton(ev)
 			b.afterEvent()
 		case <-tick.C:
 			b.checkHotspot()
-			if b.lift != nil || b.errSound != nil || b.assigning() || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
+			if b.lift != nil || b.errSound != nil || b.assigning() || b.checking != nil || b.sleep != nil || b.state.Card != "" || b.buttonsDown() || b.idleDue() {
 				b.afterEvent()
 			}
 		case <-b.done:
@@ -334,7 +379,10 @@ func (b *Box) afterEvent() {
 	b.checkButtons()
 	b.checkLift()
 	b.checkAssign()
+	b.checkChecking()
+	b.updateChecking()
 	b.checkErrorSound()
+	b.checkSleep()
 	b.finishStartup()
 	b.playWaiting()
 	b.refresh()
@@ -381,7 +429,8 @@ func (b *Box) idleDue() bool {
 // checkIdle shuts the box down once it was idle long enough. Playing, and
 // the moment playback stops, count as not idle.
 func (b *Box) checkIdle() {
-	if b.state.Playback == "play" {
+	// Muted music counts as idle.
+	if b.state.Playback == "play" && !b.muted {
 		b.Used()
 		return
 	}
@@ -405,6 +454,8 @@ func (b *Box) start() {
 	if _, err := c.Do("setvol", strconv.Itoa(b.cfg.Settings.StartupVolume)); err != nil {
 		log.Printf("startup volume: %v", err)
 	}
+	// MPD may remember a repeat mode: the sounds and music start without it.
+	b.setMPDRepeat(RepeatOff)
 	if !b.cfg.Settings.StartupSound || b.cfg.StartupSound == "" {
 		return
 	}
@@ -447,11 +498,53 @@ func (b *Box) endStartup() {
 	}
 }
 
-// SetVolume sets MPD's volume, limited to the maximum volume. Call from Do.
+// SetVolume sets MPD's volume, limited to the maximum volume. While the box
+// is muted it only changes the volume that mute returns to: cards, buttons and
+// changed limits don't end mute. Call from Do.
 func (b *Box) SetVolume(v int) error {
 	v = max(0, min(v, b.cfg.Settings.MaxVolume))
+	if b.muted {
+		b.mutedVolume = v
+		return nil
+	}
 	_, err := b.cfg.MPD.Do("setvol", strconv.Itoa(v))
 	return err
+}
+
+// ChooseVolume is SetVolume for the volume slider of the web UI: it also ends
+// mute. Call from Do.
+func (b *Box) ChooseVolume(v int) error {
+	b.sleepUsed()
+	if b.muted {
+		b.muted = false
+		b.state.Muted = false
+	}
+	return b.SetVolume(v)
+}
+
+// SetMuted silences the box without pausing, or brings the volume from before
+// back (within the limits of today). Call from Do.
+func (b *Box) SetMuted(on bool) error {
+	b.sleepUsed()
+	if on == b.muted {
+		return nil
+	}
+	if on {
+		st, err := b.cfg.MPD.Map("status")
+		if err != nil {
+			return err
+		}
+		v, _ := atoi(st["volume"])
+		if _, err := b.cfg.MPD.Do("setvol", "0"); err != nil {
+			return err
+		}
+		b.muted, b.mutedVolume = true, v
+		b.state.Muted, b.state.Volume = true, v
+		return nil
+	}
+	b.muted = false
+	b.state.Muted = false
+	return b.SetVolume(b.mutedVolume)
 }
 
 func (b *Box) watchMPD() {
@@ -469,6 +562,7 @@ func (b *Box) watchMPD() {
 
 // Seek jumps to second sec of the current song. Call from Do.
 func (b *Box) Seek(sec float64) error {
+	b.sleepUsed()
 	if b.state.Song == nil || sec < 0 || sec > b.state.Duration {
 		return ErrInvalidSeek
 	}
@@ -481,6 +575,7 @@ func (b *Box) PlaySong(index int) error {
 	if index < 0 || index >= len(b.state.Queue) || b.state.Starting {
 		return ErrInvalidSong
 	}
+	b.sleepUsed()
 	b.endErrorSound()
 	_, err := b.cfg.MPD.Do("play", strconv.Itoa(index))
 	return err
@@ -510,14 +605,195 @@ func (b *Box) PlayMusic(m store.Music, from string) error {
 	}
 	// The latest action wins: a card that waited for the scan doesn't start.
 	b.waiting = nil
+	b.sleepUsed()
 	b.savePosition() // of the card whose music this replaces
 	b.endErrorSound()
 	if err := b.play(songs, pos); err != nil {
 		return err
 	}
+	b.setOrder(&m, false)
 	b.state.Card = ""
 	b.state.BrokenCard, b.state.UnknownCard = "", ""
 	return nil
+}
+
+// setOrder notes what the music that was just started stands for and whether
+// it plays in random order.
+func (b *Box) setOrder(m *store.Music, shuffled bool) {
+	b.music, b.shuffled, b.state.Shuffled = m, shuffled, shuffled
+}
+
+// The repeat modes.
+const (
+	RepeatOff = "off"
+	RepeatAll = "all"
+	RepeatOne = "one"
+)
+
+// ErrBadRepeat is returned for a repeat mode that doesn't exist.
+var ErrBadRepeat = errors.New("repeat must be off, all or one")
+
+// setMPDRepeat sets MPD's repeat and single for a mode.
+func (b *Box) setMPDRepeat(mode string) {
+	repeat, single := "1", "1"
+	switch mode {
+	case RepeatOff:
+		repeat, single = "0", "0"
+	case RepeatAll:
+		single = "0"
+	}
+	for _, cmd := range [][]string{{"repeat", repeat}, {"single", single}} {
+		if _, err := b.cfg.MPD.Do(cmd[0], cmd[1]); err != nil {
+			log.Printf("repeat: %v", err)
+		}
+	}
+}
+
+// applyRepeat makes MPD follow the repeat mode. While a sound of the box
+// plays, MPD doesn't repeat, so that the sound plays once.
+func (b *Box) applyRepeat() {
+	if b.errSound != nil || b.state.ShuttingDown {
+		b.setMPDRepeat(RepeatOff)
+		return
+	}
+	b.setMPDRepeat(b.repeat)
+}
+
+// resetRepeat switches repeat off, as for music that just started.
+func (b *Box) resetRepeat() {
+	b.repeat, b.state.Repeat = RepeatOff, RepeatOff
+	b.applyRepeat()
+}
+
+// SetRepeat sets what the current music does at its end: RepeatOff, RepeatAll
+// or RepeatOne. It lasts until other music starts. Call from Do.
+func (b *Box) SetRepeat(mode string) error {
+	if mode != RepeatOff && mode != RepeatAll && mode != RepeatOne {
+		return ErrBadRepeat
+	}
+	if b.state.Starting || b.music == nil {
+		return ErrNoCurrentSong
+	}
+	b.sleepUsed()
+	if b.errSound == nil {
+		st, err := b.cfg.MPD.Map("status")
+		if err != nil {
+			return err
+		}
+		if st["state"] != "play" && st["state"] != "pause" {
+			return ErrNoCurrentSong
+		}
+	}
+	b.repeat, b.state.Repeat = mode, mode
+	b.applyRepeat()
+	return nil
+}
+
+// ErrNoCurrentSong is returned when the order can't change because no song
+// is current.
+var ErrNoCurrentSong = errors.New("no song is playing")
+
+// SetShuffle plays the current music in random order, or puts it back in
+// order. The current song goes on without a break, playing or paused: turning
+// shuffle on puts all other songs after it in a new order, turning it off
+// continues the normal order from it. A card's assignment doesn't change, but
+// its resume position remembers the order. Call from Do.
+func (b *Box) SetShuffle(on bool) error {
+	if b.state.Starting || b.music == nil {
+		return ErrNoCurrentSong
+	}
+	b.sleepUsed()
+	c := b.cfg.MPD
+	var curID, curFile string
+	if e := b.errSound; e != nil {
+		// The sound plays over the music: its song is the current one.
+		if e.songID == "" || e.song == nil {
+			return ErrNoCurrentSong
+		}
+		curID, curFile = e.songID, e.song.File
+	} else {
+		st, err := c.Map("status")
+		if err != nil {
+			return err
+		}
+		if st["state"] != "play" && st["state"] != "pause" {
+			return ErrNoCurrentSong
+		}
+		cs, err := c.Map("currentsong")
+		if err != nil {
+			return err
+		}
+		curID, curFile = cs["Id"], cs["file"]
+	}
+	if on == b.shuffled {
+		return nil
+	}
+	all, err := b.SongsOf(*b.music)
+	if err != nil {
+		return err
+	}
+	var others []library.Song
+	before := 0 // songs before the current one in the normal order
+	for _, s := range all {
+		if s.File == curFile {
+			before = len(others)
+			continue
+		}
+		others = append(others, s)
+	}
+	if !slices.ContainsFunc(all, func(s library.Song) bool { return s.File == curFile }) {
+		return ErrNoCurrentSong
+	}
+	// Everything but the current song (and the sound) leaves MPD's queue.
+	entries, err := c.Do("playlistinfo")
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, p := range entries {
+		if p.Key == "Id" && p.Value != curID && (b.errSound == nil || p.Value != b.errSound.id) {
+			ids = append(ids, p.Value)
+		}
+	}
+	for i := len(ids) - 1; i >= 0; i-- {
+		if _, err := c.Do("deleteid", ids[i]); err != nil {
+			return err
+		}
+	}
+	var order []string
+	if on {
+		order = append([]string{curFile}, files(shuffled(others))...)
+		for _, s := range order[1:] {
+			if _, err := c.Do("addid", s); err != nil {
+				return err
+			}
+		}
+	} else {
+		fs := files(others)
+		order = slices.Insert(slices.Clone(fs), before, curFile)
+		for i, f := range fs {
+			var err error
+			if i < before {
+				_, err = c.Do("addid", f, strconv.Itoa(i))
+			} else {
+				_, err = c.Do("addid", f)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	b.queue, b.shuffled, b.state.Shuffled = order, on, on
+	b.savePosition()
+	return nil
+}
+
+func files(songs []library.Song) []string {
+	out := make([]string, len(songs))
+	for i, s := range songs {
+		out[i] = s.File
+	}
+	return out
 }
 
 // CardRef names a card.
@@ -609,6 +885,10 @@ func (b *Box) onCard(ev hw.CardEvent) {
 	if b.assigning() {
 		// The card gets the assignment instead of playing.
 		b.recognise(ev.ID)
+		return
+	}
+	if b.checking != nil {
+		b.checkCard(ev.ID)
 		return
 	}
 	card, ok := b.cards[ev.ID]
@@ -732,9 +1012,11 @@ func (b *Box) playErrorSound() {
 			e.id = p.Value
 		}
 	}
+	b.setMPDRepeat(RepeatOff) // the sound plays once
 	if _, err := c.Do("playid", e.id); err != nil {
 		log.Printf("error sound: %v", err)
 		c.Do("deleteid", e.id)
+		b.applyRepeat()
 		return
 	}
 	b.errSound = e
@@ -762,6 +1044,7 @@ func (b *Box) endErrorSound() {
 	}
 	b.errSound = nil
 	c := b.cfg.MPD
+	defer b.applyRepeat()
 	// If the sound still plays, MPD goes on with the music after removing it.
 	c.Do("deleteid", e.id)
 	if e.playback == "stop" {
@@ -786,6 +1069,7 @@ func (b *Box) runCommands(id string, cmds []string) {
 
 // RunCommand runs one of store.Commands. Call from Do.
 func (b *Box) RunCommand(name string) error {
+	b.sleepUsed()
 	switch name {
 	case "shutdown":
 		// Before asking MPD anything: the box must switch off without it, too.
@@ -819,7 +1103,8 @@ func (b *Box) RunCommand(name string) error {
 	case "next":
 		pos, ok := atoi(st["song"])
 		n, _ := atoi(st["playlistlength"])
-		if ok && pos+1 < n {
+		// With repeat "all", MPD goes on with the first song after the last.
+		if ok && (pos+1 < n || b.repeat == RepeatAll) {
 			_, err = c.Do("next")
 		}
 	case "previous":
@@ -834,6 +1119,9 @@ func (b *Box) RunCommand(name string) error {
 			_, err = c.Do("previous")
 		}
 	case "volume_up", "volume_down":
+		if b.muted {
+			return nil
+		}
 		v, _ := atoi(st["volume"])
 		if name == "volume_down" {
 			err = b.SetVolume(v - volumeStep)
@@ -853,6 +1141,7 @@ func atoi(s string) (int, bool) {
 
 // shutdown saves all data, plays the shutdown sound and requests power-off.
 func (b *Box) shutdown() error {
+	b.CancelSleepTimer() // the shutdown sound at the volume from before
 	// A card that still waits must not start its music after the shutdown.
 	b.waiting = nil
 	b.endErrorSound()
@@ -864,6 +1153,7 @@ func (b *Box) shutdown() error {
 	}
 	b.state.ShuttingDown = true
 	c := b.cfg.MPD
+	b.resetRepeat() // the sound must end, and so must MPD
 	if b.cfg.ShutdownSound != "" {
 		ok := true
 		for _, cmd := range [][]string{{"clear"}, {"add", "file://" + b.cfg.ShutdownSound}, {"play"}} {
@@ -958,7 +1248,7 @@ func (b *Box) playLastCard() bool {
 func (b *Box) startMusic(id string, card store.Card, songs []library.Song) error {
 	b.savePosition() // of the card whose music this replaces
 	resume := !card.FromBeginning || b.lastStarted == id
-	songs, pos := b.arrange(id, card.Shuffle, songs, resume)
+	songs, pos, shuffle := b.arrange(id, card.Shuffle, songs, resume)
 	if card.Volume != nil {
 		if err := b.SetVolume(*card.Volume); err != nil {
 			log.Printf("card %q: volume: %v", id, err)
@@ -967,33 +1257,42 @@ func (b *Box) startMusic(id string, card store.Card, songs []library.Song) error
 	if err := b.play(songs, pos); err != nil {
 		return err
 	}
+	b.setOrder(card.Music, shuffle)
 	b.lastStarted = id
 	return nil
 }
 
 // arrange puts songs in the order they play and finds the resume position in
 // it. The position is nil if the music starts over: the card has none, it
-// shouldn't resume or its song is gone.
-func (b *Box) arrange(id string, shuffle bool, songs []library.Song, resume bool) ([]library.Song, *playPosition) {
+// shouldn't resume or its song is gone. The last result is true if the order
+// is random: the card's option, unless its position remembers an order that
+// was chosen in the Player.
+func (b *Box) arrange(id string, shuffle bool, songs []library.Song, resume bool) ([]library.Song, *playPosition, bool) {
 	p, ok := b.positions.Cards[id]
 	if !ok || !resume {
 		if shuffle {
 			songs = shuffled(songs)
 		}
-		return songs, nil
+		return songs, nil, shuffle
 	}
-	if shuffle {
-		songs = continueOrder(p.Order, p.File, songs)
+	ordered := songs
+	random := shuffle
+	if p.Shuffle != nil {
+		random = *p.Shuffle
 	}
-	for i, s := range songs {
+	if random {
+		ordered = continueOrder(p.Order, p.File, songs)
+	}
+	for i, s := range ordered {
 		if s.File == p.File {
-			return songs, &playPosition{index: i, elapsed: p.Elapsed}
+			return ordered, &playPosition{index: i, elapsed: p.Elapsed}, random
 		}
 	}
+	// Starting over: the card's own option applies again.
 	if shuffle {
 		songs = shuffled(songs)
 	}
-	return songs, nil
+	return songs, nil, shuffle
 }
 
 func shuffled(songs []library.Song) []library.Song {
@@ -1054,6 +1353,7 @@ func (b *Box) SongsOf(m store.Music) ([]library.Song, error) {
 func (b *Box) play(songs []library.Song, pos *playPosition) error {
 	c := b.cfg.MPD
 	b.errSound = nil // the queue is cleared
+	b.resetRepeat()  // other music starts without repeat
 	if _, err := c.Do("clear"); err != nil {
 		return err
 	}
@@ -1087,7 +1387,7 @@ type playPosition struct {
 // the music plays or is paused. It saves on pause, on a song change, and every
 // positionInterval, so that a power cut loses little.
 func (b *Box) savePosition() {
-	if b.state.Card == "" || b.errSound != nil || b.state.Starting || b.state.ShuttingDown {
+	if b.state.Card == "" || b.errSound != nil || b.state.Starting || b.state.ShuttingDown || b.fadingNow() {
 		return
 	}
 	c := b.cfg.MPD
@@ -1101,8 +1401,13 @@ func (b *Box) savePosition() {
 	}
 	elapsed, _ := strconv.ParseFloat(st["elapsed"], 64)
 	pos := store.Position{File: cs["file"], Elapsed: elapsed}
-	if b.cards[b.state.Card].Shuffle {
+	if b.shuffled {
 		pos.Order = slices.Clone(b.queue)
+	}
+	if card := b.cards[b.state.Card]; b.shuffled != card.Shuffle {
+		// An order chosen in the Player: the card's option doesn't apply.
+		shuffled := b.shuffled
+		pos.Shuffle = &shuffled
 	}
 	b.positions.Cards[b.state.Card] = pos
 	b.posSaved, b.posSong = b.cfg.Clock.Now(), cs["Id"]
@@ -1264,6 +1569,8 @@ func (b *Box) saveSettings(s settings.Settings) error {
 		return err
 	}
 	b.cfg.Settings = s
+	// The file now has only what this version knows.
+	b.state.SettingsIgnored = nil
 	return nil
 }
 
@@ -1387,8 +1694,18 @@ func (b *Box) refresh() {
 		default:
 			b.state.Playback = "stop"
 		}
-		if v, err := strconv.Atoi(st["volume"]); err == nil {
+		if b.muted {
+			b.state.Volume = b.mutedVolume
+		} else if b.sleep != nil && b.sleep.faded {
+			// The fade-out isn't shown: the volume from before.
+			b.state.Volume = b.sleep.volume
+		} else if v, err := strconv.Atoi(st["volume"]); err == nil {
 			b.state.Volume = v
+		}
+		if b.sleep != nil {
+			b.state.Sleep = &SleepState{Left: max(0, b.sleep.end.Sub(b.cfg.Clock.Now()).Seconds())}
+		} else {
+			b.state.Sleep = nil
 		}
 		wasScanning := b.state.Scanning
 		_, b.state.Scanning = st["updating_db"]
@@ -1414,6 +1731,10 @@ func (b *Box) refresh() {
 				b.forgetPosition(b.state.Card)
 			}
 			b.state.Card = ""
+			b.music, b.shuffled, b.state.Shuffled = nil, false, false
+			if b.repeat != RepeatOff {
+				b.resetRepeat()
+			}
 		} else if b.state.Card != "" && !b.state.Starting &&
 			(prev != b.state.Playback || st["songid"] != b.posSong || b.cfg.Clock.Now().Sub(b.posSaved) >= positionInterval) {
 			b.savePosition()
@@ -1424,10 +1745,13 @@ func (b *Box) refresh() {
 		return
 	}
 	// Time passing alone isn't a change.
-	elapsed := b.state.Elapsed
+	elapsed, sleep := b.state.Elapsed, b.state.Sleep
 	b.state.Elapsed = 0
+	if sleep != nil {
+		b.state.Sleep = &SleepState{}
+	}
 	key, err := json.Marshal(b.state)
-	b.state.Elapsed = elapsed
+	b.state.Elapsed, b.state.Sleep = elapsed, sleep
 	if err != nil || (bytes.Equal(key, b.curKey) && !b.elapsedFresh) {
 		return
 	}

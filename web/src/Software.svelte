@@ -68,7 +68,7 @@
 {/snippet}
 
 <section class="field software" aria-labelledby="software-title">
-  <span id="software-title">{t('software.title')}</span>
+  <h2 id="software-title">{t('software.title')}</h2>
   {#if !update.available}
     <small>{t('software.unavailable')}</small>
   {:else}

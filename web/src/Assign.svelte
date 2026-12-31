@@ -100,7 +100,10 @@
       <label class="check"><input type="checkbox" bind:checked={fromBeginning} />{t('cards.fromBeginning')}</label>
       <label class="check"><input type="checkbox" checked={volume !== null} onchange={(e) => (volume = e.currentTarget.checked ? Math.min(30, box.state.max_volume) : null)} />{t('cards.setVolume')}</label>
       {#if volume !== null}
-        <input type="range" min="0" max={box.state.max_volume} bind:value={volume} aria-label={t('player.volume')} />
+        <div class="volrow">
+          <input type="range" min="0" max={box.state.max_volume} bind:value={volume} aria-label={t('player.volume')} />
+          <span class="volnum" data-testid="volume-number">{volume}</span>
+        </div>
       {/if}
     </fieldset>
 

@@ -49,18 +49,28 @@ type state struct {
 	Language            string `json:"language"`
 	IdleShutdownMinutes int    `json:"idle_shutdown_minutes"`
 	Volume              int    `json:"volume"`
-	MaxVolume           int    `json:"max_volume"`
-	Starting            bool   `json:"starting"`
-	ShuttingDown        bool   `json:"shutting_down"`
-	PowerOff            bool   `json:"power_off"`
-	Scanning            bool   `json:"scanning"`
-	CardsVersion        int    `json:"cards_version"`
-	PinSet              bool   `json:"pin_set"`
-	Assign              *struct {
+	Muted               bool   `json:"muted"`
+	Shuffled            bool   `json:"shuffled"`
+	Repeat              string `json:"repeat"`
+	SleepTimer          *struct {
+		Left float64 `json:"left"`
+	} `json:"sleep_timer"`
+	MaxVolume    int  `json:"max_volume"`
+	Starting     bool `json:"starting"`
+	ShuttingDown bool `json:"shutting_down"`
+	PowerOff     bool `json:"power_off"`
+	Scanning     bool `json:"scanning"`
+	CardsVersion int  `json:"cards_version"`
+	PinSet       bool `json:"pin_set"`
+	Assign       *struct {
 		Status  string    `json:"status"`
 		Card    string    `json:"card"`
 		Current *cardInfo `json:"current"`
 	} `json:"assign"`
+	Checking *struct {
+		Card string    `json:"card"`
+		Info *cardInfo `json:"info"`
+	} `json:"checking"`
 
 	Update *struct {
 		Available bool       `json:"available"`
@@ -87,7 +97,21 @@ type state struct {
 	} `json:"wifi"`
 
 	SettingsError string `json:"settings_error"`
-	Song          *struct {
+	// SettingsIgnored is nil when the settings file had nothing unknown.
+	SettingsIgnored *struct {
+		Fields []struct {
+			Button      string `json:"button"`
+			Combination string `json:"combination"`
+			Name        string `json:"name"`
+		} `json:"fields"`
+		Commands []struct {
+			Button      string `json:"button"`
+			Combination string `json:"combination"`
+			Press       string `json:"press"`
+			Command     string `json:"command"`
+		} `json:"commands"`
+	} `json:"settings_ignored"`
+	Song *struct {
 		File string `json:"file"`
 	} `json:"song"`
 	Elapsed   float64 `json:"elapsed"`

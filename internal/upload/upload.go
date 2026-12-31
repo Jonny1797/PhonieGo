@@ -50,6 +50,69 @@ type Uploader struct {
 	// moving lets one upload at a time put files into the music folder, so
 	// that none overwrites or undoes the files of another.
 	moving sync.Mutex
+
+	// refusals remembers why the last uploads were refused, by the id the
+	// client gave the upload: a browser may not get the answer of a refusal
+	// that comes while it is still sending.
+	refusalsMu sync.Mutex
+	refusals   []refusal
+}
+
+// maxRefusals is how many refusals are kept, in memory only.
+const maxRefusals = 32
+
+type refusal struct {
+	id string
+	p  *problem
+}
+
+// validID says whether the client's upload id is usable: random and not long.
+func validID(id string) bool {
+	if len(id) < 16 || len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (u *Uploader) remember(id string, p *problem) {
+	if !validID(id) {
+		return
+	}
+	u.refusalsMu.Lock()
+	defer u.refusalsMu.Unlock()
+	u.refusals = append(u.refusals, refusal{id, p})
+	if len(u.refusals) > maxRefusals {
+		u.refusals = u.refusals[len(u.refusals)-maxRefusals:]
+	}
+}
+
+// Refusal answers GET /api/upload/refusal?id=: why the upload with that id was
+// refused, in the form of the upload's own answer, or 404 if the box knows of
+// no refusal for it. The id is chosen by the client at random, so that only
+// the browser that sent the upload can ask.
+func (u *Uploader) Refusal(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	var found *problem
+	u.refusalsMu.Lock()
+	for _, f := range u.refusals {
+		if f.id == id && validID(id) {
+			found = f.p
+		}
+	}
+	u.refusalsMu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if found == nil {
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(problem{Code: "unknown", Msg: "No refused upload with this id."})
+		return
+	}
+	json.NewEncoder(w).Encode(found)
 }
 
 // Clean removes the leftovers of uploads that were interrupted by a power cut
@@ -74,6 +137,13 @@ func bad(code, format string, args ...any) *problem {
 	return &problem{status: http.StatusBadRequest, Code: code, Msg: fmt.Sprintf(format, args...)}
 }
 
+// badFile is bad with the name that is refused.
+func badFile(name string) *problem {
+	p := bad("bad_path", "The name %q is not allowed.", name)
+	p.Files = []string{name}
+	return p
+}
+
 var errFull = &problem{status: http.StatusInsufficientStorage, Code: "storage_full",
 	Msg: "There is not enough space left on the box."}
 
@@ -85,7 +155,7 @@ var errUpdating = &problem{status: http.StatusConflict, Code: "update_running",
 // files. A file's name may be a relative path such as "Album/01.mp3", which
 // is what a browser sends for a whole folder.
 func (u *Uploader) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var n int
+	var res result
 	var err error = errUpdating
 	end, ok := func() {}, true
 	if u.Begin != nil {
@@ -93,11 +163,13 @@ func (u *Uploader) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok {
 		defer end()
-		n, err = u.receive(r)
+		res, err = u.receive(r)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	var p *problem
 	if errors.As(err, &p) {
+		// Remembered before the answer is written, which fails if the client has gone.
+		u.remember(r.URL.Query().Get("id"), p)
 		w.WriteHeader(p.status)
 		json.NewEncoder(w).Encode(p)
 		return
@@ -108,7 +180,7 @@ func (u *Uploader) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(problem{Code: "failed", Msg: "The upload failed."})
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]int{"files": n})
+	json.NewEncoder(w).Encode(res)
 }
 
 func (u *Uploader) free() (uint64, error) {
@@ -128,26 +200,33 @@ func (u *Uploader) enough(need uint64) (bool, error) {
 	return free >= u.MinFree && free-u.MinFree >= need, nil
 }
 
-func (u *Uploader) receive(r *http.Request) (int, error) {
+// result is the answer to a finished upload: how many files were added and
+// which of a folder's files were left out.
+type result struct {
+	Files   int      `json:"files"`
+	Skipped []string `json:"skipped"`
+}
+
+func (u *Uploader) receive(r *http.Request) (result, error) {
 	if r.ContentLength > 0 {
 		ok, err := u.enough(uint64(r.ContentLength))
 		if err != nil {
-			return 0, err
+			return result{}, err
 		}
 		if !ok {
-			return 0, errFull
+			return result{}, errFull
 		}
 	}
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return 0, bad("not_multipart", "The upload is not a form with files.")
+		return result{}, bad("not_multipart", "The upload is not a form with files.")
 	}
 	if err := os.MkdirAll(u.TmpDir, 0o755); err != nil {
-		return 0, err
+		return result{}, err
 	}
 	work, err := os.MkdirTemp(u.TmpDir, "up-")
 	if err != nil {
-		return 0, err
+		return result{}, err
 	}
 	// Whatever happens, nothing stays in the temporary folder.
 	defer os.RemoveAll(work)
@@ -155,7 +234,8 @@ func (u *Uploader) receive(r *http.Request) (int, error) {
 	var (
 		folder      string
 		files       []string // relative paths, clean
-		unsupported []string
+		unsupported []string // refused: unsupported files picked by themselves
+		skipped     []string // left out: files of a folder that can't be used
 	)
 	for {
 		part, err := mr.NextPart()
@@ -163,59 +243,72 @@ func (u *Uploader) receive(r *http.Request) (int, error) {
 			break
 		}
 		if err != nil {
-			return 0, err // the upload was interrupted
+			return result{}, err // the upload was interrupted
 		}
 		name := rawFileName(part)
 		if name == "" {
 			if part.FormName() == "folder" {
 				if len(files) > 0 || len(unsupported) > 0 {
-					return 0, bad("folder_late", "The folder must be sent before the files.")
+					return result{}, bad("folder_late", "The folder must be sent before the files.")
 				}
 				b, err := io.ReadAll(io.LimitReader(part, 4096))
 				if err != nil {
-					return 0, err
+					return result{}, err
 				}
 				if folder, err = cleanPath(string(b), true); err != nil {
-					return 0, err
+					return result{}, err
 				}
 			}
 			continue
 		}
-		rel, err := cleanPath(name, false)
+		rel, hidden, err := fileName(name)
 		if err != nil {
-			return 0, err
+			return result{}, err
 		}
-		if !supported(rel) {
-			// Go on reading so that every unsupported file is named.
-			unsupported = append(unsupported, rel)
+		fromFolder := strings.Contains(rel, "/")
+		if hidden || !supported(rel) {
+			if fromFolder {
+				// Part of a whole folder: leave it out and take the rest.
+				skipped = append(skipped, rel)
+			} else if hidden {
+				return result{}, badFile(rel)
+			} else {
+				// Go on reading so that every unsupported file is named.
+				unsupported = append(unsupported, rel)
+			}
 			continue
 		}
 		if len(unsupported) > 0 {
 			continue
 		}
 		if err := u.receiveFile(work, rel, part); err != nil {
-			return 0, err
+			return result{}, err
 		}
 		files = append(files, rel)
 	}
 	if len(unsupported) > 0 {
 		sort.Strings(unsupported)
-		return 0, &problem{status: http.StatusUnsupportedMediaType, Code: "unsupported_files", Files: unsupported,
+		return result{}, &problem{status: http.StatusUnsupportedMediaType, Code: "unsupported_files", Files: unsupported,
 			Msg: "These files are not supported: " + strings.Join(unsupported, ", ") +
 				". Supported are " + strings.Join(audioExtensions, ", ") + " and cover.jpg, cover.png or cover.webp."}
 	}
 	if len(files) == 0 {
-		return 0, bad("no_files", "There are no files in the upload.")
+		if len(skipped) > 0 {
+			return result{}, bad("no_supported_files", "The folder has no supported files. Supported are %s and cover.jpg, cover.png or cover.webp.",
+				strings.Join(audioExtensions, ", "))
+		}
+		return result{}, bad("no_files", "There are no files in the upload.")
 	}
 	if err := u.move(work, folder, files); err != nil {
-		return 0, err
+		return result{}, err
 	}
 	if u.Rescan != nil {
 		if err := u.Rescan(); err != nil {
-			return 0, fmt.Errorf("rescan: %w", err)
+			return result{}, fmt.Errorf("rescan: %w", err)
 		}
 	}
-	return len(files), nil
+	sort.Strings(skipped)
+	return result{Files: len(files), Skipped: skipped}, nil
 }
 
 // orFull turns the error of a full disk into the answer for it.
@@ -434,7 +527,7 @@ func rawFileName(p *multipart.Part) string {
 // cleanPath checks a folder or file name from the client: relative, with
 // plain names only, so it can't lead outside the music folder. Browsers use
 // "/" in paths. Names starting with a dot are refused, which keeps hidden
-// files out of the music.
+// folders out of the music. (A file's name is checked by fileName.)
 func cleanPath(name string, allowEmpty bool) (string, error) {
 	if name == "" && allowEmpty {
 		return "", nil
@@ -451,6 +544,28 @@ func cleanPath(name string, allowEmpty bool) (string, error) {
 		return "", bad("bad_path", "The name %q is not allowed.", name)
 	}
 	return name, nil
+}
+
+// fileName checks the name of an uploaded file: relative, with plain names
+// only, so it can't lead outside the music folder. Unlike a folder name, it may
+// be hidden (a part starting with a dot, as ".gitkeep" or ".git/x.mp3"), which
+// is reported to the caller, who decides what to do with such a file.
+func fileName(name string) (rel string, hidden bool, err error) {
+	if name == "" || strings.HasPrefix(name, "/") || strings.ContainsAny(name, "\\\x00") {
+		return "", false, badFile(name)
+	}
+	for _, c := range strings.Split(name, "/") {
+		if c == "" || c == "." || c == ".." || strings.ContainsFunc(c, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+			return "", false, badFile(name)
+		}
+		if strings.HasPrefix(c, ".") {
+			hidden = true
+		}
+	}
+	if !filepath.IsLocal(filepath.FromSlash(name)) {
+		return "", false, badFile(name)
+	}
+	return name, hidden, nil
 }
 
 // supported says whether the box accepts a file by its name.

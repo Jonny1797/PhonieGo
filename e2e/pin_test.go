@@ -91,6 +91,8 @@ var protectedRequests = []struct{ method, path string }{
 	{"POST", "/api/assign/update"},
 	{"POST", "/api/assign/confirm"},
 	{"POST", "/api/assign/cancel"},
+	{"POST", "/api/checking/start"},
+	{"POST", "/api/checking/stop"},
 	{"POST", "/api/upload"},
 	{"POST", "/api/library/delete"},
 	{"POST", "/api/rescan"},

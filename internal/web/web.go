@@ -56,8 +56,6 @@ func wifiFailed(w http.ResponseWriter, err error) bool {
 		writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Code, 0)
-	case errors.Is(err, box.ErrNotInHotspot):
-		writeError(w, http.StatusConflict, "not_in_hotspot", 0)
 	case errors.Is(err, box.ErrJoinBusy):
 		writeError(w, http.StatusConflict, "busy", 0)
 	case errors.Is(err, box.ErrHotspotFile):
@@ -314,6 +312,13 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 	mux.HandleFunc("POST /api/assign/cancel", func(w http.ResponseWriter, r *http.Request) {
 		b.Do(b.AssignCancel)
 	})
+	// checking shows placed cards instead of running them.
+	mux.HandleFunc("POST /api/checking/start", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.CheckingStart)
+	})
+	mux.HandleFunc("POST /api/checking/stop", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.CheckingStop)
+	})
 	mux.HandleFunc("POST /api/rescan", func(w http.ResponseWriter, r *http.Request) {
 		if err := lib.Rescan(); err != nil {
 			http.Error(w, err.Error(), 500)
@@ -343,14 +348,72 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 		w.Write(c.Data)
 	})
 	mux.Handle("POST /api/upload", up)
+	if r, ok := up.(interface {
+		Refusal(http.ResponseWriter, *http.Request)
+	}); ok {
+		mux.HandleFunc("GET /api/upload/refusal", r.Refusal)
+	}
 	mux.HandleFunc("POST /api/volume", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.FormValue("value"))
 		if err != nil {
 			http.Error(w, "value must be a number", http.StatusBadRequest)
 			return
 		}
-		b.Do(func() { err = b.SetVolume(v) })
+		b.Do(func() { err = b.ChooseVolume(v) })
 		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// Mute needs no PIN, like the volume.
+	mux.HandleFunc("POST /api/mute", func(w http.ResponseWriter, r *http.Request) {
+		on, err := strconv.ParseBool(r.FormValue("value"))
+		if err != nil {
+			http.Error(w, "value must be true or false", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetMuted(on) })
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// The sleep timer needs no PIN, like playback and volume.
+	mux.HandleFunc("POST /api/sleep-timer", func(w http.ResponseWriter, r *http.Request) {
+		minutes, err := strconv.Atoi(r.FormValue("minutes"))
+		if err == nil {
+			b.Do(func() { err = b.StartSleepTimer(minutes) })
+		}
+		if err != nil {
+			http.Error(w, "minutes must be 15, 30, 45 or 60", http.StatusBadRequest)
+		}
+	})
+	mux.HandleFunc("POST /api/sleep-timer/cancel", func(w http.ResponseWriter, r *http.Request) {
+		b.Do(b.CancelSleepTimer)
+	})
+	// Shuffle needs no PIN, like mute.
+	mux.HandleFunc("POST /api/shuffle", func(w http.ResponseWriter, r *http.Request) {
+		on, err := strconv.ParseBool(r.FormValue("value"))
+		if err != nil {
+			http.Error(w, "value must be true or false", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetShuffle(on) })
+		switch {
+		case errors.Is(err, box.ErrNoCurrentSong):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// Repeat needs no PIN, like shuffle.
+	mux.HandleFunc("POST /api/repeat", func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		b.Do(func() { err = b.SetRepeat(r.FormValue("value")) })
+		switch {
+		case errors.Is(err, box.ErrBadRepeat):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, box.ErrNoCurrentSong):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
 			http.Error(w, err.Error(), 500)
 		}
 	})
@@ -629,6 +692,9 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 				}
 				if r.PostForm.Has("join") {
 					wifi.SetJoinFailure(r.PostForm.Get("join"))
+				}
+				if r.PostForm.Has("join_back") {
+					wifi.SetBackFailure(r.PostForm.Get("join_back"))
 				}
 				if r.PostForm.Has("hotspot") {
 					wifi.SetHotspotSupported(r.PostForm.Get("hotspot") != "unsupported")

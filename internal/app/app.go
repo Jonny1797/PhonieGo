@@ -151,9 +151,12 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	}
 	settingsPath := filepath.Join(o.DataDir, "settings.json")
 	lastWorkingPath := filepath.Join(o.DataDir, "settings.last-working.json")
-	cfg, cfgErr := settings.Load(settingsPath, lastWorkingPath, usedPins)
+	cfg, cfgErr, ignored := settings.Load(settingsPath, lastWorkingPath, usedPins)
 	if cfgErr != "" {
 		log.Printf("settings: %s", cfgErr)
+	}
+	if !ignored.Empty() {
+		log.Printf("settings: ignored, unknown to this version: %s", ignored)
 	}
 	soundPath := filepath.Join(o.DataDir, "startup.flac")
 	if err := store.WriteFileAtomic(soundPath, startupSound); err != nil {
@@ -238,7 +241,7 @@ func Run(ctx context.Context, o Options, ready func(addr string)) error {
 	b, err := box.New(box.Config{
 		CardsFile:     filepath.Join(o.DataDir, "cards.json"),
 		PositionsFile: filepath.Join(o.DataDir, "positions.json"),
-		Settings:      cfg, SettingsError: cfgErr, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
+		Settings:      cfg, SettingsError: cfgErr, SettingsIgnored: ignored, StartupSound: soundPath, ShutdownSound: shutdownPath, ErrorSound: errorPath,
 		SettingsFile: settingsPath, LastWorkingSettingsFile: lastWorkingPath,
 		MPD: cmdConn, MPDEvents: evConn,
 		Library: lib, Reader: reader, Buttons: buttons, Clock: clock, Power: power, Wifi: wifi,

@@ -38,6 +38,7 @@ nm_etc=/etc/NetworkManager/system-connections
 nm_run=/run/NetworkManager/system-connections # netplan's logins, generated at every start
 netplan_etc=/etc/netplan
 units=/etc/systemd/system
+command_link=/usr/local/bin/phoniego
 
 # What the boot test found to delay the startup sound, see docs/boot-test.md.
 trim_generators=(cloud-init-generator rpi-swap-generator zram-generator
@@ -309,9 +310,15 @@ install_programs() {
     install -m 755 "$tmp/mpd/mpd" "$rel.new/mpd"
     if ldd "$rel.new/mpd" | grep 'not found'; then die "MPD misses libraries"; fi
     sync -f "$rel.new/mpd"
+    # The version that runs now, if it is there: the one to go back to.
+    local old=
+    if [ -d $app/current/ ]; then old=$(basename "$(readlink -f $app/current)"); fi
     if [ "$(readlink -f $app/current)" != "$(readlink -f "$rel")" ]; then
         rm -rf "$rel"
         mv "$rel.new" "$rel"
+        # Like "phoniego update": previous first, so that a power cut between
+        # the two leaves both links on the old version, which starts.
+        if [ -n "$old" ]; then link "releases/$old" $app/previous; fi
         link "releases/$version" $app/current
     else
         rm -rf "$rel.new" # the same version is running: repairing doesn't replace it
@@ -319,10 +326,10 @@ install_programs() {
     # Files of an installation from before releases had folders.
     rm -f $app/phoniego $app/mpd
     # "phoniego update" and "phoniego rollback" on the command line.
-    ln -sfn $app/current/phoniego /usr/local/bin/phoniego
+    ln -sfn $app/current/phoniego $command_link
 
     new_service
-    put 644 "$tmp/phoniego.service" /etc/systemd/system/phoniego.service
+    put 644 "$tmp/phoniego.service" $units/phoniego.service
     systemctl daemon-reload
     systemctl enable phoniego.service
 }

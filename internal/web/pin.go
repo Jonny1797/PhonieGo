@@ -28,6 +28,8 @@ var protectedPaths = map[string]bool{
 	"POST /api/assign/update":     true,
 	"POST /api/assign/confirm":    true,
 	"POST /api/assign/cancel":     true,
+	"POST /api/checking/start":    true,
+	"POST /api/checking/stop":     true,
 	"POST /api/upload":            true,
 	"POST /api/library/delete":    true,
 	"POST /api/rescan":            true,

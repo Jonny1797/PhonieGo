@@ -45,22 +45,51 @@
   <button class="main" aria-label={playing ? t('player.pause') : t('player.play')} onclick={() => box.command('play_pause')}>
     <Icon name={playing ? 'pause' : 'play'} size={36} />
   </button>
-  <button aria-label={t('player.next')} disabled={idle || s.song_index + 1 >= s.queue.length} onclick={() => box.command('next')}><Icon name="next" size={30} /></button>
+  <button aria-label={t('player.next')} disabled={idle || (s.repeat !== 'all' && s.song_index + 1 >= s.queue.length)} onclick={() => box.command('next')}><Icon name="next" size={30} /></button>
 </div>
 
-<div class="row">
-  <Icon name="vol" />
+<div class={["row", s.muted && "muted"]}>
+  <button class="mute" aria-label={t('player.mute')} aria-pressed={s.muted} onclick={() => box.setMuted(!s.muted)}>
+    <Icon name={s.muted ? 'mute' : 'vol'} />
+  </button>
   <input
     type="range" min="0" max={s.max_volume} step="1" value={volumeDrag ?? s.volume}
     aria-label={t('player.volume')}
     oninput={(e) => { volumeDrag = +e.currentTarget.value; box.setVolume(volumeDrag) }}
     onchange={() => (volumeDrag = null)}
   />
+  <span class="volnum" data-testid="volume-number">{volumeDrag ?? s.volume}</span>
+</div>
+{#if s.muted}
+  <p class="muted-note" role="status" data-testid="muted">{t('player.muted')}</p>
+{/if}
+
+<div class="extras">
+  <button class="songs-button" disabled={s.queue.length === 0} onclick={() => (sheet = true)}>
+    <Icon name="list" size={20} />{t('player.songs')}
+  </button>
+  <button class={["songs-button", "shuffle", s.shuffled && "on"]} aria-pressed={s.shuffled} disabled={idle} onclick={() => box.setShuffle(!s.shuffled)}>
+    <Icon name="shuffle" size={20} />{t('player.shuffle')}
+  </button>
+  <button class={["songs-button", "shuffle", s.repeat !== 'off' && "on"]} aria-pressed={s.repeat !== 'off'} data-repeat={s.repeat} disabled={idle} onclick={() => box.setRepeat(s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off')}>
+    <Icon name={s.repeat === 'one' ? 'repeatOne' : 'repeat'} size={20} />{t('player.repeat')}{#if s.repeat !== 'off'}: {t(s.repeat === 'all' ? 'player.repeatAll' : 'player.repeatOne')}{/if}
+  </button>
 </div>
 
-<button class="songs-button" disabled={s.queue.length === 0} onclick={() => (sheet = true)}>
-  <Icon name="list" size={20} />{t('player.songs')}
-</button>
+<section class="sleep" aria-label={t('player.sleep')}>
+  <h2>{t('player.sleep')}</h2>
+  <div class="extras">
+    {#each [15, 30, 45, 60] as m}
+      <button class="songs-button" onclick={() => box.startSleepTimer(m)}>{t('player.sleepMinutes', { n: m })}</button>
+    {/each}
+  </div>
+  {#if box.sleepLeft !== null}
+    <p class="sleep-left" role="status" data-testid="sleep-left">
+      <span>{t('player.sleepLeft', { time: time(box.sleepLeft) })}</span>
+      <button class="songs-button" onclick={() => box.cancelSleepTimer()}>{t('player.sleepCancel')}</button>
+    </p>
+  {/if}
+</section>
 
 {#if sheet}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

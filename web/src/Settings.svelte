@@ -56,6 +56,17 @@
     URL.revokeObjectURL(a.href)
   }
 
+  /** What the warning names, one line each. */
+  const ignored = $derived.by(() => {
+    const where = (x: { button?: string; combination?: string }) =>
+      x.button ? t('settings.ignoredButton', { name: x.button }) + ' ' : x.combination ? t('settings.ignoredCombination', { name: x.combination }) + ' ' : ''
+    const w = s.settings_ignored
+    return [
+      ...(w?.fields ?? []).map((f) => `${where(f)}${f.name}`),
+      ...(w?.commands ?? []).map((c) => `${where(c)}${t(c.press === 'long' ? 'settings.ignoredLong' : 'settings.ignoredShort')}: ${c.command}`),
+    ]
+  })
+
   function shutdown() {
     confirming = false
     box.command('shutdown')
@@ -71,92 +82,116 @@
     </div>
   {/if}
 
-  <fieldset class="field" disabled={locked}>
-    <legend>{t('settings.cardMode')}</legend>
-    <div class="seg" role="group" aria-label={t('settings.cardMode')}>
-      {#each ['hold', 'tap'] as const as mode}
-        <button type="button" aria-pressed={s.card_mode === mode} onclick={() => save({ card_mode: mode })}>
-          {t(`settings.${mode}`)}
-        </button>
-      {/each}
+  {#if ignored.length > 0}
+    <div class="notice" role="status" data-testid="settings-ignored">
+      <strong>{t('settings.ignoredTitle')}</strong>
+      <ul>
+        {#each ignored as line}<li><code>{line}</code></li>{/each}
+      </ul>
+      <p>{t('settings.ignoredHelp')}</p>
     </div>
-    <small>{t(s.card_mode === 'tap' ? 'settings.tapHint' : 'settings.holdHint')}</small>
-  </fieldset>
+  {/if}
 
-  <label class="field">
-    <span>{t('settings.startupVolume')}: <b>{dragging.startup ?? s.startup_volume}</b></span>
-    <input type="range" min="0" max={s.max_volume} disabled={locked} value={s.startup_volume}
-      oninput={(e) => (dragging = { ...dragging, startup: e.currentTarget.valueAsNumber })}
-      onchange={(e) => { save({ startup_volume: e.currentTarget.valueAsNumber }); dragging = { ...dragging, startup: undefined } }} />
-  </label>
+  <section class="section" aria-labelledby="playback-title">
+    <h2 id="playback-title">{t('settings.playback')}</h2>
 
-  <label class="field">
-    <span>{t('settings.maxVolume')}: <b>{dragging.max ?? s.max_volume}</b></span>
-    <input type="range" min="0" max="100" disabled={locked} value={s.max_volume}
-      oninput={(e) => (dragging = { ...dragging, max: e.currentTarget.valueAsNumber })}
-      onchange={(e) => saveMax(e.currentTarget.valueAsNumber)} />
-  </label>
+    <fieldset class="field" disabled={locked}>
+      <legend>{t('settings.cardMode')}</legend>
+      <div class="seg" role="group" aria-label={t('settings.cardMode')}>
+        {#each ['hold', 'tap'] as const as mode}
+          <button type="button" aria-pressed={s.card_mode === mode} onclick={() => save({ card_mode: mode })}>
+            {t(`settings.${mode}`)}
+          </button>
+        {/each}
+      </div>
+      <small>{t(s.card_mode === 'tap' ? 'settings.tapHint' : 'settings.holdHint')}</small>
+    </fieldset>
 
-  <label class="field">
-    <span>{t('settings.idle')}</span>
-    <input type="number" min="0" step="1" inputmode="numeric" disabled={locked} value={s.idle_shutdown_minutes} onchange={saveIdle} />
-  </label>
+    <label class="field">
+      <span>{t('settings.startupVolume')}: <b>{dragging.startup ?? s.startup_volume}</b></span>
+      <input type="range" min="0" max={s.max_volume} disabled={locked} value={s.startup_volume}
+        oninput={(e) => (dragging = { ...dragging, startup: e.currentTarget.valueAsNumber })}
+        onchange={(e) => { save({ startup_volume: e.currentTarget.valueAsNumber }); dragging = { ...dragging, startup: undefined } }} />
+    </label>
 
-  <label class="check">
-    <input type="checkbox" disabled={locked} checked={s.startup_sound} onchange={(e) => save({ startup_sound: e.currentTarget.checked })} />
-    {t('settings.startupSound')}
-  </label>
+    <label class="field">
+      <span>{t('settings.maxVolume')}: <b>{dragging.max ?? s.max_volume}</b></span>
+      <input type="range" min="0" max="100" disabled={locked} value={s.max_volume}
+        oninput={(e) => (dragging = { ...dragging, max: e.currentTarget.valueAsNumber })}
+        onchange={(e) => saveMax(e.currentTarget.valueAsNumber)} />
+    </label>
 
-  <label class="field">
-    <span>{t('settings.language')}</span>
-    <select disabled={locked} value={s.language} onchange={(e) => save({ language: e.currentTarget.value })}>
-      <option value="">{t('settings.langAuto')}</option>
-      <option value="de">{t('settings.langDe')}</option>
-      <option value="en">{t('settings.langEn')}</option>
-    </select>
-  </label>
-
-  <form class="field pin" onsubmit={savePin} aria-label={t('settings.pin')}>
-    <span>{t('settings.pin')}</span>
-    <small>{t('settings.pinHint')}</small>
-    <small>{pin.status.set ? t('settings.pinOn') : t('settings.pinOff')}</small>
-    <input type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" disabled={locked}
-      placeholder={t('settings.pinNew')} aria-label={t('settings.pinNew')} bind:value={newPin} />
-    <div class="actions">
-      <button type="submit" class="btn" disabled={locked || !newPin}>{pin.status.set ? t('settings.pinChange') : t('settings.pinSet')}</button>
-      {#if pin.status.set}
-        <button type="button" class="btn" disabled={locked} onclick={removePin}>{t('settings.pinRemove')}</button>
-        {#if pin.status.unlocked}<button type="button" class="btn" onclick={() => pin.lock()}>{t('settings.pinLock')}</button>{/if}
-      {/if}
-    </div>
-    {#if pin.status.set}<small>{t('settings.pinChanged')}</small>{/if}
-    {#if pinNote === 'invalid'}<p class="problem" role="alert">{t('settings.pinInvalid')}</p>{/if}
-    {#if pinNote === 'failed'}<p class="problem" role="alert">{t('settings.failed')}</p>{/if}
-    <small>{t('settings.pinForgot')}</small>
-  </form>
+    <label class="check">
+      <input type="checkbox" disabled={locked} checked={s.startup_sound} onchange={(e) => save({ startup_sound: e.currentTarget.checked })} />
+      {t('settings.startupSound')}
+    </label>
+  </section>
 
   {#if failed}<p class="problem" role="alert">{t('settings.failed')}</p>{/if}
 
   <Wifi />
 
-  <Software />
+  <section class="section" aria-labelledby="pin-title">
+    <h2 id="pin-title">{t('settings.pin')}</h2>
+    <form class="field pin" onsubmit={savePin} aria-label={t('settings.pin')}>
+      <small>{t('settings.pinHint')}</small>
+      <small>{pin.status.set ? t('settings.pinOn') : t('settings.pinOff')}</small>
+      <div class="pinrow">
+        <input type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" disabled={locked}
+          placeholder={t('settings.pinNew')} aria-label={t('settings.pinNew')} bind:value={newPin} />
+        <button type="submit" class="btn" disabled={locked || !newPin}>{pin.status.set ? t('settings.pinChange') : t('settings.pinSet')}</button>
+      </div>
+      {#if pin.status.set}
+        <div class="actions">
+          <button type="button" class="btn" disabled={locked} onclick={removePin}>{t('settings.pinRemove')}</button>
+          {#if pin.status.unlocked}<button type="button" class="btn" onclick={() => pin.lock()}>{t('settings.pinLock')}</button>{/if}
+        </div>
+        <small>{t('settings.pinChanged')}</small>
+      {/if}
+      {#if pinNote === 'invalid'}<p class="problem" role="alert">{t('settings.pinInvalid')}</p>{/if}
+      {#if pinNote === 'failed'}<p class="problem" role="alert">{t('settings.failed')}</p>{/if}
+      <small>{t('settings.pinForgot')}</small>
+    </form>
+  </section>
 
-  <div class="field">
-    <button type="button" class="btn" onclick={downloadLog}>{t('settings.log')}</button>
-    <small>{t('settings.logHint')}</small>
+  <div class="section">
+    <Software />
+
+    <div class="field">
+      <button type="button" class="btn" onclick={downloadLog}>{t('settings.log')}</button>
+      <small>{t('settings.logHint')}</small>
+    </div>
   </div>
 
-  {#if confirming}
-    <div class="sheet" role="alertdialog" aria-label={t('settings.shutdown')}>
-      <p><strong>{t('settings.shutdownQuestion')}</strong></p>
-      <div class="actions">
-        <button type="button" class="btn" onclick={() => (confirming = false)}>{t('settings.cancel')}</button>
-        <button type="button" class="btn danger" onclick={shutdown}>{t('settings.shutdownConfirm')}</button>
-      </div>
-    </div>
-  {:else}
-    <button type="button" class="btn danger" onclick={() => (confirming = true)}>{t('settings.shutdown')}</button>
-  {/if}
+  <section class="section" aria-labelledby="other-title">
+    <h2 id="other-title">{t('settings.other')}</h2>
 
-  <small class="hint">{t('settings.buttonsHint')}</small>
+    <label class="field">
+      <span>{t('settings.language')}</span>
+      <select disabled={locked} value={s.language} onchange={(e) => save({ language: e.currentTarget.value })}>
+        <option value="">{t('settings.langAuto')}</option>
+        <option value="de">{t('settings.langDe')}</option>
+        <option value="en">{t('settings.langEn')}</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>{t('settings.idle')}</span>
+      <input type="number" min="0" step="1" inputmode="numeric" disabled={locked} value={s.idle_shutdown_minutes} onchange={saveIdle} />
+    </label>
+
+    <small class="hint">{t('settings.buttonsHint')}</small>
+
+    {#if confirming}
+      <div class="sheet" role="alertdialog" aria-label={t('settings.shutdown')}>
+        <p><strong>{t('settings.shutdownQuestion')}</strong></p>
+        <div class="actions">
+          <button type="button" class="btn" onclick={() => (confirming = false)}>{t('settings.cancel')}</button>
+          <button type="button" class="btn danger" onclick={shutdown}>{t('settings.shutdownConfirm')}</button>
+        </div>
+      </div>
+    {:else}
+      <button type="button" class="btn danger" onclick={() => (confirming = true)}>{t('settings.shutdown')}</button>
+    {/if}
+  </section>
 </div>

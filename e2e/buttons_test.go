@@ -238,7 +238,6 @@ func TestUsedPinsFlagReplacesTheTestedBoxPins(t *testing.T) {
 
 func TestInvalidButtonSettingsAreRefused(t *testing.T) {
 	for name, extra := range map[string]string{
-		"unknown command":  `"buttons":[{"name":"x","pin":5,"short":"explode"}]`,
 		"same pin twice":   `"buttons":[{"name":"x","pin":5},{"name":"y","pin":5}]`,
 		"same name twice":  `"buttons":[{"name":"x","pin":5},{"name":"x","pin":6}]`,
 		"unknown in combo": `"buttons":[{"name":"x","pin":5}],"combinations":[{"buttons":["x","y"],"short":"play_pause"}]`,

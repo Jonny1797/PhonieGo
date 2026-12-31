@@ -27,7 +27,8 @@ ul { list-style: none; }
 .tabs a { flex: 1; text-align: center; padding: 8px 2px 6px; color: var(--muted); font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; font-size: 15px; }
 .tabs a[aria-current='page'] { color: var(--text); border-bottom-color: var(--accent); }
 .offline { background: var(--accent); color: var(--on-accent); text-align: center; padding: 4px 12px; font-size: 15px; }
-main { flex: 1; overflow-y: auto; padding: 16px; }
+/* The player bar floats above the bottom: what is scrolled into view stays clear of it. */
+main { flex: 1; overflow-y: auto; padding: 16px; scroll-padding-bottom: 88px; }
 .placeholder { color: var(--muted); text-align: center; padding: 48px 0; }
 
 .cover { width: 100%; aspect-ratio: 1; border-radius: 24px; background: linear-gradient(135deg, var(--accent), light-dark(#e8a0bf, #6a4c93)); display: grid; place-items: center; color: var(--on-accent); overflow: hidden; }
@@ -48,6 +49,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .row { display: flex; align-items: center; gap: 12px; }
 .row svg { color: var(--muted); }
 .songs-button { display: flex; align-items: center; gap: 8px; margin: 10px auto 0; padding: 10px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.extras { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.extras .songs-button { margin: 0; }
+.songs-button.shuffle[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.songs-button.shuffle[aria-pressed='true'] svg { color: inherit; }
+.songs-button:disabled { opacity: 0.4; }
 
 .sheet-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--surface); width: 100%; max-width: 560px; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; }
@@ -146,6 +152,10 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .settings .btn { display: inline-block; text-align: center; text-decoration: none; justify-self: start; color: inherit; }
 .settings .problem { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--danger); background: var(--surface); display: grid; gap: 6px; overflow-wrap: anywhere; }
 .settings .problem code { font-size: 14px; white-space: pre-wrap; }
+.settings > .notice { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 6px; overflow-wrap: anywhere; }
+.settings > .notice ul { margin: 0; padding-left: 20px; }
+.settings > .notice code { font-size: 14px; white-space: pre-wrap; }
+.settings > .notice p { margin: 0; }
 .settings .sheet { margin: 0; }
 .settings fieldset:disabled, .settings input:disabled, .settings select:disabled { opacity: .55; }
 
@@ -159,15 +169,68 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .pin-dialog .bad { color: var(--danger); font-weight: 600; }
 .pin-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .pin-dialog .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.settings .known { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
-.settings .known li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.settings .known .name { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
-.settings .wifi .add { display: grid; gap: 10px; min-width: 0; }
-.settings .wifi .add fieldset { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
-.settings .wifi .add .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 36px; }
-.settings .wifi .add .choice .name { flex: 1 1 6em; }
-.settings .wifi .add .choice small { flex-basis: 100%; padding-left: 30px; }
-.settings .wifi .add input[type='text'], .settings .wifi .add input[type='password'] { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.settings .wifi .add .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+/* Settings is split into sections, each with a heading and a border. */
+.settings .section { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+.settings .section > h2, .settings .software > h2 { font-size: 18px; }
+.settings .section > .section { padding: 0; border: 0; }
+.settings .pinrow { display: flex; gap: 8px; align-items: stretch; }
+.settings .pinrow input { flex: 1; min-width: 0; }
+.settings .pinrow .btn { flex: none; }
+
+/* The Wi-Fi section: one card each for the connection, the known networks, those nearby and the hotspot. */
+.settings .wifi .card { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; display: grid; min-width: 0; }
+.settings .wifi .card > h3, .settings .wifi .card > .line, .settings .wifi .card > small, .settings .wifi .card > p, .settings .wifi .card > .actions, .settings .wifi .card > .btn { margin: 0; padding: 10px 14px; }
+.settings .wifi .card > .line.between { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px; }
+.settings .wifi .card h3 { font-size: 15px; }
+.settings .wifi .line { display: flex; align-items: center; gap: 10px; }
+.settings .wifi .accent { color: var(--accent); }
+.settings .wifi .notice.bad { border-color: var(--danger); }
+.settings .wifi .line.top { align-items: flex-start; }
+.settings .wifi .line.top .icon { margin: -10px -10px 0 0; }
+.settings .wifi .notice .tone { flex: none; color: var(--accent); }
+.settings .wifi .notice.bad .tone { color: var(--danger); }
+.settings .wifi .notice .message { display: grid; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.settings .wifi .notice .message p { margin: 0; }
+.settings .wifi .notice .again { justify-self: start; margin: 0 14px 14px 48px; }
+.settings .wifi .notice .problem { border: 0; padding: 0; }
+.settings .wifi .rows { list-style: none; margin: 0; padding: 0; }
+.settings .wifi .rows > li, .settings .wifi .card > div:not(.line):not(.actions):not(.ask) { border-top: 1px solid var(--line); }
+.settings .wifi .row { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 0; min-width: 0; }
+.settings .wifi .tap { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 48px; padding: 6px 14px; text-align: left; background: none; color: inherit; border: 0; font: inherit; width: 100%; }
+.settings .wifi .tap:disabled { opacity: .6; }
+.settings .wifi .name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.settings .wifi .icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: none; color: inherit; border: 0; }
+.settings .wifi .icon.danger { color: var(--danger); }
+.settings .wifi .pad { padding: 10px 14px; }
+.settings .wifi .rescan { display: inline-flex; align-items: center; gap: 6px; }
+.settings .wifi .scroll { max-height: 260px; overflow-y: scroll; }
+.settings .wifi .opened { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.settings .wifi .ask { display: grid; gap: 10px; padding: 12px 14px; border-left: 4px solid var(--accent); min-width: 0; overflow-wrap: anywhere; }
+.settings .wifi .ask p { margin: 0; }
+.settings .wifi .ask .field { display: grid; gap: 6px; }
+.settings .wifi .ask input[type='text'], .settings .wifi .ask input[type='password'] { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; }
+.settings .wifi .pw { display: flex; align-items: center; gap: 4px; }
+.settings .wifi .pw input { flex: 1; min-width: 0; }
+.settings .wifi .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .settings .wifi .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.settings .wifi .hotspot > * + *, .settings .wifi .join > * + * { margin-top: 8px; }
+.settings .wifi .switch { flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--line); position: relative; }
+.settings .wifi .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); transition: left .15s; }
+.settings .wifi .switch.on { background: var(--accent); }
+.settings .wifi .switch.on::after { left: 21px; }
+.settings .wifi .tap[role='switch'] { justify-content: space-between; }
+
+.checking { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 12px; background: var(--surface); border: 2px solid var(--accent); border-radius: 8px; }
+.checking .shown { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.checking .opts { margin: 0; padding-left: 18px; }
+.volrow { display: flex; align-items: center; gap: 12px; }
+.volrow input[type='range'], .row input[type='range'] { flex: 1; min-width: 0; width: auto; }
+.volnum { flex: none; width: 3ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.row .mute { flex: none; width: 44px; height: 44px; margin: -10px -10px -10px -10px; border-radius: 50%; display: grid; place-items: center; }
+.row .mute[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+.row .mute[aria-pressed='true'] svg { color: inherit; }
+.row.muted input[type='range'], .row.muted .volnum { opacity: 0.5; }
+.muted-note { margin: 6px 0 0; color: var(--muted); font-size: .9em; }
+.sleep { margin-top: 18px; text-align: center; }
+.sleep h2 { font-size: 1em; margin: 0 0 6px; color: var(--muted); font-weight: 600; }
+.sleep-left { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; font-variant-numeric: tabular-nums; }
+.sleep-left .songs-button { margin: 0; }
