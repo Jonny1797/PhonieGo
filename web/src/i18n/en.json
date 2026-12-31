@@ -13,6 +13,8 @@
   "player.previous": "Previous song",
   "player.progress": "Position in the song",
   "player.volume": "Volume",
+  "player.mute": "Mute",
+  "player.muted": "Muted: the music goes on, but nothing can be heard. Move the slider or tap the speaker to end it.",
   "player.songs": "Songs",
   "player.close": "Close",
   "player.songOf": "Song {n} of {total}",

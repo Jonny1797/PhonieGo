@@ -41,6 +41,12 @@
 - Real buttons are read by polling the GPIO character device (`-gpio`, `internal/hw/gpio.go`), not through `gpio-keys`. A button that is down at the start counts only after its first release. Without `-gpio`, `POST /dev/press` and `/dev/release` (`name`) simulate them, and return once the box has handled them.
 - Pins that buttons must not use come from `-used-pins` (`PIN=WHAT,...`, set by the install script from its options), default those of the tested box.
 
+## Mute
+
+- `POST /api/mute` (`value` `true`/`false`, no PIN) calls `Box.SetMuted`. Muting sets MPD's volume to 0 (so every sound, also the error and shutdown sounds, is silent) and keeps the volume before in `mutedVolume`; `state.muted` is true and `state.volume` stays that volume.
+- While muted, `SetVolume` (cards, volume commands' limits, a lowered maximum) only changes `mutedVolume`, limited to the maximum; the `volume_up`/`volume_down` commands do nothing. Only `ChooseVolume` (`POST /api/volume`, the web UI's slider) and `SetMuted(false)` end mute. Mute is in memory only: a restart ends it.
+- Muted music counts as idle in `checkIdle`.
+
 ## Idle shutdown
 
 - `idle_shutdown_minutes` in `settings.json` (default 30, 0 = off) is the idle time after which the box shuts down like a shutdown command. `POST /api/idle-shutdown` (`value`) changes and saves it; the new time applies at once and counts from the change.

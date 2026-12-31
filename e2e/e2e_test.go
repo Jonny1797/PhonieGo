@@ -49,6 +49,7 @@ type state struct {
 	Language            string `json:"language"`
 	IdleShutdownMinutes int    `json:"idle_shutdown_minutes"`
 	Volume              int    `json:"volume"`
+	Muted               bool   `json:"muted"`
 	MaxVolume           int    `json:"max_volume"`
 	Starting            bool   `json:"starting"`
 	ShuttingDown        bool   `json:"shutting_down"`

@@ -48,8 +48,10 @@
   <button aria-label={t('player.next')} disabled={idle || s.song_index + 1 >= s.queue.length} onclick={() => box.command('next')}><Icon name="next" size={30} /></button>
 </div>
 
-<div class="row">
-  <Icon name="vol" />
+<div class={["row", s.muted && "muted"]}>
+  <button class="mute" aria-label={t('player.mute')} aria-pressed={s.muted} onclick={() => box.setMuted(!s.muted)}>
+    <Icon name={s.muted ? 'mute' : 'vol'} />
+  </button>
   <input
     type="range" min="0" max={s.max_volume} step="1" value={volumeDrag ?? s.volume}
     aria-label={t('player.volume')}
@@ -58,6 +60,9 @@
   />
   <span class="volnum" data-testid="volume-number">{volumeDrag ?? s.volume}</span>
 </div>
+{#if s.muted}
+  <p class="muted-note" role="status" data-testid="muted">{t('player.muted')}</p>
+{/if}
 
 <button class="songs-button" disabled={s.queue.length === 0} onclick={() => (sheet = true)}>
   <Icon name="list" size={20} />{t('player.songs')}

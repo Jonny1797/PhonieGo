@@ -361,7 +361,19 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, "value must be a number", http.StatusBadRequest)
 			return
 		}
-		b.Do(func() { err = b.SetVolume(v) })
+		b.Do(func() { err = b.ChooseVolume(v) })
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+		}
+	})
+	// Mute needs no PIN, like the volume.
+	mux.HandleFunc("POST /api/mute", func(w http.ResponseWriter, r *http.Request) {
+		on, err := strconv.ParseBool(r.FormValue("value"))
+		if err != nil {
+			http.Error(w, "value must be true or false", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetMuted(on) })
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 		}

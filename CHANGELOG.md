@@ -11,6 +11,7 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 
 ### Added
 
+- The Player has a mute button: it silences the box at once, also the shutdown sound and the sound for unknown and broken cards, while the music goes on unheard. The button or the volume slider ends it, and so does a restart; cards and volume buttons and commands can't. A card's own volume applies after mute. Muted music counts as idle, so the box shuts down after the idle time. It needs no PIN, and every open web UI shows it.
 - Every volume slider shows its volume as a number: the Player (also when the volume is changed by a button, a card or another browser) and the "Set the volume" play option when editing a card or assigning music.
 
 - The Cards screen can check cards: while checking is on, a placed card shows its name, music, play options and commands (or that its music is missing, or that it isn't registered, with a button to edit or register it) and nothing is played or run, not even a shutdown card. Music that plays goes on, and buttons work. Checking ends on request, when the screen is left, after 5 minutes without a card or when assigning starts. With a PIN set, it needs an unlocked browser.

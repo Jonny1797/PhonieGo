@@ -48,6 +48,9 @@ type State struct {
 	// IdleShutdownMinutes is the idle time after which the box shuts down, 0 if never.
 	IdleShutdownMinutes int `json:"idle_shutdown_minutes"`
 	Volume              int `json:"volume"`
+	// Muted is true while the box is silenced. Volume then stays the volume
+	// that ending mute returns to.
+	Muted bool `json:"muted"`
 	// MaxVolume is the highest volume the box accepts.
 	MaxVolume int   `json:"max_volume"`
 	Song      *Song `json:"song"`
@@ -196,6 +199,10 @@ type Box struct {
 	gone *liftedCard
 	// errSound is set while the error sound plays over the music.
 	errSound *errorSound
+	// muted is true while MPD's volume is 0 on purpose; mutedVolume is the
+	// volume that ending mute returns to.
+	muted       bool
+	mutedVolume int
 	// queue is the files of the music a card started, in playing order.
 	queue []string
 	// lastStarted is the card whose music was started last since the start of
@@ -396,7 +403,8 @@ func (b *Box) idleDue() bool {
 // checkIdle shuts the box down once it was idle long enough. Playing, and
 // the moment playback stops, count as not idle.
 func (b *Box) checkIdle() {
-	if b.state.Playback == "play" {
+	// Muted music counts as idle.
+	if b.state.Playback == "play" && !b.muted {
 		b.Used()
 		return
 	}
@@ -462,11 +470,51 @@ func (b *Box) endStartup() {
 	}
 }
 
-// SetVolume sets MPD's volume, limited to the maximum volume. Call from Do.
+// SetVolume sets MPD's volume, limited to the maximum volume. While the box
+// is muted it only changes the volume that mute returns to: cards, buttons and
+// changed limits don't end mute. Call from Do.
 func (b *Box) SetVolume(v int) error {
 	v = max(0, min(v, b.cfg.Settings.MaxVolume))
+	if b.muted {
+		b.mutedVolume = v
+		return nil
+	}
 	_, err := b.cfg.MPD.Do("setvol", strconv.Itoa(v))
 	return err
+}
+
+// ChooseVolume is SetVolume for the volume slider of the web UI: it also ends
+// mute. Call from Do.
+func (b *Box) ChooseVolume(v int) error {
+	if b.muted {
+		b.muted = false
+		b.state.Muted = false
+	}
+	return b.SetVolume(v)
+}
+
+// SetMuted silences the box without pausing, or brings the volume from before
+// back (within the limits of today). Call from Do.
+func (b *Box) SetMuted(on bool) error {
+	if on == b.muted {
+		return nil
+	}
+	if on {
+		st, err := b.cfg.MPD.Map("status")
+		if err != nil {
+			return err
+		}
+		v, _ := atoi(st["volume"])
+		if _, err := b.cfg.MPD.Do("setvol", "0"); err != nil {
+			return err
+		}
+		b.muted, b.mutedVolume = true, v
+		b.state.Muted, b.state.Volume = true, v
+		return nil
+	}
+	b.muted = false
+	b.state.Muted = false
+	return b.SetVolume(b.mutedVolume)
 }
 
 func (b *Box) watchMPD() {
@@ -853,6 +901,9 @@ func (b *Box) RunCommand(name string) error {
 			_, err = c.Do("previous")
 		}
 	case "volume_up", "volume_down":
+		if b.muted {
+			return nil
+		}
 		v, _ := atoi(st["volume"])
 		if name == "volume_down" {
 			err = b.SetVolume(v - volumeStep)
@@ -1408,7 +1459,9 @@ func (b *Box) refresh() {
 		default:
 			b.state.Playback = "stop"
 		}
-		if v, err := strconv.Atoi(st["volume"]); err == nil {
+		if b.muted {
+			b.state.Volume = b.mutedVolume
+		} else if v, err := strconv.Atoi(st["volume"]); err == nil {
 			b.state.Volume = v
 		}
 		wasScanning := b.state.Scanning

@@ -13,6 +13,8 @@
   "player.previous": "Voriges Lied",
   "player.progress": "Stelle im Lied",
   "player.volume": "Lautstärke",
+  "player.mute": "Stumm",
+  "player.muted": "Stumm: Die Musik läuft weiter, ist aber nicht zu hören. Zum Beenden den Regler bewegen oder den Lautsprecher antippen.",
   "player.songs": "Lieder",
   "player.close": "Schließen",
   "player.songOf": "Lied {n} von {total}",

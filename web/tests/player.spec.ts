@@ -102,3 +102,25 @@ test('the layout fits 360 px wide in both languages and colour modes', async ({ 
   await expectFits(page)
   await page.screenshot({ path: `test-results/other-${info.project.name}.png` })
 })
+
+test('mute silences the box, shows it in every open page, and the slider ends it', async ({ page, browser, locale }) => {
+  const x = locale === 'de' ? { mute: 'Stumm', volume: 'Lautstärke' } : { mute: 'Mute', volume: 'Volume' }
+  await page.goto(box.url)
+  const second = await browser.newPage()
+  await second.goto(box.url)
+  const volumeBefore = await page.getByTestId('volume-number').textContent()
+  const mute = page.getByRole('button', { name: x.mute })
+  await expect(mute).toHaveAttribute('aria-pressed', 'false')
+  await mute.click()
+  await expect(mute).toHaveAttribute('aria-pressed', 'true')
+  await expect(second.getByRole('button', { name: x.mute })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('muted')).toBeVisible()
+  // The slider and its number show the volume that mute returns to.
+  await expect(page.getByTestId('volume-number')).toHaveText(volumeBefore!)
+  await expectFits(page)
+  await page.getByRole('slider', { name: x.volume }).fill('40')
+  await expect(mute).toHaveAttribute('aria-pressed', 'false')
+  await expect(second.getByRole('button', { name: x.mute })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByTestId('muted')).toHaveCount(0)
+  await second.close()
+})
