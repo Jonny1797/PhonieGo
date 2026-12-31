@@ -71,6 +71,9 @@
   <button class={["songs-button", "shuffle", s.shuffled && "on"]} aria-pressed={s.shuffled} disabled={idle} onclick={() => box.setShuffle(!s.shuffled)}>
     <Icon name="shuffle" size={20} />{t('player.shuffle')}
   </button>
+  <button class={["songs-button", "shuffle", s.repeat !== 'off' && "on"]} aria-pressed={s.repeat !== 'off'} data-repeat={s.repeat} disabled={idle} onclick={() => box.setRepeat(s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off')}>
+    <Icon name={s.repeat === 'one' ? 'repeatOne' : 'repeat'} size={20} />{t('player.repeat')}{#if s.repeat !== 'off'}: {t(s.repeat === 'all' ? 'player.repeatAll' : 'player.repeatOne')}{/if}
+  </button>
 </div>
 
 {#if sheet}

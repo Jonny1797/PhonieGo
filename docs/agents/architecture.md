@@ -47,6 +47,12 @@
 - Switching deletes every queue entry but the current song (and the error sound, which keeps playing: the current song is then the one under it) and adds the songs again: on, the current song and then all others in a new order; off, the normal order of `SongsOf(music)` around the current song. Playback, pause and elapsed time are untouched. Songs added to the music meanwhile are included.
 - `Position.Shuffle` (`*bool`) is set only if the order that played differs from the card's option; `Order` is saved whenever the order is random. `arrange` then uses it instead of the card's option. A finished or restarted music (position gone or song missing) uses the card's option again. Older versions ignore `Shuffle`.
 
+## Repeat
+
+- `POST /api/repeat` (`value` `off`/`all`/`one`, no PIN) calls `Box.SetRepeat`; 400 for another value, 409 if no music is current. `state.repeat` has the mode. It is not part of a card or its `Position`.
+- MPD does the repeating: all is `repeat 1, single 0`, one song is `repeat 1, single 1`, off is both 0. `Box.applyRepeat` sets them. While the error sound plays, and during the shutdown, MPD's repeat is off, so that a sound in MPD's queue plays once; `endErrorSound` sets the mode again. `play` (any other music), a stopped playback, the start and the shutdown set it to off.
+- `next` is allowed on the last song when the mode is all (MPD then goes to the first). Idle: playing music that isn't muted counts as use, so repeated music has no limit.
+
 ## Mute
 
 - `POST /api/mute` (`value` `true`/`false`, no PIN) calls `Box.SetMuted`. Muting sets MPD's volume to 0 (so every sound, also the error and shutdown sounds, is silent) and keeps the volume before in `mutedVolume`; `state.muted` is true and `state.volume` stays that volume.

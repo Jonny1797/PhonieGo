@@ -393,6 +393,19 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	// Repeat needs no PIN, like shuffle.
+	mux.HandleFunc("POST /api/repeat", func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		b.Do(func() { err = b.SetRepeat(r.FormValue("value")) })
+		switch {
+		case errors.Is(err, box.ErrBadRepeat):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, box.ErrNoCurrentSong):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
 	mux.HandleFunc("POST /api/card-mode", func(w http.ResponseWriter, r *http.Request) {
 		var err error
 		b.Do(func() { err = b.SetCardMode(r.FormValue("value")) })

@@ -54,6 +54,9 @@ type State struct {
 	// Shuffled is true while the current music plays in random order,
 	// whatever its card's play options say.
 	Shuffled bool `json:"shuffled"`
+	// Repeat is what the current music does at its end: "off", "all" (starts
+	// again with the first song) or "one" (repeats the current song).
+	Repeat string `json:"repeat"`
 	// MaxVolume is the highest volume the box accepts.
 	MaxVolume int   `json:"max_volume"`
 	Song      *Song `json:"song"`
@@ -213,6 +216,9 @@ type Box struct {
 	music *store.Music
 	// shuffled is true while queue is in random order.
 	shuffled bool
+	// repeat is the current music's repeat mode. MPD's repeat and single
+	// follow it, except while a sound of the box plays.
+	repeat string
 	// lastStarted is the card whose music was started last since the start of
 	// the program, and so the only card a "from the beginning" card continues.
 	lastStarted string
@@ -287,6 +293,7 @@ func New(cfg Config) (*Box, error) {
 		subs: map[chan []byte]struct{}{}}
 	b.pad = newButtonPad(cfg.Settings)
 	b.state.Playback = "stop"
+	b.repeat, b.state.Repeat = RepeatOff, RepeatOff
 	b.state.Queue = []library.Song{}
 	b.state.SongIndex = -1
 	b.state.MaxVolume = cfg.Settings.MaxVolume
@@ -436,6 +443,8 @@ func (b *Box) start() {
 	if _, err := c.Do("setvol", strconv.Itoa(b.cfg.Settings.StartupVolume)); err != nil {
 		log.Printf("startup volume: %v", err)
 	}
+	// MPD may remember a repeat mode: the sounds and music start without it.
+	b.setMPDRepeat(RepeatOff)
 	if !b.cfg.Settings.StartupSound || b.cfg.StartupSound == "" {
 		return
 	}
@@ -596,6 +605,71 @@ func (b *Box) PlayMusic(m store.Music, from string) error {
 // it plays in random order.
 func (b *Box) setOrder(m *store.Music, shuffled bool) {
 	b.music, b.shuffled, b.state.Shuffled = m, shuffled, shuffled
+}
+
+// The repeat modes.
+const (
+	RepeatOff = "off"
+	RepeatAll = "all"
+	RepeatOne = "one"
+)
+
+// ErrBadRepeat is returned for a repeat mode that doesn't exist.
+var ErrBadRepeat = errors.New("repeat must be off, all or one")
+
+// setMPDRepeat sets MPD's repeat and single for a mode.
+func (b *Box) setMPDRepeat(mode string) {
+	repeat, single := "1", "1"
+	switch mode {
+	case RepeatOff:
+		repeat, single = "0", "0"
+	case RepeatAll:
+		single = "0"
+	}
+	for _, cmd := range [][]string{{"repeat", repeat}, {"single", single}} {
+		if _, err := b.cfg.MPD.Do(cmd[0], cmd[1]); err != nil {
+			log.Printf("repeat: %v", err)
+		}
+	}
+}
+
+// applyRepeat makes MPD follow the repeat mode. While a sound of the box
+// plays, MPD doesn't repeat, so that the sound plays once.
+func (b *Box) applyRepeat() {
+	if b.errSound != nil || b.state.ShuttingDown {
+		b.setMPDRepeat(RepeatOff)
+		return
+	}
+	b.setMPDRepeat(b.repeat)
+}
+
+// resetRepeat switches repeat off, as for music that just started.
+func (b *Box) resetRepeat() {
+	b.repeat, b.state.Repeat = RepeatOff, RepeatOff
+	b.applyRepeat()
+}
+
+// SetRepeat sets what the current music does at its end: RepeatOff, RepeatAll
+// or RepeatOne. It lasts until other music starts. Call from Do.
+func (b *Box) SetRepeat(mode string) error {
+	if mode != RepeatOff && mode != RepeatAll && mode != RepeatOne {
+		return ErrBadRepeat
+	}
+	if b.state.Starting || b.music == nil {
+		return ErrNoCurrentSong
+	}
+	if b.errSound == nil {
+		st, err := b.cfg.MPD.Map("status")
+		if err != nil {
+			return err
+		}
+		if st["state"] != "play" && st["state"] != "pause" {
+			return ErrNoCurrentSong
+		}
+	}
+	b.repeat, b.state.Repeat = mode, mode
+	b.applyRepeat()
+	return nil
 }
 
 // ErrNoCurrentSong is returned when the order can't change because no song
@@ -920,9 +994,11 @@ func (b *Box) playErrorSound() {
 			e.id = p.Value
 		}
 	}
+	b.setMPDRepeat(RepeatOff) // the sound plays once
 	if _, err := c.Do("playid", e.id); err != nil {
 		log.Printf("error sound: %v", err)
 		c.Do("deleteid", e.id)
+		b.applyRepeat()
 		return
 	}
 	b.errSound = e
@@ -950,6 +1026,7 @@ func (b *Box) endErrorSound() {
 	}
 	b.errSound = nil
 	c := b.cfg.MPD
+	defer b.applyRepeat()
 	// If the sound still plays, MPD goes on with the music after removing it.
 	c.Do("deleteid", e.id)
 	if e.playback == "stop" {
@@ -1007,7 +1084,8 @@ func (b *Box) RunCommand(name string) error {
 	case "next":
 		pos, ok := atoi(st["song"])
 		n, _ := atoi(st["playlistlength"])
-		if ok && pos+1 < n {
+		// With repeat "all", MPD goes on with the first song after the last.
+		if ok && (pos+1 < n || b.repeat == RepeatAll) {
 			_, err = c.Do("next")
 		}
 	case "previous":
@@ -1055,6 +1133,7 @@ func (b *Box) shutdown() error {
 	}
 	b.state.ShuttingDown = true
 	c := b.cfg.MPD
+	b.resetRepeat() // the sound must end, and so must MPD
 	if b.cfg.ShutdownSound != "" {
 		ok := true
 		for _, cmd := range [][]string{{"clear"}, {"add", "file://" + b.cfg.ShutdownSound}, {"play"}} {
@@ -1254,6 +1333,7 @@ func (b *Box) SongsOf(m store.Music) ([]library.Song, error) {
 func (b *Box) play(songs []library.Song, pos *playPosition) error {
 	c := b.cfg.MPD
 	b.errSound = nil // the queue is cleared
+	b.resetRepeat()  // other music starts without repeat
 	if _, err := c.Do("clear"); err != nil {
 		return err
 	}
@@ -1624,6 +1704,9 @@ func (b *Box) refresh() {
 			}
 			b.state.Card = ""
 			b.music, b.shuffled, b.state.Shuffled = nil, false, false
+			if b.repeat != RepeatOff {
+				b.resetRepeat()
+			}
 		} else if b.state.Card != "" && !b.state.Starting &&
 			(prev != b.state.Playback || st["songid"] != b.posSong || b.cfg.Clock.Now().Sub(b.posSaved) >= positionInterval) {
 			b.savePosition()

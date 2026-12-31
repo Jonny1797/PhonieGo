@@ -141,3 +141,27 @@ test('shuffle shows whether the music is in random order, in every open page', a
   await expect(second.getByRole('button', { name: x })).toHaveAttribute('aria-pressed', 'false')
   await second.close()
 })
+
+test('repeat steps through off, all and one song, in every open page', async ({ page, browser, locale }) => {
+  const x = locale === 'de' ? 'Wiederholen' : 'Repeat'
+  const all = locale === 'de' ? 'alle Lieder' : 'all songs'
+  const one = locale === 'de' ? 'ein Lied' : 'one song'
+  await page.goto(box.url)
+  const second = await browser.newPage()
+  await second.goto(box.url)
+  const button = page.getByRole('button', { name: x })
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await expect(button).toContainText(all)
+  await expect(second.getByRole('button', { name: x })).toContainText(all)
+  await expectFits(page)
+  await button.click()
+  await expect(button).toContainText(one)
+  await expect(second.getByRole('button', { name: x })).toContainText(one)
+  await expectFits(page)
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await expect(second.getByRole('button', { name: x })).toHaveAttribute('aria-pressed', 'false')
+  await second.close()
+})
