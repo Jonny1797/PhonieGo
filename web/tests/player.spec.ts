@@ -155,6 +155,12 @@ test('repeat steps through off, all and one song, in every open page', async ({ 
   await expect(button).toHaveAttribute('aria-pressed', 'true')
   await expect(button).toContainText(all)
   await expect(second.getByRole('button', { name: x })).toContainText(all)
+  // On the last song, "next" goes to the first one.
+  const next = page.getByRole('button', { name: locale?.startsWith('de') ? 'Nächstes Lied' : 'Next song' })
+  await post(box.url, '/api/play-song', { index: '1' })
+  await expect.poll(async () => (await currentState(box.url)).song_index).toBe(1)
+  await next.click()
+  await expect.poll(async () => (await currentState(box.url)).song_index).toBe(0)
   await expectFits(page)
   await button.click()
   await expect(button).toContainText(one)

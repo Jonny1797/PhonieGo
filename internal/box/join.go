@@ -26,7 +26,7 @@ const (
 	JoinJoined = "joined"
 )
 
-// JoinState is the last attempt to join a Wi-Fi from the hotspot. Error is one
+// JoinState is the last attempt to join a Wi-Fi. Error is one
 // of wrong_password, not_found, no_address or other once it failed. It never
 // holds the password.
 type JoinState struct {
@@ -42,12 +42,8 @@ type JoinInfo struct {
 	Address string `json:"address"`
 }
 
-// Joining is refused while another attempt runs. ErrNotInHotspot stays for
-// callers that matched it: it is no longer returned.
-var (
-	ErrNotInHotspot = errors.New("the hotspot is not open")
-	ErrJoinBusy     = errors.New("the radio is busy")
-)
+// ErrJoinBusy means that another attempt to join runs.
+var ErrJoinBusy = errors.New("the radio is busy")
 
 // joinAttempt is the attempt that runs now.
 type joinAttempt struct {

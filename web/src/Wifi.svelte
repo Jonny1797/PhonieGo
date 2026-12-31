@@ -80,7 +80,7 @@
   // What is open, and where. Only one thing is open at a time.
   type Open =
     | { kind: 'edit'; name: string; doing: 'menu' | 'key' | 'bin' }
-    | { kind: 'connect'; name: string }
+    | { kind: 'connect'; name: string; newPassword?: boolean }
     | { kind: 'nearby'; name: string }
     | { kind: 'other' }
     | { kind: 'hotspot'; doing: 'off' | 'restart' }
@@ -166,11 +166,12 @@
     await fetch('api/wifi/join/dismiss', { method: 'POST' }).catch(() => {})
   }
 
-  /** After a failed attempt: a known network asks again, any other opens its password field. */
-  function again(name: string) {
+  /** After a failed attempt: opens the password field of the network, or asks again if the stored password wasn't the problem. */
+  function again(name: string, error?: string) {
     dismiss()
-    if (isKnown(name)) open = { kind: 'connect', name }
-    else openForm({ kind: 'nearby', name }, name)
+    if (isKnown(name)) openForm({ kind: 'connect', name, newPassword: error === 'wrong_password' }, name)
+    else if (nearbyOf(name)) openForm({ kind: 'nearby', name }, name)
+    else openForm({ kind: 'other' }, name) // typed, so it has no row of its own
   }
 
   // Once the phone has left the hotspot it can't reach this page any more: try
@@ -325,7 +326,7 @@
         {#if result.status !== 'trying'}
           <div class="actions">
             {#if result.status === 'failed' && !locked}
-              <button type="button" class="btn" onclick={() => again(result.network)}>{t('wifi.again')}</button>
+              <button type="button" class="btn" onclick={() => again(result.network, result.error)}>{t('wifi.again')}</button>
             {/if}
             <button type="button" class="btn" onclick={dismiss}>{t('wifi.join.dismiss')}</button>
           </div>
@@ -353,7 +354,9 @@
                   <button type="button" class="icon" aria-label={t('wifi.edit', { network: n.name })} onclick={() => (open = { kind: 'edit', name: n.name, doing: 'menu' })}><Icon name="pen" /></button>
                 {/if}
               </div>
-              {#if open?.kind === 'connect' && open.name === n.name}
+              {#if open?.kind === 'connect' && open.name === n.name && open.newPassword}
+                {@render passwordForm(n.name, true, t('wifi.password'), t('wifi.connect'), connectNote, false)}
+              {:else if open?.kind === 'connect' && open.name === n.name}
                 <div class="ask" {@attach reveal} role="group" aria-label={t('wifi.connectQuestion', { network: n.name })}>
                   <b>{t('wifi.connectQuestion', { network: n.name })}</b>
                   <p>{connectNote}</p>

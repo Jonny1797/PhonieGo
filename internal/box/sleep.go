@@ -129,7 +129,9 @@ func (b *Box) checkSleep() {
 		return
 	}
 	if s.faded {
-		v := int(math.Round(float64(s.volume) * float64(left) / float64(sleepFade)))
+		// The maximum may have been lowered since the fade-out began.
+		from := min(s.volume, b.cfg.Settings.MaxVolume)
+		v := int(math.Round(float64(from) * float64(left) / float64(sleepFade)))
 		if v != s.lastSet {
 			if _, err := c.Do("setvol", strconv.Itoa(v)); err != nil {
 				log.Printf("sleep timer: fading: %v", err)

@@ -45,7 +45,7 @@
   <button class="main" aria-label={playing ? t('player.pause') : t('player.play')} onclick={() => box.command('play_pause')}>
     <Icon name={playing ? 'pause' : 'play'} size={36} />
   </button>
-  <button aria-label={t('player.next')} disabled={idle || s.song_index + 1 >= s.queue.length} onclick={() => box.command('next')}><Icon name="next" size={30} /></button>
+  <button aria-label={t('player.next')} disabled={idle || (s.repeat !== 'all' && s.song_index + 1 >= s.queue.length)} onclick={() => box.command('next')}><Icon name="next" size={30} /></button>
 </div>
 
 <div class={["row", s.muted && "muted"]}>

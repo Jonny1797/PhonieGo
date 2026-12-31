@@ -56,8 +56,6 @@ func wifiFailed(w http.ResponseWriter, err error) bool {
 		writeError(w, http.StatusNotImplemented, "wifi_unmanageable", 0)
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Code, 0)
-	case errors.Is(err, box.ErrNotInHotspot):
-		writeError(w, http.StatusConflict, "not_in_hotspot", 0)
 	case errors.Is(err, box.ErrJoinBusy):
 		writeError(w, http.StatusConflict, "busy", 0)
 	case errors.Is(err, box.ErrHotspotFile):

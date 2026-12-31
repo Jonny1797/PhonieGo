@@ -304,3 +304,22 @@ func TestARestartClearsTheTimer(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestAMaximumLoweredDuringTheFadeOutHoldsAtOnce(t *testing.T) {
+	b, data, ev := sleepBox(t, "")
+	b.post("/api/volume", "value", "80")
+	startSleep(b, "15")
+	waitFor(t, ev, "timer", hasTimer)
+	advance(b, "14m35s") // 25 s left, the volume is about 67
+	b.post("/api/settings", "startup_volume", "20", "max_volume", "20")
+	waitFor(t, ev, "new maximum", func(s state) bool { return s.MaxVolume == 20 })
+	advance(b, "1s")
+	if v := mpdVol(t, data); v > 20 {
+		t.Fatalf("louder than the maximum of 20: %d", v)
+	}
+	advance(b, "30s")
+	waitFor(t, ev, "paused", func(s state) bool { return s.Playback == "pause" && s.SleepTimer == nil })
+	if v := mpdVol(t, data); v != 20 {
+		t.Fatalf("want the new maximum after the timer, got %d", v)
+	}
+}

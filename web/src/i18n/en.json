@@ -266,7 +266,6 @@
   "wifi.join.joined": "The box joined {network}.",
   "wifi.join.again": "The hotspot is open again.",
   "wifi.join.dismiss": "Dismiss",
-  "wifi.join.notInHotspot": "The hotspot isn't open, so the box can't join a Wi-Fi from here.",
   "wifi.join.busy": "The box is busy with the Wi-Fi. Try again in a moment.",
   "wifi.join.error.wrong_password": "The password for {network} is wrong.",
   "wifi.join.error.not_found": "The box didn't find {network}.",
@@ -308,7 +307,6 @@
   "wifi.hide": "Hide the password",
   "wifi.signalSecured": "signal {level} of 4, password needed",
   "wifi.signalOpen": "signal {level} of 4, no password",
-  "wifi.changePassword": "Change the password",
   "wifi.hotspot.allow": "Open when no Wi-Fi is found",
   "wifi.hotspot.stateOpen": "Open now, as {network}",
   "wifi.hotspot.stateClosedConnected": "Closed, because the box is connected to {network}",
@@ -318,6 +316,5 @@
   "wifi.hotspot.setPassword": "Set a password",
   "wifi.hotspot.changePassword": "Change the password",
   "settings.playback": "Playback",
-  "settings.other": "Other",
-  "settings.pinDigits": "4 to 8 digits"
+  "settings.other": "Other"
 }
