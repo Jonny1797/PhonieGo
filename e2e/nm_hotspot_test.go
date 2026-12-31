@@ -232,7 +232,17 @@ func TestRealJoinFromTheHotspotStoresTheLoginAndConnects(t *testing.T) {
 
 func TestRealJoinTellsTheKindsOfFailureApart(t *testing.T) {
 	for name, tc := range map[string]struct{ result, journal, kind string }{
-		"wrong password":                {"no-secrets", "wpa_supplicant[1]: wlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=\"Home\" auth_failures=1 duration=10 reason=WRONG_KEY\n", "wrong_password"},
+		"wrong password": {"no-secrets", "wpa_supplicant[1]: wlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=\"Home\" auth_failures=1 duration=10 reason=WRONG_KEY\n", "wrong_password"},
+		"wrong password with WPA3": {"no-secrets", "wlan0: CTRL-EVENT-AUTH-REJECT aa auth_type=3 auth_transaction=2 status_code=15\n" +
+			"wlan0: CTRL-EVENT-ASSOC-REJECT bssid=aa status_code=16\n" +
+			"wlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=\"Home\" auth_failures=1 duration=10 reason=CONN_FAILED\n", "wrong_password"},
+		"WPA3 refused for another reason":   {"no-secrets", "wlan0: CTRL-EVENT-AUTH-REJECT aa auth_type=3 auth_transaction=2 status_code=1\n", "other"},
+		"WPA3 refused with a longer status": {"no-secrets", "wlan0: CTRL-EVENT-AUTH-REJECT aa auth_type=3 auth_transaction=2 status_code=150\n", "other"},
+		"refused in the first WPA3 message": {"no-secrets", "wlan0: CTRL-EVENT-AUTH-REJECT aa auth_type=3 auth_transaction=1 status_code=15\n", "other"},
+		"refused without WPA3":              {"no-secrets", "wlan0: CTRL-EVENT-AUTH-REJECT aa auth_type=0 auth_transaction=2 status_code=15\n", "other"},
+		"WPA3 values on different lines": {"no-secrets", "wlan0: CTRL-EVENT-AUTH-REJECT aa auth_type=3 auth_transaction=1 status_code=1\n" +
+			"wlan0: CTRL-EVENT-AUTH-REJECT aa auth_type=0 auth_transaction=2 status_code=1\n" +
+			"wlan0: CTRL-EVENT-ASSOC-REJECT bssid=aa status_code=15\n", "other"},
 		"no-secrets alone":              {"no-secrets", "wlan0: CTRL-EVENT-ASSOC-REJECT bssid=aa status_code=16\nwlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=0 reason=CONN_FAILED\n", "other"},
 		"no-secrets without any report": {"no-secrets", "", "other"},
 		"not found":                     {"ssid-not-found", "", "not_found"},

@@ -681,8 +681,8 @@ func (w *NMWifi) JoinKnown(ctx context.Context, name string) error {
 
 // joinFailure tells why nmcli failed, from NetworkManager's reason in its
 // message. "No secrets" alone isn't a wrong password: a router that refuses the
-// association gives it too. wpa_supplicant says WRONG_KEY only for a password
-// that is wrong.
+// association gives it too. Only what wpa_supplicant reports tells a password
+// that is wrong, see wrongKeySince.
 func (w *NMWifi) joinFailure(ctx context.Context, err error, since time.Time) string {
 	if ctx.Err() != nil {
 		return JoinOther
@@ -701,11 +701,26 @@ func (w *NMWifi) joinFailure(ctx context.Context, err error, since time.Time) st
 }
 
 // wrongKeySince asks the system log whether wpa_supplicant has reported a wrong
-// key since the time.
+// key since the time. With WPA2 it says WRONG_KEY. WPA3 (SAE, auth_type 3)
+// checks the password in its second message, and a wrong one is refused there
+// with status 15 (challenge failure).
 func (w *NMWifi) wrongKeySince(since time.Time) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "journalctl", "-u", "wpa_supplicant", "-o", "cat", "--no-pager",
 		"--since", "@"+strconv.FormatInt(since.Unix(), 10)).Output()
-	return err == nil && bytes.Contains(out, []byte("reason=WRONG_KEY"))
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(out)) {
+		if strings.Contains(line, "reason=WRONG_KEY") {
+			return true
+		}
+		words := strings.Fields(line)
+		if slices.Contains(words, "CTRL-EVENT-AUTH-REJECT") && slices.Contains(words, "auth_type=3") &&
+			slices.Contains(words, "auth_transaction=2") && slices.Contains(words, "status_code=15") {
+			return true
+		}
+	}
+	return false
 }
