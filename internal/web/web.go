@@ -378,6 +378,21 @@ func Handler(b *box.Box, lib *library.Library, up http.Handler, rm *remove.Remov
 			http.Error(w, err.Error(), 500)
 		}
 	})
+	// Shuffle needs no PIN, like mute.
+	mux.HandleFunc("POST /api/shuffle", func(w http.ResponseWriter, r *http.Request) {
+		on, err := strconv.ParseBool(r.FormValue("value"))
+		if err != nil {
+			http.Error(w, "value must be true or false", http.StatusBadRequest)
+			return
+		}
+		b.Do(func() { err = b.SetShuffle(on) })
+		switch {
+		case errors.Is(err, box.ErrNoCurrentSong):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), 500)
+		}
+	})
 	mux.HandleFunc("POST /api/card-mode", func(w http.ResponseWriter, r *http.Request) {
 		var err error
 		b.Do(func() { err = b.SetCardMode(r.FormValue("value")) })

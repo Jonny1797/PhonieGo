@@ -124,3 +124,20 @@ test('mute silences the box, shows it in every open page, and the slider ends it
   await expect(page.getByTestId('muted')).toHaveCount(0)
   await second.close()
 })
+
+test('shuffle shows whether the music is in random order, in every open page', async ({ page, browser, locale }) => {
+  const x = locale === 'de' ? 'Zufällig' : 'Shuffle'
+  await page.goto(box.url)
+  const second = await browser.newPage()
+  await second.goto(box.url)
+  const button = page.getByRole('button', { name: x })
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await expect(second.getByRole('button', { name: x })).toHaveAttribute('aria-pressed', 'true')
+  await expectFits(page)
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await expect(second.getByRole('button', { name: x })).toHaveAttribute('aria-pressed', 'false')
+  await second.close()
+})

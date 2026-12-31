@@ -64,9 +64,14 @@
   <p class="muted-note" role="status" data-testid="muted">{t('player.muted')}</p>
 {/if}
 
-<button class="songs-button" disabled={s.queue.length === 0} onclick={() => (sheet = true)}>
-  <Icon name="list" size={20} />{t('player.songs')}
-</button>
+<div class="extras">
+  <button class="songs-button" disabled={s.queue.length === 0} onclick={() => (sheet = true)}>
+    <Icon name="list" size={20} />{t('player.songs')}
+  </button>
+  <button class={["songs-button", "shuffle", s.shuffled && "on"]} aria-pressed={s.shuffled} disabled={idle} onclick={() => box.setShuffle(!s.shuffled)}>
+    <Icon name="shuffle" size={20} />{t('player.shuffle')}
+  </button>
+</div>
 
 {#if sheet}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

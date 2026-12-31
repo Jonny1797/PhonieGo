@@ -153,6 +153,11 @@ type Position struct {
 	Elapsed float64 `json:"elapsed"`
 	// Order is the song order of a shuffled card, as files.
 	Order []string `json:"order,omitempty"`
+	// Shuffle is set if the order that played differs from the card's
+	// option, because it was changed in the Player: true for a random order
+	// (then Order holds it), false for the normal one. Older versions ignore
+	// it.
+	Shuffle *bool `json:"shuffle,omitempty"`
 }
 
 // Positions are the resume positions of the registered cards and the card

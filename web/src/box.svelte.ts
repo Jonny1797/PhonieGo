@@ -28,6 +28,7 @@ export interface State {
   volume: number
   max_volume: number
   muted: boolean
+  shuffled: boolean
   song: { file: string; title?: string } | null
   elapsed: number
   duration: number
@@ -62,7 +63,7 @@ export interface State {
 }
 
 const empty: State = {
-  playback: 'stop', volume: 0, muted: false, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null, checking: null,
+  playback: 'stop', volume: 0, muted: false, shuffled: false, max_volume: 100, song: null, elapsed: 0, duration: 0, queue: [], song_index: -1, scanning: false, card_mode: 'hold', startup_volume: 0, startup_sound: true, idle_shutdown_minutes: 30, language: '', cards_version: 0, unknown_card: '', assign: null, checking: null,
   update: { available: false, version: '', previous: '', operation: null, result: null },
 }
 
@@ -184,6 +185,7 @@ class Box {
   }
   setVolume = (value: number) => this.post('api/volume', { value })
   setMuted = (on: boolean) => this.post('api/mute', { value: String(on) })
+  setShuffle = (on: boolean) => this.post('api/shuffle', { value: String(on) })
   playSong = (index: number) => this.post('api/play-song', { index })
   /** Saves settings (only the given ones change); returns whether the box accepted them. */
   saveSettings = async (params: Record<string, string | number | boolean>) => {

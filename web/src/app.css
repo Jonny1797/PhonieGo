@@ -48,6 +48,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .row { display: flex; align-items: center; gap: 12px; }
 .row svg { color: var(--muted); }
 .songs-button { display: flex; align-items: center; gap: 8px; margin: 10px auto 0; padding: 10px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.extras { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.extras .songs-button { margin: 0; }
+.songs-button.shuffle[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.songs-button.shuffle[aria-pressed='true'] svg { color: inherit; }
+.songs-button:disabled { opacity: 0.4; }
 
 .sheet-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--surface); width: 100%; max-width: 560px; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; }

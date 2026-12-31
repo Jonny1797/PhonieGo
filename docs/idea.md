@@ -82,6 +82,7 @@ Children use the cards and buttons, adults use the web UI.
 - Tapping a song in the web UI plays its folder or album from that song on.
 - A maximum volume applies everywhere: buttons, cards and web UI. The box always starts at the startup volume, not at the last one used. Both are settings.
 - Mute is a button of the Player. It silences every sound of the box (also the shutdown sound and the sound for unknown and broken cards) while the music goes on. Only the mute button, the volume slider in the web UI or a restart ends it: cards and volume buttons can't, because mute may be a parent's decision. A card's own volume applies once mute ends. Muted music counts as idle. It needs no PIN.
+- Shuffle is a button of the Player, for the music that plays: the current song goes on, only the order around it changes. It lasts until other music starts or the box restarts, and never changes a card's assignment; the card's resume position keeps the order that really played, until its music finishes or starts over. It needs no PIN.
 - One built-in startup sound plays at the startup volume. It can be turned off.
 
 ### Power

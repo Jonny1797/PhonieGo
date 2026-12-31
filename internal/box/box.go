@@ -51,6 +51,9 @@ type State struct {
 	// Muted is true while the box is silenced. Volume then stays the volume
 	// that ending mute returns to.
 	Muted bool `json:"muted"`
+	// Shuffled is true while the current music plays in random order,
+	// whatever its card's play options say.
+	Shuffled bool `json:"shuffled"`
 	// MaxVolume is the highest volume the box accepts.
 	MaxVolume int   `json:"max_volume"`
 	Song      *Song `json:"song"`
@@ -205,6 +208,11 @@ type Box struct {
 	mutedVolume int
 	// queue is the files of the music a card started, in playing order.
 	queue []string
+	// music is what the current music stands for, so that its normal order
+	// can be brought back. Nil if nothing was started.
+	music *store.Music
+	// shuffled is true while queue is in random order.
+	shuffled bool
 	// lastStarted is the card whose music was started last since the start of
 	// the program, and so the only card a "from the beginning" card continues.
 	lastStarted string
@@ -578,9 +586,122 @@ func (b *Box) PlayMusic(m store.Music, from string) error {
 	if err := b.play(songs, pos); err != nil {
 		return err
 	}
+	b.setOrder(&m, false)
 	b.state.Card = ""
 	b.state.BrokenCard, b.state.UnknownCard = "", ""
 	return nil
+}
+
+// setOrder notes what the music that was just started stands for and whether
+// it plays in random order.
+func (b *Box) setOrder(m *store.Music, shuffled bool) {
+	b.music, b.shuffled, b.state.Shuffled = m, shuffled, shuffled
+}
+
+// ErrNoCurrentSong is returned when the order can't change because no song
+// is current.
+var ErrNoCurrentSong = errors.New("no song is playing")
+
+// SetShuffle plays the current music in random order, or puts it back in
+// order. The current song goes on without a break, playing or paused: turning
+// shuffle on puts all other songs after it in a new order, turning it off
+// continues the normal order from it. A card's assignment doesn't change, but
+// its resume position remembers the order. Call from Do.
+func (b *Box) SetShuffle(on bool) error {
+	if b.state.Starting || b.music == nil {
+		return ErrNoCurrentSong
+	}
+	c := b.cfg.MPD
+	var curID, curFile string
+	if e := b.errSound; e != nil {
+		// The sound plays over the music: its song is the current one.
+		if e.songID == "" || e.song == nil {
+			return ErrNoCurrentSong
+		}
+		curID, curFile = e.songID, e.song.File
+	} else {
+		st, err := c.Map("status")
+		if err != nil {
+			return err
+		}
+		if st["state"] != "play" && st["state"] != "pause" {
+			return ErrNoCurrentSong
+		}
+		cs, err := c.Map("currentsong")
+		if err != nil {
+			return err
+		}
+		curID, curFile = cs["Id"], cs["file"]
+	}
+	if on == b.shuffled {
+		return nil
+	}
+	all, err := b.SongsOf(*b.music)
+	if err != nil {
+		return err
+	}
+	var others []library.Song
+	before := 0 // songs before the current one in the normal order
+	for _, s := range all {
+		if s.File == curFile {
+			before = len(others)
+			continue
+		}
+		others = append(others, s)
+	}
+	if !slices.ContainsFunc(all, func(s library.Song) bool { return s.File == curFile }) {
+		return ErrNoCurrentSong
+	}
+	// Everything but the current song (and the sound) leaves MPD's queue.
+	entries, err := c.Do("playlistinfo")
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, p := range entries {
+		if p.Key == "Id" && p.Value != curID && (b.errSound == nil || p.Value != b.errSound.id) {
+			ids = append(ids, p.Value)
+		}
+	}
+	for i := len(ids) - 1; i >= 0; i-- {
+		if _, err := c.Do("deleteid", ids[i]); err != nil {
+			return err
+		}
+	}
+	var order []string
+	if on {
+		order = append([]string{curFile}, files(shuffled(others))...)
+		for _, s := range order[1:] {
+			if _, err := c.Do("addid", s); err != nil {
+				return err
+			}
+		}
+	} else {
+		fs := files(others)
+		order = slices.Insert(slices.Clone(fs), before, curFile)
+		for i, f := range fs {
+			var err error
+			if i < before {
+				_, err = c.Do("addid", f, strconv.Itoa(i))
+			} else {
+				_, err = c.Do("addid", f)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	b.queue, b.shuffled, b.state.Shuffled = order, on, on
+	b.savePosition()
+	return nil
+}
+
+func files(songs []library.Song) []string {
+	out := make([]string, len(songs))
+	for i, s := range songs {
+		out[i] = s.File
+	}
+	return out
 }
 
 // CardRef names a card.
@@ -1028,7 +1149,7 @@ func (b *Box) playLastCard() bool {
 func (b *Box) startMusic(id string, card store.Card, songs []library.Song) error {
 	b.savePosition() // of the card whose music this replaces
 	resume := !card.FromBeginning || b.lastStarted == id
-	songs, pos := b.arrange(id, card.Shuffle, songs, resume)
+	songs, pos, shuffle := b.arrange(id, card.Shuffle, songs, resume)
 	if card.Volume != nil {
 		if err := b.SetVolume(*card.Volume); err != nil {
 			log.Printf("card %q: volume: %v", id, err)
@@ -1037,33 +1158,42 @@ func (b *Box) startMusic(id string, card store.Card, songs []library.Song) error
 	if err := b.play(songs, pos); err != nil {
 		return err
 	}
+	b.setOrder(card.Music, shuffle)
 	b.lastStarted = id
 	return nil
 }
 
 // arrange puts songs in the order they play and finds the resume position in
 // it. The position is nil if the music starts over: the card has none, it
-// shouldn't resume or its song is gone.
-func (b *Box) arrange(id string, shuffle bool, songs []library.Song, resume bool) ([]library.Song, *playPosition) {
+// shouldn't resume or its song is gone. The last result is true if the order
+// is random: the card's option, unless its position remembers an order that
+// was chosen in the Player.
+func (b *Box) arrange(id string, shuffle bool, songs []library.Song, resume bool) ([]library.Song, *playPosition, bool) {
 	p, ok := b.positions.Cards[id]
 	if !ok || !resume {
 		if shuffle {
 			songs = shuffled(songs)
 		}
-		return songs, nil
+		return songs, nil, shuffle
 	}
-	if shuffle {
-		songs = continueOrder(p.Order, p.File, songs)
+	ordered := songs
+	random := shuffle
+	if p.Shuffle != nil {
+		random = *p.Shuffle
 	}
-	for i, s := range songs {
+	if random {
+		ordered = continueOrder(p.Order, p.File, songs)
+	}
+	for i, s := range ordered {
 		if s.File == p.File {
-			return songs, &playPosition{index: i, elapsed: p.Elapsed}
+			return ordered, &playPosition{index: i, elapsed: p.Elapsed}, random
 		}
 	}
+	// Starting over: the card's own option applies again.
 	if shuffle {
 		songs = shuffled(songs)
 	}
-	return songs, nil
+	return songs, nil, shuffle
 }
 
 func shuffled(songs []library.Song) []library.Song {
@@ -1171,8 +1301,13 @@ func (b *Box) savePosition() {
 	}
 	elapsed, _ := strconv.ParseFloat(st["elapsed"], 64)
 	pos := store.Position{File: cs["file"], Elapsed: elapsed}
-	if b.cards[b.state.Card].Shuffle {
+	if b.shuffled {
 		pos.Order = slices.Clone(b.queue)
+	}
+	if card := b.cards[b.state.Card]; b.shuffled != card.Shuffle {
+		// An order chosen in the Player: the card's option doesn't apply.
+		shuffled := b.shuffled
+		pos.Shuffle = &shuffled
 	}
 	b.positions.Cards[b.state.Card] = pos
 	b.posSaved, b.posSong = b.cfg.Clock.Now(), cs["Id"]
@@ -1488,6 +1623,7 @@ func (b *Box) refresh() {
 				b.forgetPosition(b.state.Card)
 			}
 			b.state.Card = ""
+			b.music, b.shuffled, b.state.Shuffled = nil, false, false
 		} else if b.state.Card != "" && !b.state.Starting &&
 			(prev != b.state.Playback || st["songid"] != b.posSong || b.cfg.Clock.Now().Sub(b.posSaved) >= positionInterval) {
 			b.savePosition()

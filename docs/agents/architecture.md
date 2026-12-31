@@ -41,6 +41,12 @@
 - Real buttons are read by polling the GPIO character device (`-gpio`, `internal/hw/gpio.go`), not through `gpio-keys`. A button that is down at the start counts only after its first release. Without `-gpio`, `POST /dev/press` and `/dev/release` (`name`) simulate them, and return once the box has handled them.
 - Pins that buttons must not use come from `-used-pins` (`PIN=WHAT,...`, set by the install script from its options), default those of the tested box.
 
+## Shuffle
+
+- `POST /api/shuffle` (`value` `true`/`false`, no PIN) calls `Box.SetShuffle`; 409 if no song is current. `state.shuffled` says whether the queue is in random order. The box keeps `music` (what the current music stands for) and `shuffled`; both are set by `startMusic`/`PlayMusic` (web music starts unshuffled) and cleared when playback stops.
+- Switching deletes every queue entry but the current song (and the error sound, which keeps playing: the current song is then the one under it) and adds the songs again: on, the current song and then all others in a new order; off, the normal order of `SongsOf(music)` around the current song. Playback, pause and elapsed time are untouched. Songs added to the music meanwhile are included.
+- `Position.Shuffle` (`*bool`) is set only if the order that played differs from the card's option; `Order` is saved whenever the order is random. `arrange` then uses it instead of the card's option. A finished or restarted music (position gone or song missing) uses the card's option again. Older versions ignore `Shuffle`.
+
 ## Mute
 
 - `POST /api/mute` (`value` `true`/`false`, no PIN) calls `Box.SetMuted`. Muting sets MPD's volume to 0 (so every sound, also the error and shutdown sounds, is silent) and keeps the volume before in `mutedVolume`; `state.muted` is true and `state.volume` stays that volume.
