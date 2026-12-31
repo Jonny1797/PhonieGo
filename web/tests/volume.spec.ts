@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test'
 import { startBox, post, expectFits, words, type RunningBox } from './box'
 
 let box: RunningBox
-test.beforeAll(async () => { box = await startBox() })
+// A maximum of 100, so that the number can have three digits.
+test.beforeAll(async () => { box = await startBox('{"version":1,"startup_volume":30,"max_volume":100,"startup_sound":false}') })
 test.afterAll(() => box.stop())
 
 test('the Player shows the volume as a number that follows the slider and outside changes', async ({ page, locale }) => {
@@ -16,8 +17,8 @@ test('the Player shows the volume as a number that follows the slider and outsid
   await expect(number).toHaveText('7')
 
   const before = await slider.boundingBox()
-  await post(box.url, '/api/volume', { value: 80 })
-  await expect(number).toHaveText('80')
+  await post(box.url, '/api/volume', { value: '100' })
+  await expect(number).toHaveText('100')
   const after = await slider.boundingBox()
   // Going from one to three digits doesn't move or resize the slider.
   expect(after).toEqual(before)

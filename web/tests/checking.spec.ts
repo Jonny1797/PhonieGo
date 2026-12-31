@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { startBox, post, type RunningBox } from './box'
+import { startBox, post, expectFits, words, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => { box = await startBox() })
@@ -24,4 +24,22 @@ test('placed cards are shown, and leaving the screen ends checking', async ({ pa
   await page.goto(box.url + '/#/cards')
   await expect(page.getByRole('button', { name: x.start })).toBeVisible()
   await expect(page.getByRole('status')).toHaveCount(0)
+})
+
+test('a placed card shows its music, play options and commands, and can be edited', async ({ page, locale }) => {
+  const t = words(locale)
+  await post(box.url, '/dev/register', { id: 'C2', folder: 'Story', name: 'Evening', shuffle: 'true', from_beginning: 'true', volume: '45', commands: 'volume_up' })
+  await page.goto(box.url + '/#/cards')
+  await page.getByRole('button', { name: t('checking.start') }).click()
+  await post(box.url, '/dev/place', { id: 'C2' })
+  const shown = page.getByRole('status', { name: t('checking.title') })
+  await expect(shown.getByText('Evening', { exact: true })).toBeVisible()
+  await expect(shown.getByText(`${t('cards.type.folder')}: Story`)).toBeVisible()
+  await expect(shown.getByRole('listitem')).toHaveText([t('cards.shuffle'), t('cards.fromBeginning'), `${t('cards.setVolume')}: 45`, t('cards.command.volume_up')])
+  await expectFits(page)
+  await page.screenshot({ path: `test-results/checking-${test.info().project.name}.png` })
+  await shown.getByRole('button', { name: t('checking.edit') }).click()
+  await expect(page.getByLabel(t('cards.shuffle'))).toBeChecked()
+  await expect(page.getByRole('slider', { name: t('player.volume') })).toHaveValue('45')
+  await page.goto(box.url + '/#/settings') // ends checking
 })
