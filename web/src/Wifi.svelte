@@ -83,7 +83,7 @@
     | { kind: 'connect'; name: string; newPassword?: boolean }
     | { kind: 'nearby'; name: string }
     | { kind: 'other' }
-    | { kind: 'hotspot'; doing: 'off' | 'restart' }
+    | { kind: 'hotspot'; doing: 'off' | 'password' | 'restart' }
   let open = $state<Open | null>(null)
   /** The network that was saved without being tried. */
   let saved = $state<string | null>(null)
@@ -203,6 +203,17 @@
   let hsRefused = $state<string | null>(null)
   let hsDone = $state(false)
 
+  const hotspotDoing = $derived(open?.kind === 'hotspot' ? open.doing : null)
+
+  /** Opens a part of the hotspot card, or closes it if it is open. */
+  function toggleHotspot(doing: 'off' | 'password') {
+    hsPassword = ''
+    hsVisible = false
+    hsRefused = null
+    hsDone = false
+    open = hotspotDoing === doing ? null : { kind: 'hotspot', doing }
+  }
+
   async function hotspotRequest(body: Record<string, string>): Promise<boolean> {
     hsRefused = null
     hsDone = false
@@ -230,6 +241,8 @@
       hsPassword = ''
       hsDone = true
       close()
+    } else {
+      open = { kind: 'hotspot', doing: 'password' } // shows why
     }
   }
 
@@ -311,25 +324,28 @@
 
     {#if result}
       <div class={['card notice', result.status === 'failed' && 'bad']} role="group" aria-label={t('wifi.join.title')} {@attach reveal}>
-        {#if result.status === 'trying'}
-          <p role="status">{t('wifi.join.trying', { network: result.network })}</p>
-        {:else if result.status === 'joined'}
-          <p role="status">{t('wifi.join.joined', { network: result.network })}</p>
-        {:else}
-          <p class="problem" role="alert">{joinError(result.error, result.network)}
-            {#if wifi.connection === 'connected' && wifi.network !== result.network}{t('wifi.backTo', { network: wifi.network })}
-            {:else if inHotspot}{t('wifi.join.again')}{/if}</p>
-        {/if}
-        {#if stillMoving}
-          <p role="status">{t('wifi.join.next', { network: stillMoving.network, address: stillMoving.address })}</p>
-        {/if}
-        {#if result.status !== 'trying'}
-          <div class="actions">
-            {#if result.status === 'failed' && !locked}
-              <button type="button" class="btn" onclick={() => again(result.network, result.error)}>{t('wifi.again')}</button>
+        <div class="line top">
+          <span class="tone"><Icon name={result.status === 'failed' ? 'warn' : result.status === 'trying' ? 'hotspot' : 'check'} /></span>
+          <div class="message">
+            {#if result.status === 'trying'}
+              <p role="status">{t('wifi.join.trying', { network: result.network })}</p>
+            {:else if result.status === 'joined'}
+              <p role="status">{t('wifi.join.joined', { network: result.network })}</p>
+            {:else}
+              <p class="problem" role="alert">{joinError(result.error, result.network)}
+                {#if wifi.connection === 'connected' && wifi.network !== result.network}{t('wifi.backTo', { network: wifi.network })}
+                {:else if inHotspot}{t('wifi.join.again')}{/if}</p>
             {/if}
-            <button type="button" class="btn" onclick={dismiss}>{t('wifi.join.dismiss')}</button>
+            {#if stillMoving}
+              <p role="status">{t('wifi.join.next', { network: stillMoving.network, address: stillMoving.address })}</p>
+            {/if}
           </div>
+          {#if result.status !== 'trying'}
+            <button type="button" class="icon" aria-label={t('wifi.join.dismiss')} onclick={dismiss}><Icon name="x" /></button>
+          {/if}
+        </div>
+        {#if result.status === 'failed' && !locked}
+          <button type="button" class="btn again" onclick={() => again(result.network, result.error)}>{t('wifi.again')}</button>
         {/if}
       </div>
     {/if}
@@ -425,13 +441,13 @@
       <div class="card" role="group" aria-label={t('wifi.hotspot.title')}>
         <h3>{t('wifi.hotspot.title')}</h3>
         <ul class="rows">
-          <li class={open?.kind === 'hotspot' && open.doing === 'off' ? 'opened' : ''}>
+          <li class={hotspotDoing === 'off' ? 'opened' : ''}>
             <button type="button" class="row tap" role="switch" aria-checked={hotspot.enabled}
-              onclick={() => (hotspot.enabled ? (open = isOpen('hotspot') ? null : { kind: 'hotspot', doing: 'off' }) : turn(true))}>
+              onclick={() => (hotspot.enabled ? toggleHotspot('off') : turn(true))}>
               <span class="name">{t('wifi.hotspot.allow')}<small>{hotspotState}</small></span>
               <i class={['switch', hotspot.enabled && 'on']}></i>
             </button>
-            {#if open?.kind === 'hotspot' && open.doing === 'off'}
+            {#if hotspotDoing === 'off'}
               <div class="ask" {@attach reveal} role="alertdialog" aria-label={t('wifi.hotspot.offQuestion')}>
                 <b>{t('wifi.hotspot.offQuestion')}</b>
                 <p>{t('wifi.hotspot.offWarning')}</p>
@@ -442,23 +458,29 @@
               </div>
             {/if}
           </li>
-          <li>
-            <form class="ask plain" onsubmit={askPassword} novalidate>
-              <label class="field">
-                <span>{hotspot.password_set ? t('wifi.hotspot.newPassword') : t('wifi.hotspot.password')}</span>
-                <span class="pw">
-                  <input type={hsVisible ? 'text' : 'password'} bind:value={hsPassword} maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" />
-                  <button type="button" class="icon" aria-label={hsVisible ? t('wifi.hide') : t('wifi.show')} onclick={() => (hsVisible = !hsVisible)}>
-                    <Icon name={hsVisible ? 'eyeoff' : 'eye'} size={20} />
-                  </button>
-                </span>
-              </label>
-              {#if inHotspot}<small>{t('wifi.hotspot.restartNote')}</small>{/if}
-              {#if hsRefused}<p class="problem" role="alert">{hsReason(hsRefused)}</p>{/if}
-              {#if hsDone}<p role="status">{t('wifi.hotspot.passwordSaved')}</p>{/if}
-              <button type="submit" class="btn primary" disabled={hsPassword === ''}>{t('wifi.hotspot.savePassword')}</button>
-            </form>
-            {#if open?.kind === 'hotspot' && open.doing === 'restart'}
+          <li class={hotspotDoing === 'password' || hotspotDoing === 'restart' ? 'opened' : ''}>
+            <button type="button" class="row tap" aria-expanded={hotspotDoing === 'password'} onclick={() => toggleHotspot('password')}>
+              <Icon name="key" /><span class="name">{hotspot.password_set ? t('wifi.hotspot.changePassword') : t('wifi.hotspot.setPassword')}</span>
+            </button>
+            {#if hotspotDoing === 'password'}
+              <form class="ask" {@attach reveal} onsubmit={askPassword} novalidate>
+                <label class="field">
+                  <span>{hotspot.password_set ? t('wifi.hotspot.newPassword') : t('wifi.hotspot.password')}</span>
+                  <span class="pw">
+                    <input type={hsVisible ? 'text' : 'password'} bind:value={hsPassword} maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={!!hsRefused} />
+                    <button type="button" class="icon" aria-label={hsVisible ? t('wifi.hide') : t('wifi.show')} onclick={() => (hsVisible = !hsVisible)}>
+                      <Icon name={hsVisible ? 'eyeoff' : 'eye'} size={20} />
+                    </button>
+                  </span>
+                </label>
+                {#if hsRefused}<p class="problem" role="alert">{hsReason(hsRefused)}</p>{/if}
+                {#if inHotspot}<small>{t('wifi.hotspot.restartNote')}</small>{/if}
+                <div class="actions">
+                  <button type="button" class="btn" onclick={() => toggleHotspot('password')}>{t('settings.cancel')}</button>
+                  <button type="submit" class="btn primary">{t('wifi.save')}</button>
+                </div>
+              </form>
+            {:else if hotspotDoing === 'restart'}
               <div class="ask" {@attach reveal} role="alertdialog" aria-label={t('wifi.hotspot.restartQuestion')}>
                 <b>{t('wifi.hotspot.restartQuestion')}</b>
                 <p>{t('wifi.hotspot.restartWarning')}</p>
@@ -469,6 +491,8 @@
               </div>
             {/if}
           </li>
+          {#if hsRefused && hotspotDoing !== 'password'}<li class="pad" {@attach reveal}><p class="problem" role="alert">{hsReason(hsRefused)}</p></li>{/if}
+          {#if hsDone}<li class="pad" {@attach reveal} role="status">{t('wifi.hotspot.passwordSaved')}</li>{/if}
           <li class="pad"><small>{t('wifi.hotspot.mobileData')}</small></li>
         </ul>
       </div>
