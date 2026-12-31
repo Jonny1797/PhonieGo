@@ -110,7 +110,7 @@ func (b *Box) nearbyRaw() ([]hw.NearbyWifi, error) {
 // WifiSave stores the login of a network without trying it, so the current
 // connection stays. An empty password is an open network. Call it outside Do.
 func (b *Box) WifiSave(name, password string) error {
-	if err := b.checkLogin(name, password); err != nil {
+	if err := b.checkLogin(name, password, false); err != nil {
 		return err
 	}
 	err := b.cfg.Wifi.Save(name, password)
@@ -120,7 +120,7 @@ func (b *Box) WifiSave(name, password string) error {
 
 // checkLogin refuses a login that can't work, with a *WifiError, or with
 // ErrNoWifi on a box without a radio.
-func (b *Box) checkLogin(name, password string) error {
+func (b *Box) checkLogin(name, password string, stored bool) error {
 	if b.cfg.Wifi == nil {
 		return ErrNoWifi
 	}
@@ -139,7 +139,7 @@ func (b *Box) checkLogin(name, password string) error {
 			switch n := nearby[i]; {
 			case !n.Supported():
 				return &WifiError{"unsupported_network"}
-			case n.Secured() && password == "":
+			case n.Secured() && password == "" && !stored:
 				return &WifiError{"password_required"}
 			}
 		}

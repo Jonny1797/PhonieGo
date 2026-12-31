@@ -135,15 +135,134 @@ func TestResultIsKeptUntilTheNextAttemptOrDismissed(t *testing.T) {
 	waitFor(t, ev, "dismissed", func(s state) bool { return s.Wifi.Join == nil })
 }
 
-func TestJoiningIsRefusedOutsideTheHotspot(t *testing.T) {
-	b, _, _ := hotspotBox(t, hotspotOn)
-	b.post("/dev/wifi", "nearby", "Home")
+// connectedBox starts a box that is connected to Home, with Home's login
+// known, Office known too, and Cafe (open) in range.
+func connectedBox(t *testing.T) (*box, <-chan state, *browser) {
+	t.Helper()
+	b, _, ev := hotspotBox(t, hotspotOn)
+	b.post("/dev/wifi", "known", "Home=home-password,Office=office-password", "nearby", "Home|80|wpa2,Office|40|wpa2,Cafe|50|open")
+	waitFor(t, ev, "connected", func(s state) bool { return s.Wifi.Connection == "connected" && s.Wifi.Network == "Home" })
+	return b, ev, newBrowser(t)
+}
+
+func connectedTo(network string) func(state) bool {
+	return func(s state) bool { return s.Wifi.Connection == "connected" && s.Wifi.Network == network }
+}
+
+func TestJoiningAnotherWifiWhileConnectedSavesItAndSwitches(t *testing.T) {
+	b, ev, br := connectedBox(t)
+	if code, body := br.post(b, "/api/wifi/join", "name", "Cafe"); code != 200 || !strings.Contains(body, `"network":"Cafe"`) {
+		t.Fatalf("join: %d %s", code, body)
+	}
+	s := waitFor(t, ev, "connected to Cafe", connectedTo("Cafe"))
+	if s.Wifi.Join == nil || s.Wifi.Join.Status != "joined" {
+		t.Fatalf("%+v", s.Wifi.Join)
+	}
+	if got, want := simulatedKnown(t, b), []string{"Home=home-password", "Office=office-password", "Cafe="}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("want %v, got %v", want, got)
+	}
+	if r := radio(t, b); r.Opens != 0 {
+		t.Fatalf("the hotspot opened: %+v", r)
+	}
+}
+
+func TestTappingAKnownWifiUsesItsStoredPassword(t *testing.T) {
+	b, ev, br := connectedBox(t)
+	if code, body := br.post(b, "/api/wifi/join", "name", "Office"); code != 200 {
+		t.Fatalf("join: %d %s", code, body)
+	}
+	waitFor(t, ev, "connected to Office", connectedTo("Office"))
+	if got, want := simulatedKnown(t, b), []string{"Home=home-password", "Office=office-password"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the stored password changed: %v", got)
+	}
+}
+
+func TestAFailedJoinGoesBackToTheWifiBeforeAndDoesNotSaveTheLogin(t *testing.T) {
+	for _, kind := range []string{"wrong_password", "not_found", "no_address", "other"} {
+		t.Run(kind, func(t *testing.T) {
+			b, ev, br := connectedBox(t)
+			b.post("/dev/wifi", "join", kind)
+			br.post(b, "/api/wifi/join", "name", "Cafe")
+			s := waitFor(t, ev, "failed and back at Home", func(s state) bool {
+				return s.Wifi.Join != nil && s.Wifi.Join.Status == "failed" && connectedTo("Home")(s)
+			})
+			if s.Wifi.Join.Error != kind || s.Wifi.Join.Network != "Cafe" {
+				t.Fatalf("%+v", s.Wifi.Join)
+			}
+			if got := simulatedKnown(t, b); len(got) != 2 {
+				t.Fatalf("a failed login was saved: %v", got)
+			}
+			if r := radio(t, b); r.Opens != 0 {
+				t.Fatalf("the hotspot opened although Home came back: %+v", r)
+			}
+		})
+	}
+}
+
+func TestAFailedJoinOpensTheHotspotIfTheWifiBeforeCannotBeReached(t *testing.T) {
+	b, ev, br := connectedBox(t)
+	b.post("/dev/wifi", "join", "wrong_password", "join_back", "not_found")
+	br.post(b, "/api/wifi/join", "name", "Cafe")
+	s := waitFor(t, ev, "failed with the hotspot open", func(s state) bool {
+		return s.Wifi.Join != nil && s.Wifi.Join.Status == "failed" && isHotspot(s)
+	})
+	if s.Wifi.Join.Error != "wrong_password" {
+		t.Fatalf("%+v", s.Wifi.Join)
+	}
+	if r := radio(t, b); !r.Hotspot || r.Password != "Sunny-Meadow-42" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestFailingToJoinAKnownWifiGoesBackToo(t *testing.T) {
+	b, ev, br := connectedBox(t)
+	b.post("/dev/wifi", "join", "other")
+	br.post(b, "/api/wifi/join", "name", "Office")
+	waitFor(t, ev, "failed and back at Home", func(s state) bool {
+		return s.Wifi.Join != nil && s.Wifi.Join.Status == "failed" && connectedTo("Home")(s)
+	})
+	if got, want := simulatedKnown(t, b), []string{"Home=home-password", "Office=office-password"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestJoiningWithoutAWifiWorksAndAFailureLeavesTheRulesToDecide(t *testing.T) {
+	b, _, ev := hotspotBox(t, hotspotOn)
 	br := newBrowser(t)
-	if code, body := br.post(b, "/api/wifi/join", "name", "Home", "password", "home-password"); code != http.StatusConflict || !strings.Contains(body, "not_in_hotspot") {
+	b.post("/dev/wifi", "nearby", "Home|80|wpa2", "manual", "true")
+	b.post("/dev/wifi", "join", "wrong_password")
+	br.post(b, "/api/wifi/join", "name", "Home", "password", "wrong-password")
+	s := waitFor(t, ev, "failed", func(s state) bool { return s.Wifi.Join != nil && s.Wifi.Join.Status == "failed" })
+	if s.Wifi.Connection != "none" || len(simulatedKnown(t, b)) != 0 {
+		t.Fatalf("%+v", s.Wifi)
+	}
+	if r := radio(t, b); r.Opens != 0 {
+		t.Fatalf("the hotspot opens by its own rules, not at once: %+v", r)
+	}
+	b.post("/dev/wifi", "join", "")
+	br.post(b, "/api/wifi/join", "name", "Home", "password", "home-password")
+	waitFor(t, ev, "connected", connectedTo("Home"))
+}
+
+func TestAJoinOfASecuredNetworkThatIsNotKnownNeedsAPassword(t *testing.T) {
+	b, _, br := connectedBox(t)
+	b.post("/dev/wifi", "nearby", "Home|80|wpa2,Neighbour|60|wpa2")
+	if code, body := br.post(b, "/api/wifi/join", "name", "Neighbour"); code != http.StatusBadRequest || !strings.Contains(body, "password_required") {
 		t.Fatalf("%d %s", code, body)
 	}
+	quiet()
 	if r := radio(t, b); r.Joins != 0 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestOnlyOneJoinRunsAtATime(t *testing.T) {
+	b, _, br := connectedBox(t)
+	b.post("/dev/wifi", "join", "hang")
+	br.post(b, "/api/wifi/join", "name", "Cafe")
+	radioEventually(t, b, "attempt", func(r radioLog) bool { return r.Joins == 1 })
+	if code, body := br.post(b, "/api/wifi/join", "name", "Office"); code != http.StatusConflict || !strings.Contains(body, "busy") {
+		t.Fatalf("%d %s", code, body)
 	}
 }
 

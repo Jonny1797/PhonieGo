@@ -102,6 +102,11 @@ type Wifi interface {
 	// returns when the attempt is over or the context ends, with a *JoinError
 	// for the reasons the web UI tells apart.
 	Join(ctx context.Context, name, password string) error
+	// JoinKnown logs in to a known network with the login stored for it, and
+	// otherwise behaves like Join. The hotspot must be closed. Joining another
+	// network while connected leaves the old one if it fails: callers go back
+	// with JoinKnown.
+	JoinKnown(ctx context.Context, name string) error
 	// HotspotSupported says whether the radio can open a hotspot at all. If
 	// not, the box never tries and Settings doesn't offer its controls.
 	HotspotSupported() bool
@@ -145,6 +150,14 @@ type SimWifi struct {
 	joinFail string
 	// noHotspot: the radio can't open a hotspot, like a real one for now.
 	noHotspot bool
+	// detached: a login failed while connected, which left the radio without
+	// a connection, as NetworkManager does. It stays so until the radio is
+	// asked to join a network, to connect or to open the hotspot. lost is the
+	// network it was connected to then, and backFail is the kind of failure
+	// of the call that goes back to it.
+	detached bool
+	lost     string
+	backFail string
 }
 
 // SetHotspotSupported says whether the radio can open a hotspot.
@@ -321,7 +334,7 @@ func (w *SimWifi) settle() {
 		return
 	}
 	w.current = ""
-	if w.hotspot || (w.manual && !w.connecting) {
+	if w.hotspot || w.detached || (w.manual && !w.connecting) {
 		return
 	}
 	for _, n := range w.known {
@@ -418,6 +431,7 @@ func (w *SimWifi) Connect() error {
 	if w.hotspot {
 		w.radio.SearchesWhileHotspot++
 	} else {
+		w.detached = false
 		w.connecting = true
 		w.settle()
 		w.connecting = false
@@ -436,6 +450,7 @@ func (w *SimWifi) OpenHotspot(name, password string) error {
 		return errors.New("a hotspot needs a password")
 	}
 	w.hotspot, w.hsName, w.hsPassword = true, name, password
+	w.detached = false
 	w.radio.Opens++
 	w.settle()
 	w.mu.Unlock()
@@ -461,30 +476,62 @@ func (w *SimWifi) SetJoinFailure(kind string) {
 	w.mu.Unlock()
 }
 
+// SetBackFailure makes the call that goes back to the network a failed login
+// left, fail with a kind of failure ("hang" too) or succeed ("").
+func (w *SimWifi) SetBackFailure(kind string) {
+	w.mu.Lock()
+	w.backFail = kind
+	w.mu.Unlock()
+}
+
 func (w *SimWifi) Join(ctx context.Context, name, password string) error {
+	return w.join(ctx, name, &password)
+}
+
+func (w *SimWifi) JoinKnown(ctx context.Context, name string) error {
+	return w.join(ctx, name, nil)
+}
+
+// join logs in with a password, or with the stored one if it is nil.
+func (w *SimWifi) join(ctx context.Context, name string, password *string) error {
 	w.mu.Lock()
 	w.wait()
 	fail := w.joinFail
+	back := password == nil && w.detached && name == w.lost
+	if back {
+		fail = w.backFail
+	}
+	known := slices.Contains(w.known, name)
 	w.radio.Joins++
 	w.mu.Unlock()
-	switch fail {
-	case "":
-	case "hang":
-		<-ctx.Done()
+	if password == nil && !known {
 		return &JoinError{JoinOther}
-	default:
+	}
+	if fail != "" {
+		if fail == "hang" {
+			<-ctx.Done()
+			fail = JoinOther
+		}
+		w.mu.Lock()
+		if !back && !w.hotspot && w.current != "" {
+			w.lost, w.current, w.detached = w.current, "", true
+		}
+		w.mu.Unlock()
+		w.notify()
 		return &JoinError{fail}
 	}
 	w.mu.Lock()
-	if !slices.Contains(w.known, name) {
+	if !known {
 		w.known = append(w.known, name)
 	}
-	w.passwords[name] = password
+	if password != nil {
+		w.passwords[name] = *password
+	}
 	if !w.isNearby(name) {
 		w.nearby = append(w.nearby, NearbyWifi{Name: name, Signal: 70, Security: SecurityWPA2})
 	}
 	err := w.store()
-	w.hotspot = false
+	w.hotspot, w.detached = false, false
 	w.current = name
 	w.settle()
 	w.mu.Unlock()
