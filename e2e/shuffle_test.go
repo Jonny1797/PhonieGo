@@ -169,17 +169,59 @@ func TestACardWithShuffleContinuesInOrderWhenPutInOrderInThePlayer(t *testing.T)
 	}
 }
 
+// ownOption checks that a card plays by its own option again, although shuffle
+// was switched in the Player, and that its assignment is the same as before.
+func ownOption(t *testing.T, b *box, data string, s state, shuffle bool, cards string) {
+	t.Helper()
+	if q := queue(b); s.Shuffled != shuffle || slices.Equal(q, normal) == shuffle || !slices.Equal(sorted(q), normal) {
+		t.Errorf("want the card's own option (shuffle %v), got shuffled %v: %v", shuffle, s.Shuffled, q)
+	}
+	if now := mustRead(t, filepath.Join(data, "cards.json")); now != cards {
+		t.Errorf("the assignment changed: %s", now)
+	}
+}
+
 func TestAfterFinishingEachCardUsesItsOwnOptionAgain(t *testing.T) {
-	b, data, _, ev := shuffleBox(t, "N")
-	setShuffle(b, true)
-	waitFor(t, ev, "shuffled", func(s state) bool { return s.Shuffled })
-	mpdStatus(t, data, "play 7", "seekcur 19.5")
-	waitFor(t, ev, "finished", func(s state) bool { return s.Playback == "stop" })
-	b.post("/dev/lift", "id", "N")
-	b.post("/dev/place", "id", "N")
-	s := waitFor(t, ev, "N again", isPlayingCard("N"))
-	if s.Shuffled || !slices.Equal(queue(b), normal) {
-		t.Fatalf("want normal order again, got %v", queue(b))
+	for card, shuffle := range map[string]bool{"N": false, "S": true} {
+		t.Run(card, func(t *testing.T) {
+			b, data, _, ev := shuffleBox(t, card)
+			cards := mustRead(t, filepath.Join(data, "cards.json"))
+			setShuffle(b, !shuffle)
+			waitFor(t, ev, "switched", func(s state) bool { return s.Shuffled == !shuffle })
+			mpdStatus(t, data, "play 7", "seekcur 19.5")
+			waitFor(t, ev, "finished", func(s state) bool { return s.Playback == "stop" })
+			lift(t, b, ev, card)
+			b.post("/dev/place", "id", card)
+			ownOption(t, b, data, waitFor(t, ev, card+" again", isPlayingCard(card)), shuffle, cards)
+		})
+	}
+}
+
+func TestACardThatStartsOverUsesItsOwnOptionAgain(t *testing.T) {
+	for name, shuffle := range map[string]bool{"in order": false, "shuffled": true} {
+		t.Run(name, func(t *testing.T) {
+			data, music := setupOptions(t, "hold")
+			writeCards(t, data, `{"version":1,"cards":{
+"F":{"music":{"type":"folder","path":"Many"},"from_beginning":true,"shuffle":`+strconv.FormatBool(shuffle)+`},
+"B":{"music":{"type":"folder","path":"Other"}}}}`)
+			b := start(t, data, music)
+			ev := b.events()
+			b.post("/dev/place", "id", "F")
+			waitFor(t, ev, "F playing", isPlayingCard("F"))
+			cards := mustRead(t, filepath.Join(data, "cards.json"))
+			setShuffle(b, !shuffle)
+			waitFor(t, ev, "switched", func(s state) bool { return s.Shuffled == !shuffle })
+			mpdStatus(t, data, "play 3", "seekcur 5")
+			// After other music, the card starts over.
+			b.post("/dev/place", "id", "B")
+			waitFor(t, ev, "B playing", isPlayingCard("B"))
+			b.post("/dev/place", "id", "F")
+			s := waitFor(t, ev, "F again", isPlayingCard("F"))
+			if s.SongIndex != 0 {
+				t.Errorf("want the first song, got %d", s.SongIndex)
+			}
+			ownOption(t, b, data, s, shuffle, cards)
+		})
 	}
 }
 

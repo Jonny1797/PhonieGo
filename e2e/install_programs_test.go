@@ -154,3 +154,32 @@ func TestInstallStoppedBetweenTheLinksLeavesAVersionThatStartsAndTheNextRunCompl
 		t.Errorf("after running again: current %q, previous %q", b.link("current"), b.link("previous"))
 	}
 }
+
+func TestInstallSwitchesPreviousBeforeCurrent(t *testing.T) {
+	// A power cut at either link must leave the running version in place. At
+	// "current", "previous" already leads to it: the same order as an update.
+	for cut, wantPrevious := range map[string]string{"previous": "releases/v1", "current": "releases/v2"} {
+		t.Run("power cut at "+cut, func(t *testing.T) {
+			b := installedBox(t)
+			b.mustInstall("v2")
+			if b.link("current") != "releases/v2" || b.link("previous") != "releases/v1" {
+				t.Fatalf("before: current %q, previous %q", b.link("current"), b.link("previous"))
+			}
+			fake := t.TempDir()
+			mv, err := exec.LookPath("mv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(fake, "mv"), "#!/bin/sh\ncase \"$*\" in *'/"+cut+".new '*) exit 1;; esac\nexec "+mv+" \"$@\"\n", 0o755)
+			if _, err := b.installVersion("v3", fake); err == nil {
+				t.Fatal("the fake power cut didn't stop the script")
+			}
+			if got := b.link("current"); got != "releases/v2" {
+				t.Errorf("current = %q, want the version that ran", got)
+			}
+			if got := b.link("previous"); got != wantPrevious {
+				t.Errorf("previous = %q, want %q", got, wantPrevious)
+			}
+		})
+	}
+}
