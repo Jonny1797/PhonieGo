@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/Jonny1797/PhonieGo/internal/pin"
 	"github.com/Jonny1797/PhonieGo/internal/store"
@@ -66,28 +68,179 @@ func Defaults() Settings {
 	return Settings{Version: formatVersion, StartupVolume: 30, MaxVolume: 80, StartupSound: true, CardMode: HoldMode, IdleShutdownMinutes: 30, LongPressMS: 1000}
 }
 
-func parse(path string, reserved map[int]string) (Settings, error) {
+// Ignored lists what a settings file contained that this version doesn't
+// know: typos in a hand-edited file, or fields and commands of a newer
+// version. They are ignored, and only their names are kept, never values.
+type Ignored struct {
+	Fields   []IgnoredField   `json:"fields,omitempty"`
+	Commands []IgnoredCommand `json:"commands,omitempty"`
+}
+
+// IgnoredField is an unknown field. Button or Combination (its buttons joined
+// by "+") say where it was found; both are empty for the top level.
+type IgnoredField struct {
+	Button      string `json:"button,omitempty"`
+	Combination string `json:"combination,omitempty"`
+	Name        string `json:"name"`
+}
+
+// IgnoredCommand is an unknown command of a button or a combination. Press
+// is "short" or "long".
+type IgnoredCommand struct {
+	Button      string `json:"button,omitempty"`
+	Combination string `json:"combination,omitempty"`
+	Press       string `json:"press"`
+	Command     string `json:"command"`
+}
+
+// Empty reports whether nothing was ignored.
+func (i Ignored) Empty() bool { return len(i.Fields) == 0 && len(i.Commands) == 0 }
+
+// String describes what was ignored, for the log.
+func (i Ignored) String() string {
+	where := func(b, c string) string {
+		switch {
+		case b != "":
+			return fmt.Sprintf("button %q: ", b)
+		case c != "":
+			return fmt.Sprintf("combination %q: ", c)
+		}
+		return ""
+	}
+	var parts []string
+	for _, f := range i.Fields {
+		parts = append(parts, where(f.Button, f.Combination)+"field "+f.Name)
+	}
+	for _, c := range i.Commands {
+		parts = append(parts, fmt.Sprintf("%s%s press: command %q", where(c.Button, c.Combination), c.Press, c.Command))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// jsonNames are the JSON names of the fields of t.
+func jsonNames(t reflect.Type) []string {
+	var names []string
+	for i := 0; i < t.NumField(); i++ {
+		if n, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); n != "" {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// unknownKeys returns the keys of obj that no known name matches. Go
+// matches names regardless of case, so this does too.
+func unknownKeys(obj map[string]json.RawMessage, known []string) []string {
+	var out []string
+	for k := range obj {
+		if !slices.ContainsFunc(known, func(n string) bool { return strings.EqualFold(n, k) }) {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// listAt returns the elements of the array under key (matched like Go does)
+// that are objects, with their index, or nil if there is no such array.
+func listAt(top map[string]json.RawMessage, key string) map[int]map[string]json.RawMessage {
+	for k, raw := range top {
+		if !strings.EqualFold(k, key) {
+			continue
+		}
+		var items []map[string]json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
+			return nil
+		}
+		out := map[int]map[string]json.RawMessage{}
+		for i, it := range items {
+			if it != nil {
+				out[i] = it
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// findIgnored names the unknown fields in b, which decoded into s.
+func findIgnored(b []byte, s Settings) []IgnoredField {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil {
+		return nil
+	}
+	var out []IgnoredField
+	for _, k := range unknownKeys(top, jsonNames(reflect.TypeOf(Settings{}))) {
+		out = append(out, IgnoredField{Name: k})
+	}
+	for i, obj := range listAt(top, "buttons") {
+		if i >= len(s.Buttons) {
+			continue
+		}
+		for _, k := range unknownKeys(obj, jsonNames(reflect.TypeOf(Button{}))) {
+			out = append(out, IgnoredField{Button: s.Buttons[i].Name, Name: k})
+		}
+	}
+	for i, obj := range listAt(top, "combinations") {
+		if i >= len(s.Combinations) {
+			continue
+		}
+		for _, k := range unknownKeys(obj, jsonNames(reflect.TypeOf(Combination{}))) {
+			out = append(out, IgnoredField{Combination: strings.Join(s.Combinations[i].Buttons, "+"), Name: k})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b IgnoredField) int {
+		return strings.Compare(a.Button+"\x00"+a.Combination, b.Button+"\x00"+b.Combination)
+	})
+	return out
+}
+
+// dropUnknownCommands empties the commands of buttons and combinations that
+// this version doesn't know, so that press does nothing.
+func dropUnknownCommands(s *Settings) []IgnoredCommand {
+	var out []IgnoredCommand
+	drop := func(cmd *string, press, button, combination string) {
+		if *cmd != "" && !slices.Contains(store.Commands, *cmd) {
+			out = append(out, IgnoredCommand{Button: button, Combination: combination, Press: press, Command: *cmd})
+			*cmd = ""
+		}
+	}
+	for i := range s.Buttons {
+		b := &s.Buttons[i]
+		drop(&b.Short, "short", b.Name, "")
+		drop(&b.Long, "long", b.Name, "")
+	}
+	for i := range s.Combinations {
+		c := &s.Combinations[i]
+		name := strings.Join(c.Buttons, "+")
+		drop(&c.Short, "short", "", name)
+		drop(&c.Long, "long", "", name)
+	}
+	return out
+}
+
+func parse(path string, reserved map[int]string) (Settings, Ignored, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return Settings{}, err
+		return Settings{}, Ignored{}, err
 	}
 	s := Defaults()
 	s.Version = 0
 	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(&s); err != nil {
-		return Settings{}, fmt.Errorf("%s: %w", path, err)
+		return Settings{}, Ignored{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return Settings{}, fmt.Errorf("%s: unexpected text after the settings", path)
+		return Settings{}, Ignored{}, fmt.Errorf("%s: unexpected text after the settings", path)
 	}
+	ign := Ignored{Fields: findIgnored(b, s), Commands: dropUnknownCommands(&s)}
 	if err := s.Validate(); err != nil {
-		return Settings{}, fmt.Errorf("%s: %w", path, err)
+		return Settings{}, Ignored{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := validateButtons(s, reserved); err != nil {
-		return Settings{}, fmt.Errorf("%s: %w", path, err)
+		return Settings{}, Ignored{}, fmt.Errorf("%s: %w", path, err)
 	}
-	return s, nil
+	return s, ign, nil
 }
 
 // Validate checks the values apart from the buttons and combinations.
@@ -192,20 +345,23 @@ func Save(path, lastWorking string, s Settings) error {
 // them. A valid file is also copied to lastWorking. An invalid file is
 // kept as it is: the last working copy (or the defaults) is used and the
 // problem is returned as msg, which is empty if all is fine.
-func Load(path, lastWorking string, reserved map[int]string) (s Settings, msg string) {
-	s, err := parse(path, reserved)
+//
+// Unknown fields and commands don't make a file invalid: they are ignored and
+// returned as ignored. That is only reported for a valid settings file.
+func Load(path, lastWorking string, reserved map[int]string) (s Settings, msg string, ignored Ignored) {
+	s, ignored, err := parse(path, reserved)
 	if errors.Is(err, os.ErrNotExist) {
-		return Defaults(), ""
+		return Defaults(), "", Ignored{}
 	}
 	if err == nil {
 		b, _ := json.MarshalIndent(s, "", "  ")
 		if werr := store.WriteFileAtomic(lastWorking, b); werr != nil {
-			return s, "could not save the last working settings: " + werr.Error()
+			return s, "could not save the last working settings: " + werr.Error(), ignored
 		}
-		return s, ""
+		return s, "", ignored
 	}
-	if last, lerr := parse(lastWorking, reserved); lerr == nil {
-		return last, err.Error() + " (using the last working settings)"
+	if last, _, lerr := parse(lastWorking, reserved); lerr == nil {
+		return last, err.Error() + " (using the last working settings)", Ignored{}
 	}
-	return Defaults(), err.Error() + " (using the defaults)"
+	return Defaults(), err.Error() + " (using the defaults)", Ignored{}
 }

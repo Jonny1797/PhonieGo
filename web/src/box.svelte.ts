@@ -41,6 +41,11 @@ export interface State {
   language: string
   /** Why the settings file wasn't used, if so. */
   settings_error?: string
+  /** Unknown fields and commands of the settings file that were ignored. Not an error: saving works. */
+  settings_ignored?: {
+    fields?: { button?: string; combination?: string; name: string }[]
+    commands?: { button?: string; combination?: string; press: 'short' | 'long'; command: string }[]
+  }
   pin_set?: boolean
   cards_version: number
   /** The box's software: the running version and the one to go back to. */

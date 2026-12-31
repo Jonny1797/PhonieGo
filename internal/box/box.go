@@ -69,6 +69,9 @@ type State struct {
 	PowerOff bool `json:"power_off"`
 	// SettingsError says why the settings file wasn't used, if so.
 	SettingsError string `json:"settings_error,omitempty"`
+	// SettingsIgnored names the unknown fields and commands of the settings
+	// file that were ignored. It is separate from SettingsError: saving works.
+	SettingsIgnored *settings.Ignored `json:"settings_ignored,omitempty"`
 	// Scanning is true while MPD scans the music folder.
 	Scanning bool `json:"scanning"`
 	// CardsVersion changes whenever the registered cards, or whether their
@@ -146,6 +149,8 @@ type Config struct {
 
 	Settings      settings.Settings
 	SettingsError string
+	// SettingsIgnored is what the settings file had that this version ignores.
+	SettingsIgnored settings.Ignored
 	// StartupSound is the absolute path of the startup sound file.
 	StartupSound string
 	// ShutdownSound is the absolute path of the shutdown sound file.
@@ -271,6 +276,10 @@ func New(cfg Config) (*Box, error) {
 	b.state.SongIndex = -1
 	b.state.MaxVolume = cfg.Settings.MaxVolume
 	b.state.SettingsError = cfg.SettingsError
+	if !cfg.SettingsIgnored.Empty() {
+		ign := cfg.SettingsIgnored
+		b.state.SettingsIgnored = &ign
+	}
 	b.state.CardMode = cfg.Settings.CardMode
 	b.state.IdleShutdownMinutes = cfg.Settings.IdleShutdownMinutes
 	b.state.StartupVolume = cfg.Settings.StartupVolume
@@ -1274,6 +1283,8 @@ func (b *Box) saveSettings(s settings.Settings) error {
 		return err
 	}
 	b.cfg.Settings = s
+	// The file now has only what this version knows.
+	b.state.SettingsIgnored = nil
 	return nil
 }
 

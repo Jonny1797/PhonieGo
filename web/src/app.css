@@ -146,6 +146,10 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 32px; ma
 .settings .btn { display: inline-block; text-align: center; text-decoration: none; justify-self: start; color: inherit; }
 .settings .problem { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--danger); background: var(--surface); display: grid; gap: 6px; overflow-wrap: anywhere; }
 .settings .problem code { font-size: 14px; white-space: pre-wrap; }
+.settings > .notice { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 6px; overflow-wrap: anywhere; }
+.settings > .notice ul { margin: 0; padding-left: 20px; }
+.settings > .notice code { font-size: 14px; white-space: pre-wrap; }
+.settings > .notice p { margin: 0; }
 .settings .sheet { margin: 0; }
 .settings fieldset:disabled, .settings input:disabled, .settings select:disabled { opacity: .55; }
 

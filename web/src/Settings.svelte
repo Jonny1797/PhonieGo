@@ -56,6 +56,17 @@
     URL.revokeObjectURL(a.href)
   }
 
+  /** What the warning names, one line each. */
+  const ignored = $derived.by(() => {
+    const where = (x: { button?: string; combination?: string }) =>
+      x.button ? t('settings.ignoredButton', { name: x.button }) + ' ' : x.combination ? t('settings.ignoredCombination', { name: x.combination }) + ' ' : ''
+    const w = s.settings_ignored
+    return [
+      ...(w?.fields ?? []).map((f) => `${where(f)}${f.name}`),
+      ...(w?.commands ?? []).map((c) => `${where(c)}${t(c.press === 'long' ? 'settings.ignoredLong' : 'settings.ignoredShort')}: ${c.command}`),
+    ]
+  })
+
   function shutdown() {
     confirming = false
     box.command('shutdown')
@@ -68,6 +79,16 @@
       <strong>{t('settings.errorTitle')}</strong>
       <code>{s.settings_error}</code>
       <p>{t('settings.errorHelp')}</p>
+    </div>
+  {/if}
+
+  {#if ignored.length > 0}
+    <div class="notice" role="status" data-testid="settings-ignored">
+      <strong>{t('settings.ignoredTitle')}</strong>
+      <ul>
+        {#each ignored as line}<li><code>{line}</code></li>{/each}
+      </ul>
+      <p>{t('settings.ignoredHelp')}</p>
     </div>
   {/if}
 

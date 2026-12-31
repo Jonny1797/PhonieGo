@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { startBox, currentState, expectFits, type RunningBox } from './box'
+import { startBox, currentState, expectFits, words, type RunningBox } from './box'
 
 let box: RunningBox
 test.beforeAll(async () => { box = await startBox() })
@@ -74,5 +74,29 @@ test('a broken settings file is shown and not overwritten', async ({ page, local
     expect(readFileSync(join(bad.data, 'settings.json'), 'utf8')).toBe('{"version":1,"startup_volume":25, oops')
   } finally {
     bad.stop()
+  }
+})
+
+test('unknown fields and commands are named in a warning, and the controls still work', async ({ page, locale }) => {
+  const x = texts(locale)
+  const w = words(locale)
+  const file = '{"version":1,"startup_sound":false,"max_volum":99,"max_volume":40,"buttons":[{"name":"vol","pin":5,"short":"explode","colour":"red"}]}'
+  const odd = await startBox(file)
+  try {
+    await page.goto(odd.url + '/#/settings')
+    const warning = page.getByTestId('settings-ignored')
+    await expect(warning).toContainText(w('settings.ignoredTitle'))
+    await expect(warning).toContainText('max_volum')
+    await expect(warning).toContainText('colour')
+    await expect(warning).toContainText('explode')
+    await expect(warning).toContainText('vol')
+    await expect(warning).not.toContainText('99')
+    await expect(page.getByLabel(x.idle)).toBeEnabled()
+    await expectFits(page)
+    await page.getByRole('button', { name: x.tap }).click()
+    await expect(page.getByRole('button', { name: x.tap })).toHaveAttribute('aria-pressed', 'true')
+    await expect(warning).toHaveCount(0)
+  } finally {
+    odd.stop()
   }
 })

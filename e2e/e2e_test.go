@@ -91,7 +91,21 @@ type state struct {
 	} `json:"wifi"`
 
 	SettingsError string `json:"settings_error"`
-	Song          *struct {
+	// SettingsIgnored is nil when the settings file had nothing unknown.
+	SettingsIgnored *struct {
+		Fields []struct {
+			Button      string `json:"button"`
+			Combination string `json:"combination"`
+			Name        string `json:"name"`
+		} `json:"fields"`
+		Commands []struct {
+			Button      string `json:"button"`
+			Combination string `json:"combination"`
+			Press       string `json:"press"`
+			Command     string `json:"command"`
+		} `json:"commands"`
+	} `json:"settings_ignored"`
+	Song *struct {
 		File string `json:"file"`
 	} `json:"song"`
 	Elapsed   float64 `json:"elapsed"`
