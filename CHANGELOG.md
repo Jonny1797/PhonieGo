@@ -25,6 +25,10 @@ Before 1.0.0, a minor version can contain breaking changes. They are marked with
 - Uploading a whole folder skips hidden files (such as `.gitkeep` and `.DS_Store`), hidden folders and files the box can't use (such as `Thumbs.db`) instead of refusing everything, adds the rest, and lists what was left out. A folder without any supported file says so. Files picked one by one are still refused if they are unsupported or hidden. The web UI names a refused file, and shows the box's reason when a refused upload only looks like a lost connection (as in Firefox).
 - "Choose music" in a card's form shows the Music screen (folders and albums with covers, opening them, the same search) instead of plain lists. "Choose" replaces playing, upload, rescan, delete and assign are left out, and the form keeps its entries.
 
+### Fixed
+
+- After an upgrade with the install script, `phoniego rollback` and the web UI's way back return to the version that ran before it, as after `phoniego update`. Running the script again with the running version keeps the previous version. Boxes that were already upgraded keep their old previous version.
+
 ## [0.1.0] - 2026-12-29
 
 The first release. It is tested on one box: a Raspberry Pi 3A+ with the Loud Raspberry Pi HAT and an MFRC-522 card reader. Early in testing, that box twice didn't come back after a restart until its power was cut, and the cause is unknown ([#59](https://github.com/Jonny1797/PhonieGo/issues/59)).
