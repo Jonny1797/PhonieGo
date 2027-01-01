@@ -5,6 +5,7 @@
   "owner": "Jonny1797",
   "repo": "PhonieGo",
   "cpus": 1,
+  "idleTimeoutSeconds": 1800,
   "setup": "if [ -f go.mod ]; then go mod download; fi",
   "checks": [
     "test -z \"$(gofmt -l .)\"   # formatting",
